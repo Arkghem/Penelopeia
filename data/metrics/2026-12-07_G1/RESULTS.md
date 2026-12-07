@@ -43,7 +43,7 @@
 
 `play` 默认每 361 帧重开一轮，重开的首个 chunk 是 22 步的完整去噪，连跑的 120 秒里重开了 5 次。唯一一次欠载记在 11:13:34：前一秒队列从 9 帧掉到 0。
 
-高档多出来的约 10000 MiB 是什么，还没有查清。引擎在提示词第一次编码之后就把 11 GB 的 T5 编码器挪回 CPU（`lingbot/pipelines/lingbot_world.py`），同一提示词下的重开不会再把它放回显存，所以更可能是 PyTorch 缓存分配器留着的空闲块，或者重开时新旧两轮叠在一起。这是推测。两条路可以确认，都不用 GPU：读 `lingbot/play/live.py` 和 `lingbot/cli.py` 的重开路径；在 pod 上记录时同时取 `torch.cuda.memory_allocated` 和 `memory_reserved`，分清活着的张量和缓存。离显存溢出只剩约 590 MiB，“连续 5 分钟不 OOM”要专门测。
+高档多出来的约 10000 MiB 是什么，还没有查清。引擎在提示词第一次编码之后就把 11 GB 的 T5 编码器挪回 CPU（`lingbot/pipelines/lingbot_world.py`），同一提示词下的重开不会再把它放回显存，所以更可能是 PyTorch 缓存分配器留着的空闲块，或者重开时新旧两轮叠在一起。这是推测。读了重开的路径：重开只是 `LiveSource._gen_loop` 用同一个 `pipe` 对象再调一次 `generate()`（`lingbot/play/live.py`），播放模式下没有任何地方调用 `torch.cuda.empty_cache()`。所以两档的差别要么是上一轮留下的、还活着的张量，要么是缓存分配器留着的空闲块，光读代码分不出来。桥接可以在 `pipe.chunk_gate` 这个钩子里每个 chunk 记一次 `torch.cuda.memory_allocated()` 和 `memory_reserved()`，不改引擎就能分清：前者高是有东西没释放；只有后者高是缓存，重开后调一次 `empty_cache()` 就能消掉尖峰。这是下一步。离显存溢出只剩约 590 MiB，“连续 5 分钟不 OOM”要专门测。
 
 ## 安装
 
