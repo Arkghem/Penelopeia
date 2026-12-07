@@ -238,13 +238,15 @@ if ! have_commit; then
     elif ! timeout -k 10 120 git clone --depth 1 https://github.com/kaarelkaarelson/lingbot-world-v2-realtime "$ENGINE"; then
       # Without fetch_engine.py: git on this image talks to GitHub through GnuTLS, and that handshake
       # failed through the pod's proxy on 2026-12-07. curl (OpenSSL) works, so fall back to the tarball
-      # of the exact commit. -k: on a second try the clone moved at a few KB/s and was still alive two
-      # minutes after timeout had sent it TERM. --speed-limit: on 2026-12-07 that tarball stalled.
+      # of the exact commit, beside the proxy first (6 MB/s that day; 0.8 MB before it stalled when
+      # proxied). -k: on a second try the clone moved at a few KB/s and was still alive two minutes
+      # after timeout had sent it TERM. --speed-limit: for a tarball that stalls.
       echo "git clone failed; fetching commit $COMMIT as a tarball instead"
       rm -rf "$ENGINE"
       mkdir -p "$ENGINE"
-      curl -sSL --retry 3 --speed-limit 10240 --speed-time 60 --max-time 900 \
-        "https://codeload.github.com/kaarelkaarelson/lingbot-world-v2-realtime/tar.gz/$COMMIT" \
+      tarball="https://codeload.github.com/kaarelkaarelson/lingbot-world-v2-realtime/tar.gz/$COMMIT"
+      { curl -sSL --noproxy "*" --retry 3 --speed-limit 10240 --speed-time 60 --max-time 900 "$tarball" \
+        || curl -sSL --retry 3 --speed-limit 10240 --speed-time 60 --max-time 900 "$tarball"; } \
         | tar -xz -C "$ENGINE" --strip-components=1
     fi
     git -C "$ENGINE" init -q
