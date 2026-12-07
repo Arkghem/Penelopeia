@@ -114,12 +114,27 @@ command -v git >/dev/null || { echo "setup_pod.sh: git is missing (apt-get insta
 echo "== engine at $ENGINE, commit $COMMIT =="
 # Shallow: GitHub serves this pod at about 0.25 MB/s, and the default branch already has about 75 MB
 # of images and example data. The engine's warm worker only needs HEAD and the working tree.
+#
+# git on this image talks to GitHub through GnuTLS, and that handshake failed through the pod's proxy
+# on 2026-12-07. curl (OpenSSL) works, so a failed clone falls back to the tarball of the exact commit,
+# turned into a local git repository: the warm worker's code hash only needs a tree and a diff.
+# -k 10: on the second try the handshake went through but at a few KB/s, and git clone was still alive
+# two minutes after timeout had sent it TERM (its remote-https helper was gone and it sat in state R),
+# so the fallback would never have started. KILL follows TERM by 10 s.
 if [ ! -d "$ENGINE/.git" ]; then
-  git clone --depth 1 https://github.com/kaarelkaarelson/lingbot-world-v2-realtime "$ENGINE"
+  if ! timeout -k 10 120 git clone --depth 1 https://github.com/kaarelkaarelson/lingbot-world-v2-realtime "$ENGINE"; then
+    echo "git clone failed; fetching commit $COMMIT as a tarball instead"
+    rm -rf "$ENGINE"
+    mkdir -p "$ENGINE"
+    curl -sSL "https://codeload.github.com/kaarelkaarelson/lingbot-world-v2-realtime/tar.gz/$COMMIT" \
+      | tar -xz -C "$ENGINE" --strip-components=1
+    git -C "$ENGINE" init -q
+    git -C "$ENGINE" add -A
+    git -C "$ENGINE" -c user.name=setup_pod -c user.email=setup@localhost commit -qm "snapshot of $COMMIT"
+  fi
 fi
 if [ "$(git -C "$ENGINE" rev-parse HEAD)" != "$COMMIT" ]; then
-  git -C "$ENGINE" fetch -q --depth 1 origin "$COMMIT"
-  git -C "$ENGINE" checkout -q "$COMMIT"
+  git -C "$ENGINE" fetch -q --depth 1 origin "$COMMIT" && git -C "$ENGINE" checkout -q "$COMMIT"
 fi
 cd "$ENGINE"
 

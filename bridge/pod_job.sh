@@ -32,7 +32,7 @@ case "${1:-}" in
     cmd64=$(printf '[ -f "%s/env.sh" ] && . "%s/env.sh"\n%s\n' "$DIR" "$DIR" "$*" | base64 | tr -d '\n')
     ssh_pod "mkdir -p '$DIR' && printf '%s' '$cmd64' | base64 -d > '$DIR/$name.cmd' \
       && date -u +%FT%TZ > '$DIR/$name.start' && rm -f '$DIR/$name.done' \
-      && (setsid nohup bash -c 'bash \"\$1\"; echo \$? > \"\$1.done\"' _ '$DIR/$name.cmd' \
+      && (setsid nohup bash -c 'bash \"\$1\"; echo \$? > \"\${1%.cmd}.done\"' _ '$DIR/$name.cmd' \
             > '$DIR/$name.log' 2>&1 < /dev/null &) \
       && sleep 1 && echo \"started $name at \$(cat '$DIR/$name.start')\""
     ;;
