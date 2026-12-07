@@ -80,7 +80,7 @@ bash bridge/pod_job.sh log <名字>
 - 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git 和 tmux，12 月 7 日已用 apt 装上，实例重启后要重装。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
-- **从 pod 上取任何东西都要先选源。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆和压缩包走不通。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取：逐个文件下载，和 GitHub API 给出的哈希比对一致才落盘，所以可以先走镜像。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
+- **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆和压缩包走不通。同一个文件走代理和绕过代理也会差十几倍：pypi.nvidia.com 走代理 0.78 MB/s，绕过 11.2 MB/s，所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取：逐个文件下载，和 GitHub API 给出的哈希比对一致才落盘，所以可以先走镜像。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
 - pod 到 Mac 的带宽 1.2 到 2.9 MB/s（12 月 7 日 SSH 实测，关掉 VPN 后是 2.86）。原始帧走不了这条链路，见 `JOURNAL.md` 当天的分析。
 
 ## 操作规则
