@@ -14,10 +14,10 @@
 
 ### 环境核对
 
-- Vulkan SDK 1.4.350.1 已装，`glslc` 和 `vulkaninfo` 在 PATH 上。两个运行时的驱动清单都在：MoltenVK 和 KosmicKrisp。默认加载的是哪个还没有跑 `vulkaninfo` 确认。
+- Vulkan SDK 1.4.350.1 已装，`glslc` 和 `vulkaninfo` 在 PATH 上。两个运行时的驱动清单都在：MoltenVK 和 KosmicKrisp。第三次会话跑了 `vulkaninfo`：默认枚举顺序里 MoltenVK 在前（1.4.1，Vulkan 1.4.334），KosmicKrisp 是 Mesa 26.2.0-devel（Vulkan 1.3.350）。
 - pyenv 里是 Python 3.12.13，和引擎要求的 3.12 一致。这个 Python 里有 torch 2.13、numpy、Pillow，所以引擎的 CPU 假模型能在本机跑。
-- 缺 `ninja`，`cmake` 只有 pip 装在 Python 3.9 用户目录下的那份。搭渲染器骨架之前要用 Homebrew 装。
-- macOS 版本和内存没有查到。按 macOS 26、Apple Silicon 假设。
+- 第一次核对时缺 `ninja`，`cmake` 只有 pip 装的那份。第三次会话再看，cmake 4.4.3、ninja、glfw 3.5.1、glm 1.0.3 都已用 Homebrew 装好；PATH 上先碰到的 `cmake` 仍是 pip 装的 3.31，要用 `/opt/homebrew/bin/cmake`。
+- 这台 Mac 是 Apple M5、24 GB 内存、macOS 26.6（第三次会话查到），比原来按 16 GB 的假设宽裕。
 - 云端实例已核对（只读）：`ssh penelopeia-pod` 可连。RTX 5090（32607 MiB，驱动 610.57.04），Ubuntu 22.04.5，14 核，64 GB 内存，根盘扩容后 100 GB、可用 98 GB。只有 Python 3.10，没有 git、tmux、uv、pip。16:50 再看时家目录是空的，说明扩容时实例被重启过，容器盘上的东西都清掉了。
 
 ### 今天完成了什么（第二次会话）
