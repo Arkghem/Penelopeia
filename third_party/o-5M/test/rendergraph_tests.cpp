@@ -260,6 +260,43 @@ int main() {
             std::cout << "[ok] imported usage validation reports: " << what << "\n";
         }
 
+        // ---- 5. usage and sync-scope helpers reject uses of the wrong kind ----
+        // toBufferUsage / toImageUsage / fromUseToSyncScope are std::visit lambdas with a
+        // return type. A use that matched no branch used to run off the end of the lambda
+        // (undefined behaviour); it has to throw instead. Legal inputs are unchanged.
+        {
+            auto throws = [](auto&& call) {
+                try {
+                    call();
+                    return false;
+                } catch (const std::runtime_error&) {
+                    return true;
+                }
+            };
+
+            CHECK(throws([] { toBufferUsage(TexRead::Sampled); }),
+                  "toBufferUsage must throw on a texture use");
+            CHECK(throws([] { toBufferUsage(TexWrite::ColorStore); }),
+                  "toBufferUsage must throw on a texture write");
+            CHECK(throws([] { toImageUsage(BufRead::Uniform); }),
+                  "toImageUsage must throw on a buffer use");
+            CHECK(throws([] { toImageUsage(BufWrite::Storage); }),
+                  "toImageUsage must throw on a buffer write");
+            CHECK(toImageUsage(TexRW::Storage) == vk::ImageUsageFlagBits::eStorage,
+                  "TexRW::Storage is still a storage image");
+            CHECK(toBufferUsage(BufRead::Uniform) == vk::BufferUsageFlagBits::eUniformBuffer,
+                  "BufRead::Uniform is still a uniform buffer");
+            CHECK(throws([] { fromUseToSyncScope(PassKind::Compute, TexWrite::Present); }),
+                  "presenting from a compute pass must throw");
+            CHECK(throws([] { fromUseToSyncScope(static_cast<PassKind>(7), TexRead::Sampled); }),
+                  "an unknown pass kind must throw");
+            CHECK(fromUseToSyncScope(PassKind::Graphic, TexWrite::Present).layout
+                      == vk::ImageLayout::eColorAttachmentOptimal,
+                  "TexWrite::Present is still a colour attachment inside a graphic pass");
+
+            std::cout << "[ok] usage and sync-scope helpers reject mismatched uses\n";
+        }
+
         if (g_failures == 0) {
             std::cout << "[PASS] rendergraph_tests: " << g_checks << " checks\n";
             return 0;

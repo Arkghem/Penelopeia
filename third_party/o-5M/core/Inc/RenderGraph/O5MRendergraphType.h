@@ -242,6 +242,7 @@ namespace O5MRendergraphNS {
                     case TexWrite::Depth: return { vk::PipelineStageFlagBits::eEarlyFragmentTests | vk::PipelineStageFlagBits::eLateFragmentTests, vk::AccessFlagBits::eDepthStencilAttachmentWrite, vk::ImageLayout::eDepthStencilAttachmentOptimal };
                     case TexWrite::Storage: return { vk::PipelineStageFlagBits::eComputeShader, vk::AccessFlagBits::eShaderWrite, vk::ImageLayout::eGeneral };
                     case TexWrite::TransferDst: return { vk::PipelineStageFlagBits::eTransfer, vk::AccessFlagBits::eTransferWrite, vk::ImageLayout::eTransferDstOptimal };
+                    case TexWrite::Present: throw std::runtime_error("Compute pass cannot present.");
                     }
                 } else if constexpr (std::is_same_v<T, TexRW>) {
                     switch (arg) {
@@ -263,6 +264,7 @@ namespace O5MRendergraphNS {
                     }
                 }
             }
+            throw std::runtime_error("Unknown pass kind.");
         }, use);
     }
 
@@ -285,7 +287,7 @@ namespace O5MRendergraphNS {
             }
     };
 
-    //bug: now if we input Buf.. won't throw an error
+    // Usage flags an image needs for the given use. TexRW is a storage image; a buffer use throws.
     inline vk::ImageUsageFlags toImageUsage(std::variant<TexRead, TexWrite, TexRW, BufRead, BufWrite> use) {
         return std::visit([](auto&& arg) -> vk::ImageUsageFlags {
             using T = std::decay_t<decltype(arg)>;
@@ -304,13 +306,15 @@ namespace O5MRendergraphNS {
                 case TexWrite::TransferDst: return vk::ImageUsageFlagBits::eTransferDst;
                 case TexWrite::Present: return vk::ImageUsageFlagBits::eColorAttachment;
                 }
-            } else {
+            } else if constexpr (std::is_same_v<T, TexRW>) {
                 return vk::ImageUsageFlagBits::eStorage;
+            } else {
+                throw std::runtime_error("Image usage asked of a buffer use.");
             }
         }, use);
     }
 
-    //bug: now if we input Tex.. won't throw an error
+    // Usage flags a buffer needs for the given use; a texture use throws.
     inline vk::BufferUsageFlags toBufferUsage (std::variant<TexRead, TexWrite, TexRW, BufRead, BufWrite> use) {
         return std::visit([](auto&& arg) -> vk::BufferUsageFlags {
             using T = std::decay_t<decltype(arg)>;
@@ -328,6 +332,8 @@ namespace O5MRendergraphNS {
                     case BufWrite::TransferDst: return vk::BufferUsageFlagBits::eTransferDst;
                     case BufWrite::Uniform: return vk::BufferUsageFlagBits::eUniformBuffer;
                 }
+            } else {
+                throw std::runtime_error("Buffer usage asked of a texture use.");
             }
         }, use);
     }
