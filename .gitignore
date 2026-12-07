@@ -59,3 +59,5 @@ data/recordings/
 # 日志
 *.log
 logs/
+# 报告里的数字要能追溯到原始日志，所以实测数据目录下的日志进 git
+!data/metrics/**/*.log

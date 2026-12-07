@@ -31,6 +31,14 @@ PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/record_chunks.py
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
 ```
 
+云端的长任务挂在 pod 上跑，从 Mac 这边启动和盯日志：
+
+```bash
+bash bridge/pod_job.sh start <名字> '<命令>'   # 立即返回；任务文件在 pod 的 ~/g1/
+bash bridge/pod_job.sh watch <名字>            # 盯到结束，每 30 秒一行；12 分钟没动静就以 3 退出
+bash bridge/pod_job.sh log <名字>
+```
+
 渲染器的构建命令等骨架建立后再补在这里。
 
 ## 规划的目录
@@ -38,7 +46,7 @@ bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py` 和安装脚本 `setup_pod.sh` |
+| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、在 pod 上跑长任务的 `pod_job.sh` |
 | `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 缓冲、节奏控制、重投影、合成、后处理、HUD。还没有代码 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py` 和测试 `test_protocol.py`：合成测试卡，或回放录制数据 |
@@ -69,10 +77,11 @@ bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检
 ## 云端 pod 连接
 
 - 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
-- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（无 pip，也没有 git、tmux、uv），另有只读的 `/model` 平台盘。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
+- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git 和 tmux，12 月 7 日已用 apt 装上，实例重启后要重装。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
-- **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 8 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
-- pod 到 Mac 的带宽约 1.2 MB/s（12 月 7 日 SSH 实测）。原始帧走不了这条链路，见 `JOURNAL.md` 当天的分析。
+- **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
+- **从 pod 上取任何东西都要先选源。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆和压缩包走不通。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取：逐个文件下载，和 GitHub API 给出的哈希比对一致才落盘，所以可以先走镜像。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
+- pod 到 Mac 的带宽 1.2 到 2.9 MB/s（12 月 7 日 SSH 实测，关掉 VPN 后是 2.86）。原始帧走不了这条链路，见 `JOURNAL.md` 当天的分析。
 
 ## 操作规则
 
