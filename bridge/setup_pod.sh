@@ -187,4 +187,7 @@ fi
 cd "$ENGINE"
 
 export -f hf one_at_a_time   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
+# uv gives up on a download that goes quiet for 30 s, and the PyTorch wheels are 3.5 GB over a link
+# that pauses at times (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
+export UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT:-300} PIP_DEFAULT_TIMEOUT=${PIP_DEFAULT_TIMEOUT:-300}
 HF_TOKEN=${HF_TOKEN:-from-modelscope} ./setup.sh
