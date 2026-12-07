@@ -137,7 +137,13 @@ if [ "${1:-}" = "--weights" ]; then
   exit 0
 fi
 
-command -v git >/dev/null || { echo "setup_pod.sh: git is missing (apt-get install -y git)"; exit 1; }
+pkgs=()
+command -v git >/dev/null || pkgs+=(git)                # the engine's warm worker fingerprints the code with it
+ldconfig -p | grep -q 'libGL\.so\.1' || pkgs+=(libgl1)  # opencv-python, in the engine's requirements, needs it to import
+if [ ${#pkgs[@]} -gt 0 ]; then
+  apt-cache show "${pkgs[@]}" >/dev/null 2>&1 || apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pkgs[@]}"
+fi
 
 echo "== engine at $ENGINE, commit $COMMIT =="
 # What is there is recorded as a tag: the tree usually arrives file by file and has no history. The
