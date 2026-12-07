@@ -39,7 +39,7 @@
 - **`bridge/baseline.sh`**：G1 的跑分、端到端跑分、无窗口两分钟和显存记录，一次跑完。
 - **基线跑出来了。** 跑分稳态每 chunk 0.951 秒（DiT 0.631 加 VAE 解码 0.320），16.8 FPS；无窗口连跑 120 秒是每 chunk 1.002 秒、16.0 FPS；按键到像素 onset 中位数 1681 毫秒、visible 1766 毫秒；欠载 1 次、丢弃 0。作者在 RunPod 的 5090 上是 0.98 秒、16.1 FPS。全部在 `data/metrics/2026-12-07_G1/`。
 - **录制成功，真帧可以在本机回放了。** 132 个 chunk、2091 帧，一轮生成的第一个 chunk 是 13 帧。JPEG 质量 90 每帧平均 88 KB。已用假桥接回放验证：客户端按 16.0 FPS 收到帧。
-- **评估了用户的 Vulkan 引擎 o-5m。** 快照在 `third_party/o-5M/`，提交 `2d26c70`。本机构建通过，`ctest` 3/3，三个离屏验证程序在 MoltenVK 上全过。结论是只接它的核心库 `o5m_core`，不接 viewer 和 ECS。KosmicKrisp 上因为无条件启用 `VK_KHR_portability_subset` 而失败；viewer 在 HEAD 上着色器改到一半，跑不起来。接入方式等用户定。
+- **评估了用户的 Vulkan 引擎 o-5m。** 快照在 `third_party/o-5M/`，提交 `2d26c70`。本机构建通过，`ctest` 3/3，三个离屏验证程序在 MoltenVK 上全过。结论是只接它的核心库 `o5m_core`，不接 viewer 和 ECS。KosmicKrisp 上因为无条件启用 `VK_KHR_portability_subset` 而失败；viewer 在 HEAD 上着色器改到一半，跑不起来。接入方式在第五次会话定了，见下。
 
 ### 今天完成了什么（第四次会话：收尾）
 
@@ -47,6 +47,16 @@
 - **重看基线数据，得到客户端缓冲的依据。** 重开会断供：每次重开，上一轮最后一帧解码完到新一轮开始生成隔 0.68 到 0.74 秒，新一轮的首个 chunk 节奏 1.33 到 1.39 秒，之后四个 chunk 加速追回。引擎自带的播放队列中位数 9 帧（约 0.56 秒），最多 14 帧；120 秒里 5 次重开欠载了 1 次，欠载前队列是 9 帧，欠载时是 0。客户端的缓冲要比这段断供加上网络抖动更深。显存的两档交替见下面“阻塞和风险”的最后一条。`summarize.py` 能把这两组数从原始日志里算出来。
 - 重读题目，确认交付要求：报告是 4 到 6 页的 SIGGRAPH 风格 PDF；`AI_Usage_Log.md` 要写明用了哪些 AI 工具和模型、关键提示词、手动解决的工程问题。建了 `AI_Usage_Log.md` 和报告草稿 `docs/报告草稿.md`，G1 的数字写进了实验一节。两份都是草稿，要本人过目。
 - `bridge/test_uv_wrapper.sh`：安装脚本里 uv 封装的测试，之前只放在临时目录，现在收进仓库，Mac 和 pod 上都能跑。
+
+### 今天完成了什么（第五次会话：o-5M 进仓库）
+
+用户定了：可以改引擎，只保留 `core` 的渲染部分，裁剪后放进 `third_party`，修改的事以后再讨论。
+
+- **`third_party/o-5M/` 是裁剪版，进 git。** 留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块，依赖是单向的：Events 和 RHI 在底，Platform 只依赖 Events，RenderGraph 和 Resources 只依赖 RHI。裁掉 Scene（ECS 和挂在它上面的自由视角相机）、Renderer（剔除、绘制项、材质表，`core` 里没有别的模块引用它）、两个示例程序、`shaders/`、`assets/`（共 12.5 MiB）。快照 114 个文件，留了 54 个。`core` 的 C++ 源码没有改。
+- **tinygltf 改成内置。** 上游用 FetchContent 从 GitHub 拉 v2.9.4，这个网络下取不到。`tiny_gltf.h`、`json.hpp`、许可证和 `stb_image_write.h` 取自同一标签，每个文件的 git 哈希和 GitHub API 给出的一致。补了 `stb_image_write.h`，上游是从 tinygltf 的检出里拿到的。
+- **验证。** 单独构建通过；ctest 在 MoltenVK 上 5 个全过；作为子目录被仓库外的工程 `add_subdirectory`，构建、链接、运行通过。完整的快照移到 `third_party/o-5M-upstream/`，不进 git。
+- **`o5m_core` 在 KosmicKrisp 上也能跑，卡点在建设备的那一段。** 测试程序在 Apple 上无条件启用 `VK_KHR_portability_subset`，KosmicKrisp 没有这个扩展，四个建设备的测试停在 `ErrorExtensionNotPresent`。`core` 里没有任何 `__APPLE__` 代码。在仓库外的副本上把这一段改成只启用设备支持的扩展，KosmicKrisp 上 4 个全过。仓库里的文件没有改。
+- **编译警告指向 `O5MRendergraphType.h` 的三处**：第 266 行和第 332 行的 lambda 有不返回值的路径，走到是未定义行为，作者在注释里已经记了；第 239 行的 switch 漏了一个枚举值。连同其余已知问题记在 `third_party/o-5M/接入说明.md` 的“要改的地方”，等讨论。
 
 ### 阻塞和风险
 
@@ -58,7 +68,7 @@
 
 ### 明天
 
-- 定 o-5m 的接入方式：submodule 固定到一个能跑的提交，只加 `core/`；顶层加不加 `O5M_BUILD_APPS` 开关，由谁来加。定了就开始 A4。
+- 和用户过一遍 `third_party/o-5M/接入说明.md` 里“要改的地方”，定哪些由我来改。
 - 开始 A4 渲染器骨架，对着假桥接开发。现在有真帧可以回放：`python3 mock/mock_bridge.py --replay data/recordings/g1_lake --replay-timing recorded`。
 - G2 之前在 pod 上测连续 5 分钟的显存，重点看重开那一刻。桥接先在 `pipe.chunk_gate` 里加上 `memory_allocated` 和 `memory_reserved` 的记录，和测试一起跑。
 - 通读 `AI_Usage_Log.md` 和报告草稿，补上只有本人知道的条目；定报告用中文还是英文、用什么排版。
