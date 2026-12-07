@@ -31,6 +31,7 @@ python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing re
 ```bash
 PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/record_chunks.py --out /tmp/x --dry
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
+bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装的测试，不用网络，也不用引擎
 ```
 
 云端的长任务挂在 pod 上跑，从 Mac 这边启动和盯日志：
@@ -48,14 +49,15 @@ bash bridge/pod_job.sh log <名字>
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、在 pod 上跑长任务的 `pod_job.sh` |
+| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 缓冲、节奏控制、重投影、合成、后处理、HUD。还没有代码 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py` 和测试 `test_protocol.py`：合成测试卡，或回放录制数据 |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
 | `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
-| `AI_Usage_Log.md` | 无 | 无 | 课程要求的 AI 使用记录，还没建 |
+| `docs/报告草稿.md` | 无 | Markdown | 技术报告的草稿，测完数据当天写进对应小节。终稿是 4 到 6 页的 PDF，语言和排版工具待定 |
+| `AI_Usage_Log.md` | 无 | Markdown | 课程要求的 AI 使用记录：用了哪些 AI 工具和模型、关键提示词、手动解决的工程问题。每完成一项就追加 |
 | `JOURNAL.md` | 无 | 无 | 每日站会记录 |
 
 ## 架构规则
