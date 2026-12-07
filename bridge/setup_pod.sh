@@ -14,7 +14,7 @@
 # On the Mac, in the repository root:
 #   scp bridge/setup_pod.sh bridge/fetch_engine.py bridge/fetch_wheels.py bridge/record_chunks.py penelopeia-pod:~/
 # On the pod, in two tmux panes (or as two jobs of bridge/pod_job.sh from the Mac):
-#   bash ~/setup_pod.sh --weights 2>&1 | tee ~/g1/weights.log   # the 18.7 GB; about 40 min at 8 MB/s
+#   bash ~/setup_pod.sh --weights 2>&1 | tee ~/g1/weights.log   # the 18.7 GB; 30 min 33 s measured
 #   bash ~/setup_pod.sh             2>&1 | tee ~/g1/setup.log    # the rest; waits for the weights
 # The second can start at once: its weight download waits for the first, then finds every file there.
 #
@@ -23,8 +23,11 @@
 # Check the download path without a GPU or the engine:
 #   bash bridge/setup_pod.sh --selftest
 #
-# Not yet run through to the end on a GPU (written 2026-12-07 from the pod's measured state and
-# the engine's setup.sh). The --selftest path was run on the Mac.
+# Run through to the end on the pod on 2026-12-07, on the seventh attempt; the first six ended in
+# changes to this script. Measured then: the weights 18.7 GB in 30 min 33 s, the PyTorch wheels
+# 3.95 GB in 5 min 43 s, the last setup.sh with every download already done in 10 min 32 s. The logs
+# are in data/metrics/2026-12-07_G1/. A clean run from an empty disk has not been timed; estimated
+# at about 50 minutes. The --selftest path was run on the Mac.
 set -euo pipefail
 
 ENGINE=${ENGINE:-$HOME/lingbot-world-v2-realtime}
