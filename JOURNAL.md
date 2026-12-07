@@ -58,6 +58,15 @@
 - **`o5m_core` 在 KosmicKrisp 上也能跑，卡点在建设备的那一段。** 测试程序在 Apple 上无条件启用 `VK_KHR_portability_subset`，KosmicKrisp 没有这个扩展，四个建设备的测试停在 `ErrorExtensionNotPresent`。`core` 里没有任何 `__APPLE__` 代码。在仓库外的副本上把这一段改成只启用设备支持的扩展，KosmicKrisp 上 4 个全过。仓库里的文件没有改。
 - **编译警告指向 `O5MRendergraphType.h` 的三处**：第 266 行和第 332 行的 lambda 有不返回值的路径，走到是未定义行为，作者在注释里已经记了；第 239 行的 switch 漏了一个枚举值。连同其余已知问题记在 `third_party/o-5M/接入说明.md` 的“要改的地方”，等讨论。
 
+### 今天完成了什么（第六次会话：o-5M 的两处修改）
+
+用户定了三件事：测试套件不用管；渲染图的小纰漏顺手改，不加功能、不改接口；GLM 的定义直接改。
+
+- **`O5MRendergraphType.h`**：`fromUseToSyncScope`、`toImageUsage`、`toBufferUsage` 里，用法和分支对不上时原来走到 lambda 的末尾，是未定义行为，编译器报 45 条警告。现在都抛异常，合法输入不变，签名没有改。`rendergraph_tests` 加了 9 项检查，15 项变 24 项；对着旧头文件编时其中 6 项失败。
+- **`GLM_FORCE_DEPTH_ZERO_TO_ONE`** 从顶层的 `add_compile_definitions` 改成 `o5m_core` 的 PUBLIC 定义。改之前，仓库外的工程不自己定义时 `glm::perspective(1, 1, 1, 2)[2][2]` 是 -3，`o5m_core` 自己编出来的是 -2，两边的 glm 配置不一致；改之后外面也是 -2。
+- **验证**：单独构建没有警告；MoltenVK 上 ctest 5 个全过。仓库外的副本只改了测试程序建设备的那一段，在 KosmicKrisp 上 4 个全过，MoltenVK 上也是 4 个全过。仓库里的测试程序没有为 KosmicKrisp 改动。
+- **发现但没有动**：`O5MPassBuilder::readwrite()` 声明的读写不进依赖图，`compile()` 只用 `reads` 和 `writes` 建边。目前没有调用方。记在接入说明里，等讨论。
+
 ### 阻塞和风险
 
 - **pod 到 Mac 带宽 1.2 到 2.9 MB/s**（SSH 实测，12 月 7 日两次，关掉 VPN 后是 2.86），是帧链路的风险。触发条件：单流实测确认上限后仍低于帧流需求，就换机房或加深缓冲 + 降画质。对应路线图风险表“网络延迟或抖动大”一条，触发条件从延迟改为带宽。
@@ -68,7 +77,7 @@
 
 ### 明天
 
-- 和用户过一遍 `third_party/o-5M/接入说明.md` 里“要改的地方”，定哪些由我来改。
+- 和用户讨论接入说明里还没动的几条：实例、设备、队列的建立放在哪，混合状态，交换链的用途和呈现模式，每帧的资源分配，`readwrite` 进不进依赖图。讨论完出 A4 的方案。
 - 开始 A4 渲染器骨架，对着假桥接开发。现在有真帧可以回放：`python3 mock/mock_bridge.py --replay data/recordings/g1_lake --replay-timing recorded`。
 - G2 之前在 pod 上测连续 5 分钟的显存，重点看重开那一刻。桥接先在 `pipe.chunk_gate` 里加上 `memory_allocated` 和 `memory_reserved` 的记录，和测试一起跑。
 - 通读 `AI_Usage_Log.md` 和报告草稿，补上只有本人知道的条目；定报告用中文还是英文、用什么排版。
