@@ -40,6 +40,33 @@ one_at_a_time() {
   if command -v flock >/dev/null; then flock "$lock" "$@"; else "$@"; fi
 }
 
+# Everything setup.sh installs, it installs with `uv`, so it gets this function instead of the binary.
+#   - pypi.nvidia.com is reached beside the proxy. The PyTorch index points the nvidia-* wheels there
+#     (2.5 of its 3.5 GB), and from this pod they came at 0.78 MB/s through the proxy and 11.2 MB/s
+#     beside it (2026-12-07, the same file for 15 s each). Ten of them on one proxied connection
+#     moved 100 MB in 16 minutes.
+#   - A try that has not ended after UV_TRY_S seconds is killed and starts over, up to 4 tries: the
+#     cache keeps every wheel that finished, so each try gets further than the last.
+uv() {
+  local real try=0 code bypass="pypi.nvidia.com,.nvidia.com"
+  real=$(type -ap uv | head -n 1) || { echo "setup_pod.sh: uv is not on PATH" >&2; return 127; }
+  export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$bypass" no_proxy="${no_proxy:+$no_proxy,}$bypass"
+  while true; do
+    if timeout -k 15 "${UV_TRY_S:-1200}" "$real" "$@"; then
+      return 0
+    else
+      code=$?
+    fi
+    try=$((try + 1))
+    if [ "$try" -ge 4 ]; then
+      echo "setup_pod.sh: uv $1 $2 failed after $try tries, last exit code $code" >&2
+      return "$code"
+    fi
+    echo "setup_pod.sh: uv $1 $2 ended with $code on try $try; trying again, finished wheels are cached" >&2
+    sleep 5
+  done
+}
+
 # `hf download REPO [FILE...] --local-dir DIR`, served by ModelScope instead of Hugging Face.
 hf() {
   if [ "${1:-}" != "download" ]; then
@@ -192,8 +219,8 @@ fi
 
 cd "$ENGINE"
 
-export -f hf one_at_a_time   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
-# uv gives up on a download that goes quiet for 30 s, and the PyTorch wheels are 3.5 GB over a link
-# that pauses at times (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
+export -f hf one_at_a_time uv   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
+# A try is cut off at UV_HTTP_TIMEOUT seconds without data as well; 30 s, uv's default, was too short for
+# a wheel from the proxied route (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
 export UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT:-300} PIP_DEFAULT_TIMEOUT=${PIP_DEFAULT_TIMEOUT:-300}
 HF_TOKEN=${HF_TOKEN:-from-modelscope} ./setup.sh
