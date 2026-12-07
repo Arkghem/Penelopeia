@@ -73,14 +73,16 @@ bash bridge/pod_job.sh log <名字>
 - 运行时二选一：KosmicKrisp（Khronos 对 Apple Silicon 的推荐，要求 macOS 26 以上）或 MoltenVK（已被 Khronos 弃用，社区维护）。用 `vulkaninfo` 确认当前装的是哪个。
 - 特性集定在 Vulkan 1.3，保证两个运行时都能跑。
 - 调试：KosmicKrisp 设 `MESA_KK_GPU_CAPTURE=1` 抓 Metal 捕获，MoltenVK 用 Xcode。
+- 这台 Mac 是 Apple M5、24 GB 内存、macOS 26.6。两个运行时都装了：MoltenVK 1.4.1（Vulkan 1.4.334）和 KosmicKrisp（Mesa 26.2.0-devel，Vulkan 1.3.350）。默认枚举顺序里 MoltenVK 在前，用 `VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/<清单>` 可以单独指定一个。
+- 构建工具已齐：cmake、ninja、glfw、glm 用 Homebrew 装好了（`cmake` 在 PATH 上先碰到的是 pip 装的 3.31，`/opt/homebrew/bin/cmake` 是 4.4.3）；Vulkan SDK 1.4.350.1 在 `~/VulkanSDK/`，头文件、加载器和 shaderc 也装到了 `/usr/local`。
 
 ## 云端 pod 连接
 
 - 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
-- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git 和 tmux，12 月 7 日已用 apt 装上，实例重启后要重装。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
+- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例重启后容器盘清空，要重来一遍。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
-- **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆和压缩包走不通。同一个文件走代理和绕过代理也会差十几倍：pypi.nvidia.com 走代理 0.78 MB/s，绕过 11.2 MB/s，所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取：逐个文件下载，和 GitHub API 给出的哈希比对一致才落盘，所以可以先走镜像。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
+- **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍。走代理时：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆握手失败，压缩包停滞。绕过代理时：pypi.nvidia.cn 11.2 MB/s（走代理是 0.78）、PyTorch 的 wheel 约 10 MB/s、GitHub 的压缩包 6 MB/s。所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定；301 跳转之后的域名也要在 `NO_PROXY` 里。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取，逐个下载并和 GitHub API 的哈希比对。PyTorch 这一组用 `bridge/fetch_wheels.py`：uv 把下载全压在一条长连接上，在 pod 上一次次塌掉，所以改成 uv 解析出锁文件、curl 逐个下载并按 sha256 校验、uv 再从本地安装。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
 - pod 到 Mac 的带宽 1.2 到 2.9 MB/s（12 月 7 日 SSH 实测，关掉 VPN 后是 2.86）。原始帧走不了这条链路，见 `JOURNAL.md` 当天的分析。
 
 ## 操作规则
