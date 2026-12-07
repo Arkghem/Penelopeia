@@ -1,0 +1,254 @@
+11:10:42 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+11:10:43 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+11:10:43 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+11:10:43 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+11:10:44 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+11:10:44 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+11:10:45 INFO torch.compile enabled (mode=1)
+11:10:45 INFO pipeline built in 6.5 s
+11:10:45 INFO 832x464 @ 16 fps, chunk 4 latents, input mode history, surplus rate  [headless: scripted W taps]
+11:10:46 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+11:10:47 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:48 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:49 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:50 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:51 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:52 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:53 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:54 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:55 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:56 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:57 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:58 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:10:59 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:00 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.16)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+  0%|          | 0/22 [00:00<?, ?it/s]11:11:01 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:02 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:03 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:04 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:06 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:07 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:08 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:09 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:10 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:11 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:12 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:13 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:14 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+11:11:15 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:16 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:17 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:18 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:19 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:20 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:21 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:22 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+11:11:23 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:24 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:25 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:26 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:27 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:28 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:29 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:30 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:31 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:32 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:33 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:34 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:35 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:36 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:37 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:38 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:39 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:40 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:41 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:42 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:43 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:44 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:45 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:46 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:47 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:48 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 0/6 chunks
+11:11:49 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:50 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:51 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:52 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:53 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+  5%|▍         | 1/22 [00:52<18:15, 52.15s/it]11:11:54 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:55 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:56 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:57 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:58 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:11:59 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:12:00 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+11:12:01 INFO fps  0.0 | nan s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 1/6 chunks
+  9%|▉         | 2/22 [01:00<08:46, 26.35s/it]11:12:02 INFO fps  0.0 | 52.21 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 2/6 chunks
+ 14%|█▎        | 3/22 [01:01<04:39, 14.69s/it]11:12:03 INFO fps  0.0 | 8.54 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 3/6 chunks
+ 18%|█▊        | 4/22 [01:02<02:46,  9.24s/it]11:12:04 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+11:12:05 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+11:12:06 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+11:12:07 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+11:12:08 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+11:12:09 INFO fps  0.0 | 0.83 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 4/6 chunks
+ 23%|██▎       | 5/22 [01:08<02:19,  8.18s/it]11:12:10 INFO fps  0.0 | 0.90 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 5/6 chunks
+ 27%|██▋       | 6/22 [01:09<01:31,  5.72s/it]11:12:11 INFO fps  0.0 | 6.30 s/chunk | key->pixel onset - visible - | taps 0 lost 0 | queue 0 rate 1.000 underruns 0 | warming up 6/6 chunks
+11:12:11 INFO warm-up done at chunk 6 (22.9 s since first chunk)
+ 32%|███▏      | 7/22 [01:10<01:02,  4.16s/it]11:12:12 INFO playout started (prefill 6 frames)
+11:12:12 INFO fps  9.9 | 0.94 s/chunk | key->pixel onset - visible - | taps 1 lost 0 | queue 6 rate 1.050 underruns 0
+ 36%|███▋      | 8/22 [01:11<00:43,  3.13s/it]11:12:13 INFO fps 17.0 | 0.94 s/chunk | key->pixel onset - visible - | taps 1 lost 0 | queue 5 rate 1.032 underruns 0
+ 41%|████      | 9/22 [01:12<00:31,  2.45s/it]11:12:14 INFO fps 15.8 | 0.94 s/chunk | key->pixel onset p50 1678 ms (n=1, last 1678) visible p50 1678 ms (n=1) | taps 2 lost 0 | queue 5 rate 1.014 underruns 0
+ 45%|████▌     | 10/22 [01:13<00:23,  1.99s/it]11:12:15 INFO fps 15.8 | 0.95 s/chunk | key->pixel onset p50 1678 ms (n=1, last 1678) visible p50 1678 ms (n=1) | taps 2 lost 0 | queue 5 rate 1.006 underruns 0
+ 50%|█████     | 11/22 [01:14<00:18,  1.69s/it]11:12:16 INFO fps 16.8 | 0.98 s/chunk | key->pixel onset p50 1662 ms (n=2, last 1645) visible p50 1786 ms (n=2) | taps 2 lost 0 | queue 4 rate 1.003 underruns 0
+ 55%|█████▍    | 12/22 [01:15<00:14,  1.47s/it]11:12:17 INFO fps 15.8 | 0.99 s/chunk | key->pixel onset p50 1662 ms (n=2, last 1645) visible p50 1786 ms (n=2) | taps 3 lost 0 | queue 4 rate 1.001 underruns 0
+ 59%|█████▉    | 13/22 [01:16<00:11,  1.33s/it]11:12:18 INFO fps 16.0 | 0.99 s/chunk | key->pixel onset p50 1662 ms (n=2, last 1645) visible p50 1786 ms (n=2) | taps 3 lost 0 | queue 4 rate 1.001 underruns 0
+ 64%|██████▎   | 14/22 [01:17<00:09,  1.23s/it]11:12:19 INFO fps 15.8 | 0.99 s/chunk | key->pixel onset p50 1664 ms (n=3, last 1664) visible p50 1895 ms (n=3) | taps 4 lost 0 | queue 4 rate 1.007 underruns 0
+ 68%|██████▊   | 15/22 [01:18<00:08,  1.15s/it]11:12:20 INFO fps 16.8 | 0.99 s/chunk | key->pixel onset p50 1664 ms (n=3, last 1664) visible p50 1895 ms (n=3) | taps 4 lost 0 | queue 3 rate 1.036 underruns 0
+ 73%|███████▎  | 16/22 [01:19<00:06,  1.10s/it]11:12:21 INFO fps 16.9 | 0.98 s/chunk | key->pixel onset p50 1655 ms (n=4, last 1605) visible p50 1870 ms (n=4) | taps 4 lost 0 | queue 6 rate 1.040 underruns 0
+ 77%|███████▋  | 17/22 [01:20<00:05,  1.06s/it] 82%|████████▏ | 18/22 [01:21<00:04,  1.04s/it]11:12:22 INFO fps 15.8 | 0.97 s/chunk | key->pixel onset p50 1655 ms (n=4, last 1605) visible p50 1870 ms (n=4) | taps 5 lost 0 | queue 6 rate 0.989 underruns 0
+ 86%|████████▋ | 19/22 [01:22<00:03,  1.03s/it]11:12:23 INFO fps 17.0 | 1.00 s/chunk | key->pixel onset p50 1655 ms (n=4, last 1605) visible p50 1870 ms (n=4) | taps 5 lost 0 | queue 5 rate 0.933 underruns 0
+ 91%|█████████ | 20/22 [01:23<00:02,  1.02s/it]11:12:24 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1664 ms (n=5, last 1766) visible p50 1846 ms (n=5) | taps 6 lost 0 | queue 5 rate 0.920 underruns 0
+ 95%|█████████▌| 21/22 [01:24<00:01,  1.02s/it]11:12:25 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1664 ms (n=5, last 1766) visible p50 1846 ms (n=5) | taps 6 lost 0 | queue 5 rate 0.914 underruns 0
+100%|██████████| 22/22 [01:25<00:00,  1.01s/it]100%|██████████| 22/22 [01:25<00:00,  3.87s/it]
+11:12:26 INFO rollout 1 done; looping (seed 43)
+11:12:26 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1671 ms (n=6, last 1758) visible p50 1806 ms (n=6) | taps 6 lost 0 | queue 5 rate 0.911 underruns 0
+  0%|          | 0/22 [00:00<?, ?it/s]11:12:27 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1671 ms (n=6, last 1758) visible p50 1806 ms (n=6) | taps 7 lost 0 | queue 1 rate 0.905 underruns 0
+  5%|▍         | 1/22 [00:00<00:09,  2.24it/s]  9%|▉         | 2/22 [00:01<00:12,  1.62it/s]11:12:28 INFO fps 15.0 | 0.69 s/chunk | key->pixel onset p50 1664 ms (n=7, last 1113) visible p50 1766 ms (n=7) | taps 7 lost 0 | queue 7 rate 0.995 underruns 0
+ 14%|█▎        | 3/22 [00:02<00:13,  1.36it/s]11:12:29 INFO fps 15.9 | 0.81 s/chunk | key->pixel onset p50 1664 ms (n=7, last 1113) visible p50 1766 ms (n=7) | taps 8 lost 0 | queue 11 rate 1.003 underruns 0
+ 18%|█▊        | 4/22 [00:02<00:14,  1.23it/s]11:12:30 INFO fps 16.8 | 0.88 s/chunk | key->pixel onset p50 1664 ms (n=7, last 1113) visible p50 1766 ms (n=7) | taps 8 lost 0 | queue 14 rate 1.027 underruns 0
+ 23%|██▎       | 5/22 [00:03<00:14,  1.13it/s]11:12:31 INFO fps 16.8 | 0.95 s/chunk | key->pixel onset p50 1655 ms (n=8, last 1610) visible p50 1806 ms (n=8) | taps 8 lost 0 | queue 13 rate 1.039 underruns 0
+ 27%|██▋       | 6/22 [00:04<00:14,  1.08it/s]11:12:32 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1655 ms (n=8, last 1610) visible p50 1806 ms (n=8) | taps 9 lost 0 | queue 13 rate 1.035 underruns 0
+ 32%|███▏      | 7/22 [00:05<00:14,  1.05it/s]11:12:33 INFO fps 16.7 | 1.00 s/chunk | key->pixel onset p50 1655 ms (n=8, last 1610) visible p50 1806 ms (n=8) | taps 9 lost 0 | queue 12 rate 1.027 underruns 0
+ 36%|███▋      | 8/22 [00:07<00:13,  1.04it/s]11:12:34 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1664 ms (n=9, last 1767) visible p50 1767 ms (n=9) | taps 10 lost 0 | queue 11 rate 1.024 underruns 0
+ 41%|████      | 9/22 [00:08<00:12,  1.02it/s]11:12:35 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1664 ms (n=9, last 1767) visible p50 1767 ms (n=9) | taps 10 lost 0 | queue 11 rate 1.015 underruns 0
+ 45%|████▌     | 10/22 [00:09<00:11,  1.02it/s]11:12:36 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1671 ms (n=10, last 1738) visible p50 1767 ms (n=10) | taps 10 lost 0 | queue 11 rate 1.006 underruns 0
+ 50%|█████     | 11/22 [00:10<00:10,  1.01it/s]11:12:37 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1671 ms (n=10, last 1738) visible p50 1767 ms (n=10) | taps 11 lost 0 | queue 11 rate 1.002 underruns 0
+ 55%|█████▍    | 12/22 [00:11<00:09,  1.01it/s]11:12:38 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1678 ms (n=11, last 1747) visible p50 1766 ms (n=11) | taps 11 lost 0 | queue 11 rate 1.000 underruns 0
+ 59%|█████▉    | 13/22 [00:12<00:08,  1.00it/s]11:12:39 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1678 ms (n=11, last 1747) visible p50 1766 ms (n=11) | taps 12 lost 0 | queue 11 rate 0.999 underruns 0
+ 64%|██████▎   | 14/22 [00:13<00:07,  1.00it/s]11:12:40 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1678 ms (n=11, last 1747) visible p50 1766 ms (n=11) | taps 12 lost 0 | queue 11 rate 1.001 underruns 0
+ 68%|██████▊   | 15/22 [00:14<00:06,  1.00it/s]11:12:41 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1708 ms (n=12, last 1766) visible p50 1766 ms (n=12) | taps 12 lost 0 | queue 11 rate 1.003 underruns 0
+ 73%|███████▎  | 16/22 [00:15<00:05,  1.00it/s]11:12:42 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1708 ms (n=12, last 1766) visible p50 1766 ms (n=12) | taps 13 lost 0 | queue 11 rate 1.002 underruns 0
+ 77%|███████▋  | 17/22 [00:16<00:05,  1.00s/it]11:12:43 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1738 ms (n=13, last 1763) visible p50 1766 ms (n=13) | taps 13 lost 0 | queue 11 rate 1.007 underruns 0
+ 82%|████████▏ | 18/22 [00:17<00:04,  1.00s/it]11:12:44 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1738 ms (n=13, last 1763) visible p50 1766 ms (n=13) | taps 14 lost 0 | queue 11 rate 1.004 underruns 0
+ 86%|████████▋ | 19/22 [00:18<00:03,  1.00s/it]11:12:45 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1738 ms (n=13, last 1763) visible p50 1766 ms (n=13) | taps 14 lost 0 | queue 11 rate 0.998 underruns 0
+ 91%|█████████ | 20/22 [00:19<00:02,  1.00s/it]11:12:46 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1742 ms (n=14, last 1771) visible p50 1766 ms (n=14) | taps 14 lost 0 | queue 11 rate 0.999 underruns 0
+ 95%|█████████▌| 21/22 [00:20<00:01,  1.00s/it]11:12:47 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1742 ms (n=14, last 1771) visible p50 1766 ms (n=14) | taps 15 lost 0 | queue 11 rate 1.005 underruns 0
+100%|██████████| 22/22 [00:21<00:00,  1.00s/it]100%|██████████| 22/22 [00:21<00:00,  1.05it/s]
+11:12:48 INFO rollout 2 done; looping (seed 44)
+11:12:48 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1747 ms (n=15, last 1775) visible p50 1766 ms (n=15) | taps 15 lost 0 | queue 10 rate 1.006 underruns 0
+  0%|          | 0/22 [00:00<?, ?it/s]  5%|▍         | 1/22 [00:00<00:11,  1.85it/s]11:12:49 INFO fps 15.0 | 1.33 s/chunk | key->pixel onset p50 1747 ms (n=15, last 1775) visible p50 1766 ms (n=15) | taps 16 lost 0 | queue 8 rate 0.993 underruns 0
+  9%|▉         | 2/22 [00:01<00:12,  1.57it/s]11:12:50 INFO fps 16.0 | 0.75 s/chunk | key->pixel onset p50 1747 ms (n=15, last 1775) visible p50 1766 ms (n=15) | taps 16 lost 0 | queue 8 rate 0.997 underruns 0
+ 14%|█▎        | 3/22 [00:02<00:13,  1.36it/s]11:12:51 INFO fps 16.0 | 0.81 s/chunk | key->pixel onset p50 1742 ms (n=16, last 1390) visible p50 1766 ms (n=16) | taps 16 lost 0 | queue 8 rate 1.007 underruns 0
+ 18%|█▊        | 4/22 [00:03<00:14,  1.24it/s]11:12:52 INFO fps 15.9 | 0.86 s/chunk | key->pixel onset p50 1742 ms (n=16, last 1390) visible p50 1766 ms (n=16) | taps 17 lost 0 | queue 8 rate 1.024 underruns 0
+ 23%|██▎       | 5/22 [00:04<00:14,  1.14it/s]11:12:53 INFO fps 16.8 | 0.93 s/chunk | key->pixel onset p50 1747 ms (n=17, last 1845) visible p50 1766 ms (n=17) | taps 17 lost 0 | queue 7 rate 1.034 underruns 0
+ 27%|██▋       | 6/22 [00:05<00:14,  1.08it/s]11:12:54 INFO fps 15.9 | 1.01 s/chunk | key->pixel onset p50 1747 ms (n=17, last 1845) visible p50 1766 ms (n=17) | taps 18 lost 0 | queue 7 rate 1.032 underruns 0
+ 32%|███▏      | 7/22 [00:06<00:14,  1.05it/s]11:12:55 INFO fps 16.8 | 1.01 s/chunk | key->pixel onset p50 1747 ms (n=17, last 1845) visible p50 1766 ms (n=17) | taps 18 lost 0 | queue 6 rate 1.029 underruns 0
+ 36%|███▋      | 8/22 [00:07<00:13,  1.03it/s]11:12:56 INFO fps 16.9 | 1.01 s/chunk | key->pixel onset p50 1752 ms (n=18, last 1774) visible p50 1767 ms (n=18) | taps 18 lost 0 | queue 5 rate 1.019 underruns 0
+ 41%|████      | 9/22 [00:08<00:12,  1.02it/s]11:12:57 INFO fps 16.0 | 1.01 s/chunk | key->pixel onset p50 1752 ms (n=18, last 1774) visible p50 1767 ms (n=18) | taps 19 lost 0 | queue 5 rate 1.015 underruns 0
+ 45%|████▌     | 10/22 [00:09<00:11,  1.02it/s]11:12:58 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1747 ms (n=19, last 1740) visible p50 1766 ms (n=19) | taps 19 lost 0 | queue 5 rate 1.014 underruns 0
+ 50%|█████     | 11/22 [00:10<00:10,  1.02it/s]11:12:59 INFO fps 15.9 | 0.97 s/chunk | key->pixel onset p50 1747 ms (n=19, last 1740) visible p50 1766 ms (n=19) | taps 20 lost 0 | queue 5 rate 1.013 underruns 0
+ 55%|█████▍    | 12/22 [00:11<00:09,  1.01it/s]11:13:00 INFO fps 17.0 | 1.00 s/chunk | key->pixel onset p50 1747 ms (n=19, last 1740) visible p50 1766 ms (n=19) | taps 20 lost 0 | queue 4 rate 1.013 underruns 0
+ 59%|█████▉    | 13/22 [00:12<00:08,  1.01it/s]11:13:01 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1744 ms (n=20, last 1724) visible p50 1766 ms (n=20) | taps 20 lost 0 | queue 4 rate 1.004 underruns 0
+ 64%|██████▎   | 14/22 [00:13<00:07,  1.00it/s]11:13:02 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1744 ms (n=20, last 1724) visible p50 1766 ms (n=20) | taps 21 lost 0 | queue 4 rate 1.000 underruns 0
+ 68%|██████▊   | 15/22 [00:14<00:06,  1.00it/s]11:13:03 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=21, last 1735) visible p50 1766 ms (n=21) | taps 21 lost 0 | queue 4 rate 0.998 underruns 0
+ 73%|███████▎  | 16/22 [00:15<00:05,  1.00it/s]11:13:04 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=21, last 1735) visible p50 1766 ms (n=21) | taps 22 lost 0 | queue 4 rate 1.003 underruns 0
+ 77%|███████▋  | 17/22 [00:16<00:04,  1.00it/s]11:13:05 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=21, last 1735) visible p50 1766 ms (n=21) | taps 22 lost 0 | queue 4 rate 1.008 underruns 0
+ 82%|████████▏ | 18/22 [00:17<00:04,  1.00s/it]11:13:07 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=22, last 1731) visible p50 1765 ms (n=22) | taps 22 lost 0 | queue 4 rate 1.011 underruns 0
+ 86%|████████▋ | 19/22 [00:18<00:03,  1.00s/it]11:13:08 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=22, last 1731) visible p50 1765 ms (n=22) | taps 23 lost 0 | queue 4 rate 1.004 underruns 0
+ 91%|█████████ | 20/22 [00:19<00:02,  1.00s/it]11:13:09 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=23, last 1744) visible p50 1763 ms (n=23) | taps 23 lost 0 | queue 4 rate 1.000 underruns 0
+ 95%|█████████▌| 21/22 [00:20<00:01,  1.00s/it]11:13:10 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=23, last 1744) visible p50 1763 ms (n=23) | taps 24 lost 0 | queue 4 rate 0.998 underruns 0
+100%|██████████| 22/22 [00:21<00:00,  1.00s/it]100%|██████████| 22/22 [00:21<00:00,  1.05it/s]
+11:13:10 INFO rollout 3 done; looping (seed 45)
+  0%|          | 0/22 [00:00<?, ?it/s]11:13:11 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=23, last 1744) visible p50 1763 ms (n=23) | taps 24 lost 0 | queue 4 rate 1.001 underruns 0
+  5%|▍         | 1/22 [00:00<00:08,  2.62it/s]11:13:12 INFO fps 15.9 | 0.68 s/chunk | key->pixel onset p50 1740 ms (n=23, last 1744) visible p50 1763 ms (n=23) | taps 24 lost 0 | queue 5 rate 0.972 underruns 0
+  9%|▉         | 2/22 [00:01<00:12,  1.60it/s] 14%|█▎        | 3/22 [00:02<00:14,  1.36it/s]11:13:13 INFO fps 16.0 | 0.81 s/chunk | key->pixel onset p50 1740 ms (n=23, last 1744) visible p50 1763 ms (n=23) | taps 25 lost 0 | queue 9 rate 1.005 underruns 0
+ 18%|█▊        | 4/22 [00:02<00:14,  1.22it/s]11:13:14 INFO fps 16.0 | 0.88 s/chunk | key->pixel onset p50 1739 ms (n=24, last 1603) visible p50 1761 ms (n=24) | taps 25 lost 0 | queue 9 rate 1.026 underruns 0
+ 23%|██▎       | 5/22 [00:03<00:15,  1.13it/s]11:13:15 INFO fps 16.0 | 0.95 s/chunk | key->pixel onset p50 1739 ms (n=24, last 1603) visible p50 1761 ms (n=24) | taps 26 lost 0 | queue 9 rate 1.035 underruns 0
+ 27%|██▋       | 6/22 [00:04<00:14,  1.08it/s]11:13:16 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=24, last 1603) visible p50 1761 ms (n=24) | taps 26 lost 0 | queue 8 rate 1.038 underruns 0
+ 32%|███▏      | 7/22 [00:05<00:14,  1.05it/s]11:13:17 INFO fps 16.8 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=25, last 1758) visible p50 1758 ms (n=25) | taps 27 lost 0 | queue 7 rate 1.033 underruns 0
+ 36%|███▋      | 8/22 [00:06<00:13,  1.04it/s]11:13:18 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1740 ms (n=25, last 1758) visible p50 1758 ms (n=25) | taps 27 lost 0 | queue 11 rate 1.029 underruns 0
+ 41%|████      | 9/22 [00:07<00:12,  1.02it/s]11:13:19 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=26, last 1688) visible p50 1758 ms (n=26) | taps 27 lost 0 | queue 10 rate 1.021 underruns 0
+ 45%|████▌     | 10/22 [00:09<00:11,  1.02it/s]11:13:20 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=26, last 1688) visible p50 1758 ms (n=26) | taps 28 lost 0 | queue 10 rate 1.014 underruns 0
+ 50%|█████     | 11/22 [00:10<00:10,  1.01it/s]11:13:21 INFO fps 15.7 | 1.00 s/chunk | key->pixel onset p50 1739 ms (n=26, last 1688) visible p50 1758 ms (n=26) | taps 28 lost 0 | queue 10 rate 1.004 underruns 0
+ 55%|█████▍    | 12/22 [00:11<00:09,  1.01it/s]11:13:22 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1738 ms (n=27, last 1670) visible p50 1758 ms (n=27) | taps 29 lost 0 | queue 10 rate 1.000 underruns 0
+ 59%|█████▉    | 13/22 [00:12<00:08,  1.00it/s]11:13:23 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1738 ms (n=27, last 1670) visible p50 1758 ms (n=27) | taps 29 lost 0 | queue 10 rate 0.998 underruns 0
+ 64%|██████▎   | 14/22 [00:13<00:07,  1.00it/s]11:13:24 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1736 ms (n=28, last 1675) visible p50 1752 ms (n=28) | taps 29 lost 0 | queue 10 rate 1.007 underruns 0
+ 68%|██████▊   | 15/22 [00:14<00:06,  1.00it/s]11:13:25 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1736 ms (n=28, last 1675) visible p50 1752 ms (n=28) | taps 30 lost 0 | queue 10 rate 1.007 underruns 0
+ 73%|███████▎  | 16/22 [00:15<00:06,  1.00s/it]11:13:26 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1736 ms (n=28, last 1675) visible p50 1752 ms (n=28) | taps 30 lost 0 | queue 10 rate 1.002 underruns 0
+ 77%|███████▋  | 17/22 [00:16<00:05,  1.00s/it]11:13:27 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1735 ms (n=29, last 1681) visible p50 1747 ms (n=29) | taps 31 lost 0 | queue 10 rate 0.999 underruns 0
+ 82%|████████▏ | 18/22 [00:17<00:04,  1.00s/it]11:13:28 INFO fps 16.8 | 1.00 s/chunk | key->pixel onset p50 1735 ms (n=29, last 1681) visible p50 1747 ms (n=29) | taps 31 lost 0 | queue 9 rate 1.007 underruns 0
+ 86%|████████▋ | 19/22 [00:18<00:03,  1.00s/it]11:13:29 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1733 ms (n=30, last 1683) visible p50 1746 ms (n=30) | taps 31 lost 0 | queue 9 rate 1.007 underruns 0
+ 91%|█████████ | 20/22 [00:19<00:02,  1.00s/it]11:13:30 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1733 ms (n=30, last 1683) visible p50 1746 ms (n=30) | taps 32 lost 0 | queue 9 rate 1.001 underruns 0
+ 95%|█████████▌| 21/22 [00:20<00:01,  1.00s/it]11:13:31 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1733 ms (n=30, last 1683) visible p50 1746 ms (n=30) | taps 32 lost 0 | queue 9 rate 1.000 underruns 0
+100%|██████████| 22/22 [00:21<00:00,  1.00s/it]100%|██████████| 22/22 [00:21<00:00,  1.05it/s]
+11:13:31 INFO rollout 4 done; looping (seed 46)
+11:13:32 INFO fps 15.7 | 1.00 s/chunk | key->pixel onset p50 1731 ms (n=31, last 1700) visible p50 1744 ms (n=31) | taps 33 lost 0 | queue 9 rate 1.007 underruns 0
+  0%|          | 0/22 [00:00<?, ?it/s]11:13:33 INFO fps 12.8 | 1.34 s/chunk | key->pixel onset p50 1731 ms (n=31, last 1700) visible p50 1744 ms (n=31) | taps 33 lost 0 | queue 0 rate 0.874 underruns 0
+  5%|▍         | 1/22 [00:00<00:15,  1.37it/s]  9%|▉         | 2/22 [00:01<00:13,  1.43it/s]11:13:34 INFO fps 15.8 | 0.91 s/chunk | key->pixel onset p50 1728 ms (n=32, last 1197) visible p50 1742 ms (n=32) | taps 33 lost 0 | queue 9 rate 0.992 underruns 1
+ 14%|█▎        | 3/22 [00:02<00:14,  1.29it/s]11:13:35 INFO fps 15.8 | 0.81 s/chunk | key->pixel onset p50 1728 ms (n=32, last 1197) visible p50 1742 ms (n=32) | taps 34 lost 0 | queue 13 rate 0.982 underruns 1
+ 18%|█▊        | 4/22 [00:03<00:15,  1.19it/s]11:13:36 INFO fps 15.9 | 0.88 s/chunk | key->pixel onset p50 1728 ms (n=32, last 1197) visible p50 1742 ms (n=32) | taps 34 lost 0 | queue 13 rate 1.005 underruns 1
+ 23%|██▎       | 5/22 [00:04<00:15,  1.11it/s]11:13:37 INFO fps 15.9 | 0.95 s/chunk | key->pixel onset p50 1731 ms (n=33, last 1733) visible p50 1740 ms (n=33) | taps 35 lost 0 | queue 13 rate 1.020 underruns 1
+ 27%|██▋       | 6/22 [00:05<00:14,  1.07it/s]11:13:38 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1731 ms (n=33, last 1733) visible p50 1740 ms (n=33) | taps 35 lost 0 | queue 12 rate 1.023 underruns 1
+ 32%|███▏      | 7/22 [00:06<00:14,  1.04it/s]11:13:39 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1728 ms (n=34, last 1696) visible p50 1742 ms (n=34) | taps 35 lost 0 | queue 12 rate 1.020 underruns 1
+ 36%|███▋      | 8/22 [00:07<00:13,  1.03it/s]11:13:40 INFO fps 16.8 | 1.00 s/chunk | key->pixel onset p50 1728 ms (n=34, last 1696) visible p50 1742 ms (n=34) | taps 36 lost 0 | queue 11 rate 1.014 underruns 1
+ 41%|████      | 9/22 [00:08<00:12,  1.02it/s]11:13:41 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1724 ms (n=35, last 1655) visible p50 1742 ms (n=34) | taps 36 lost 0 | queue 11 rate 1.007 underruns 1
+ 45%|████▌     | 10/22 [00:09<00:11,  1.01it/s]11:13:42 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1724 ms (n=35, last 1655) visible p50 1744 ms (n=35) | taps 37 lost 0 | queue 11 rate 1.005 underruns 1
+ 50%|█████     | 11/22 [00:10<00:10,  1.01it/s]11:13:43 INFO fps 16.8 | 1.00 s/chunk | key->pixel onset p50 1724 ms (n=35, last 1655) visible p50 1744 ms (n=35) | taps 37 lost 0 | queue 10 rate 1.003 underruns 1
+ 55%|█████▍    | 12/22 [00:11<00:09,  1.00it/s]11:13:44 INFO fps 15.7 | 1.00 s/chunk | key->pixel onset p50 1712 ms (n=36, last 1652) visible p50 1746 ms (n=36) | taps 37 lost 0 | queue 10 rate 1.003 underruns 1
+ 59%|█████▉    | 13/22 [00:12<00:08,  1.00it/s]11:13:45 INFO fps 15.7 | 1.00 s/chunk | key->pixel onset p50 1712 ms (n=36, last 1652) visible p50 1746 ms (n=36) | taps 38 lost 0 | queue 10 rate 1.002 underruns 1
+ 64%|██████▎   | 14/22 [00:13<00:07,  1.00it/s]11:13:46 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1700 ms (n=37, last 1656) visible p50 1746 ms (n=36) | taps 38 lost 0 | queue 10 rate 1.003 underruns 1
+ 68%|██████▊   | 15/22 [00:14<00:06,  1.00it/s]11:13:47 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1700 ms (n=37, last 1656) visible p50 1747 ms (n=37) | taps 39 lost 0 | queue 10 rate 1.003 underruns 1
+ 73%|███████▎  | 16/22 [00:15<00:06,  1.00s/it]11:13:48 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1700 ms (n=37, last 1656) visible p50 1747 ms (n=37) | taps 39 lost 0 | queue 10 rate 1.002 underruns 1
+ 77%|███████▋  | 17/22 [00:16<00:05,  1.00s/it]11:13:49 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1698 ms (n=38, last 1654) visible p50 1752 ms (n=38) | taps 39 lost 0 | queue 10 rate 1.003 underruns 1
+ 82%|████████▏ | 18/22 [00:17<00:04,  1.00s/it]11:13:50 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1698 ms (n=38, last 1654) visible p50 1752 ms (n=38) | taps 40 lost 0 | queue 10 rate 1.003 underruns 1
+ 86%|████████▋ | 19/22 [00:18<00:03,  1.00s/it]11:13:51 INFO fps 16.8 | 1.00 s/chunk | key->pixel onset p50 1696 ms (n=39, last 1655) visible p50 1752 ms (n=38) | taps 40 lost 0 | queue 9 rate 1.002 underruns 1
+ 91%|█████████ | 20/22 [00:19<00:02,  1.00s/it]11:13:52 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1696 ms (n=39, last 1655) visible p50 1758 ms (n=39) | taps 41 lost 0 | queue 9 rate 1.003 underruns 1
+ 95%|█████████▌| 21/22 [00:20<00:01,  1.00s/it]11:13:53 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1696 ms (n=39, last 1655) visible p50 1758 ms (n=39) | taps 41 lost 0 | queue 9 rate 1.003 underruns 1
+100%|██████████| 22/22 [00:21<00:00,  1.00s/it]100%|██████████| 22/22 [00:21<00:00,  1.03it/s]
+11:13:53 INFO rollout 5 done; looping (seed 47)
+11:13:54 INFO fps 14.9 | 1.00 s/chunk | key->pixel onset p50 1692 ms (n=40, last 1654) visible p50 1758 ms (n=40) | taps 41 lost 0 | queue 9 rate 1.000 underruns 1
+  0%|          | 0/22 [00:00<?, ?it/s]  5%|▍         | 1/22 [00:00<00:10,  2.02it/s]11:13:55 INFO fps 16.8 | 1.34 s/chunk | key->pixel onset p50 1692 ms (n=40, last 1654) visible p50 1758 ms (n=40) | taps 42 lost 0 | queue 5 rate 0.991 underruns 1
+  9%|▉         | 2/22 [00:01<00:12,  1.64it/s]11:13:56 INFO fps 15.9 | 0.69 s/chunk | key->pixel onset p50 1688 ms (n=41, last 1253) visible p50 1758 ms (n=41) | taps 42 lost 0 | queue 5 rate 1.008 underruns 1
+ 14%|█▎        | 3/22 [00:02<00:13,  1.37it/s]11:13:57 INFO fps 15.7 | 0.81 s/chunk | key->pixel onset p50 1688 ms (n=41, last 1253) visible p50 1758 ms (n=41) | taps 43 lost 0 | queue 5 rate 1.020 underruns 1
+ 18%|█▊        | 4/22 [00:02<00:14,  1.23it/s]11:13:58 INFO fps 16.0 | 0.88 s/chunk | key->pixel onset p50 1688 ms (n=41, last 1253) visible p50 1758 ms (n=41) | taps 43 lost 0 | queue 5 rate 1.033 underruns 1
+ 23%|██▎       | 5/22 [00:03<00:14,  1.14it/s]11:13:59 INFO fps 16.9 | 0.95 s/chunk | key->pixel onset p50 1692 ms (n=42, last 1708) visible p50 1758 ms (n=42) | taps 43 lost 0 | queue 4 rate 1.039 underruns 1
+ 27%|██▋       | 6/22 [00:04<00:14,  1.09it/s]11:14:00 INFO fps 17.0 | 1.00 s/chunk | key->pixel onset p50 1692 ms (n=42, last 1708) visible p50 1758 ms (n=42) | taps 44 lost 0 | queue 3 rate 1.033 underruns 1
+ 32%|███▏      | 7/22 [00:06<00:14,  1.05it/s]11:14:01 INFO fps 15.8 | 1.00 s/chunk | key->pixel onset p50 1688 ms (n=43, last 1617) visible p50 1758 ms (n=43) | taps 44 lost 0 | queue 3 rate 1.030 underruns 1
+ 36%|███▋      | 8/22 [00:07<00:13,  1.04it/s]11:14:02 INFO fps 16.9 | 1.00 s/chunk | key->pixel onset p50 1688 ms (n=43, last 1617) visible p50 1758 ms (n=43) | taps 45 lost 0 | queue 2 rate 0.971 underruns 1
+ 41%|████      | 9/22 [00:08<00:12,  1.02it/s]11:14:03 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1688 ms (n=43, last 1617) visible p50 1758 ms (n=43) | taps 45 lost 0 | queue 2 rate 0.967 underruns 1
+ 45%|████▌     | 10/22 [00:09<00:11,  1.02it/s]11:14:04 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1685 ms (n=44, last 1568) visible p50 1761 ms (n=44) | taps 45 lost 0 | queue 2 rate 0.966 underruns 1
+ 50%|█████     | 11/22 [00:10<00:10,  1.01it/s]11:14:05 INFO fps 16.0 | 1.00 s/chunk | key->pixel onset p50 1685 ms (n=44, last 1568) visible p50 1761 ms (n=44) | taps 46 lost 0 | queue 2 rate 0.956 underruns 1
+ 55%|█████▍    | 12/22 [00:11<00:09,  1.01it/s]11:14:06 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1683 ms (n=45, last 1573) visible p50 1763 ms (n=45) | taps 46 lost 0 | queue 2 rate 0.952 underruns 1
+ 59%|█████▉    | 13/22 [00:12<00:08,  1.00it/s]11:14:07 INFO fps 15.9 | 1.00 s/chunk | key->pixel onset p50 1683 ms (n=45, last 1573) visible p50 1763 ms (n=45) | taps 47 lost 0 | queue 2 rate 0.950 underruns 1
+ 64%|██████▎   | 14/22 [00:13<00:07,  1.01it/s] 68%|██████▊   | 15/22 [00:13<00:06,  1.01it/s]11:14:08 INFO fps 15.8 | 0.99 s/chunk | key->pixel onset p50 1683 ms (n=45, last 1573) visible p50 1763 ms (n=45) | taps 47 lost 0 | queue 6 rate 0.957 underruns 1
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.01it/s]11:14:09 INFO fps 16.7 | 0.97 s/chunk | key->pixel onset p50 1682 ms (n=46, last 1579) visible p50 1765 ms (n=46) | taps 47 lost 0 | queue 5 rate 1.012 underruns 1
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.01it/s]11:14:10 INFO fps 15.9 | 0.98 s/chunk | key->pixel onset p50 1682 ms (n=46, last 1579) visible p50 1765 ms (n=46) | taps 48 lost 0 | queue 5 rate 1.014 underruns 1
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.01it/s]11:14:11 INFO fps 15.9 | 0.98 s/chunk | key->pixel onset p50 1681 ms (n=47, last 1557) visible p50 1766 ms (n=47) | taps 48 lost 0 | queue 9 rate 1.016 underruns 1
+ 86%|████████▋ | 19/22 [00:17<00:02,  1.02it/s] 86%|████████▋ | 19/22 [00:18<00:02,  1.04it/s]
+PLAY chunks=129 rollouts=5 presented=1927 underruns=1 dropped_chunks=0 throttled=0 warmup=86.0s played=120.0s
+PLAY s_per_chunk_median=1.002 -> as-played FPS 16.0 (real time = 16)
+PLAY key->pixel onset p50 1681 ms (n=47) visible p50 1766 ms (n=47) taps=48 lost=0
+
+real	3m37.836s
+user	4m13.200s
+sys	1m36.451s

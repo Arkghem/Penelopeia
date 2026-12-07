@@ -1,0 +1,19 @@
+[2026-12-07 11:09:01,305] INFO: Generation job args: Namespace(preset='fast', bench=False, bench_e2e=True, trials=1, warmup=0, task='i2v-1.3B', size='480*832', frame_num=157, chunk_size=4, ckpt_dir='weights/lingbot-world-v2-1.3b-causal-fast', assets_dir='weights/lingbot-world-v2-14b-causal-fast', offload_model=False, t5_cpu=False, decoder_gpu=None, ulysses_size=1, dit_fsdp=False, t5_fsdp=False, save_file=None, save_dir='outputs', prompt='A serene lakeside scene with a lone tree standing in calm water, surrounded by distant snow-capped mountains under a bright blue sky with drifting white clouds — gentle ripples reflect the tree and sky, creating a tranquil, meditative atmosphere.', image='examples/03/image.jpg', action_path='examples/03', base_seed=42, sample_shift=5.0, local_attn_size=18, sink_size=6, max_attention_size=None)
+[2026-12-07 11:09:01,541] INFO: loading weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+[2026-12-07 11:09:02,356] INFO: Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+[2026-12-07 11:09:02,356] INFO: Loading WanModelFast from weights/lingbot-world-v2-1.3b-causal-fast
+[2026-12-07 11:09:02,356] INFO: config.json not found in weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+[2026-12-07 11:09:04,123] INFO: FP8 rowwise enabled on 420 of 420 Linear layers
+[2026-12-07 11:09:04,123] INFO: Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+[2026-12-07 11:09:04,948] INFO: torch.compile enabled (mode=1)
+[2026-12-07 11:09:05,131] INFO: Generating video ...
+  0%|          | 0/10 [00:00<?, ?it/s] 10%|█         | 1/10 [00:59<08:58, 59.79s/it] 20%|██        | 2/10 [01:08<03:58, 29.79s/it] 30%|███       | 3/10 [01:09<01:55, 16.52s/it] 40%|████      | 4/10 [01:10<01:02, 10.34s/it] 50%|█████     | 5/10 [01:15<00:42,  8.50s/it] 60%|██████    | 6/10 [01:16<00:23,  5.93s/it] 70%|███████   | 7/10 [01:17<00:12,  4.30s/it] 80%|████████  | 8/10 [01:18<00:06,  3.23s/it] 90%|█████████ | 9/10 [01:19<00:02,  2.52s/it]100%|██████████| 10/10 [01:20<00:00,  2.03s/it]100%|██████████| 10/10 [01:20<00:00,  8.01s/it]
+[2026-12-07 11:10:33,238] INFO: Saving generated video to outputs/lingbot-world-v2_fast_480*832_1gpu_A_serene_lakeside_scene_with_a_lone_tree_standing__20261207_111033.mp4
+BENCH_E2E trial 1: 16.94 FPS (interval p50 944.6 ms, p95 951.7, p99 951.9; 5 steady chunks), first frame 67491 ms
+BENCH_E2E preset=fast gpus=1 832x464, 1 rollout: 16.94 FPS, 6.54 MPPS, interval p95 951.7 ms, first frame 67491 ms (cold: includes compile)
+[2026-12-07 11:10:35,248] INFO: Finished.
+
+real	1m40.214s
+user	1m41.930s
+sys	0m26.267s

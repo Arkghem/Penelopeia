@@ -1,0 +1,36 @@
+== weights of robbyant/lingbot-world-v2-1.3b-causal-fast from ModelScope -> /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast ==
+  fetch model-00001-of-00006.safetensors (1101.3 MB)
+        1101.3 MB in 95 s (11.6 MB/s)
+  fetch model-00002-of-00006.safetensors (1227.8 MB)
+        1227.8 MB in 191 s (6.4 MB/s)
+  fetch model-00003-of-00006.safetensors (1136.6 MB)
+        1136.6 MB in 128 s (8.9 MB/s)
+  fetch model-00004-of-00006.safetensors (1136.6 MB)
+        1136.6 MB in 146 s (7.8 MB/s)
+  fetch model-00005-of-00006.safetensors (1146.0 MB)
+        1146.0 MB in 130 s (8.8 MB/s)
+  fetch model-00006-of-00006.safetensors (1089.7 MB)
+        1089.7 MB in 96 s (11.4 MB/s)
+  fetch model.safetensors.index.json (0.1 MB)
+        0.1 MB in 0 s (0.2 MB/s)
+== 6.84 GB in 786 s ==
+== weights of robbyant/lingbot-world-v2-14b-causal-fast from ModelScope -> /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast ==
+  fetch Wan2.1_VAE.pth (507.6 MB)
+        507.6 MB in 47 s (10.8 MB/s)
+  fetch config.json (0.0 MB)
+        0.0 MB in 1 s (0.0 MB/s)
+  fetch models_t5_umt5-xxl-enc-bf16.pth (11361.9 MB)
+        11361.9 MB in 995 s (11.4 MB/s)
+  fetch google/umt5-xxl/tokenizer.json (16.8 MB)
+        16.8 MB in 2 s (10.0 MB/s)
+  fetch google/umt5-xxl/tokenizer_config.json (0.1 MB)
+        0.1 MB in 0 s (0.2 MB/s)
+  fetch google/umt5-xxl/special_tokens_map.json (0.0 MB)
+        0.0 MB in 1 s (0.0 MB/s)
+  fetch google/umt5-xxl/spiece.model (4.5 MB)
+        4.5 MB in 0 s (10.5 MB/s)
+== 11.89 GB in 1046 s ==
+
+real	30m32.740s
+user	0m33.525s
+sys	0m33.663s

@@ -1,0 +1,188 @@
+== engine at /root/lingbot-world-v2-realtime, commit 89e8b7f66aa835100aac2a7c96d1397021accd22 ==
+== 150 files, 17.07 MB, commit 89e8b7f66aa8; docs/, experiments/, assets/ left out ==
+           0 KB from gh-proxy.com in 0.7 s  lingbot/configs/__init__.py
+           0 KB from gh-proxy.com in 0.7 s  lingbot/models/__init__.py
+           0 KB from gh-proxy.com in 0.7 s  lingbot/play/__init__.py
+           0 KB from gh-proxy.com in 0.7 s  lingbot/models/lingbot_world/__init__.py
+           0 KB from gh-proxy.com in 0.7 s  lingbot/pipelines/__init__.py
+           0 KB from gh-proxy.com in 0.7 s  reference/wan/distributed/__init__.py
+             0 KB from ghfast.top in 1.1 s  lingbot/parallel/__init__.py
+             0 KB from ghfast.top in 1.1 s  examples/01/prompt.txt
+             0 KB from ghfast.top in 1.2 s  bench/2x_rtx5090_link/nccl_transport.txt
+             0 KB from ghfast.top in 1.3 s  bench/2x_rtx5090_link/overlap.txt
+  0 KB from raw.githubusercontent.com in 0.4 s  examples/04/prompt.txt
+             0 KB from ghfast.top in 1.9 s  reference/wan/__init__.py
+  0 KB from raw.githubusercontent.com in 0.8 s  examples/03/prompt.txt
+             0 KB from ghfast.top in 2.0 s  lingbot/layers/__init__.py
+  0 KB from raw.githubusercontent.com in 0.9 s  reference/requirements.txt
+  0 KB from raw.githubusercontent.com in 1.3 s  .gitignore
+       0 KB from cdn.jsdelivr.net in 0.9 s  examples/00/prompt.txt
+       0 KB from cdn.jsdelivr.net in 1.0 s  reference/wan/modules/__init__.py
+       0 KB from cdn.jsdelivr.net in 0.9 s  lingbot/__init__.py
+       1 KB from cdn.jsdelivr.net in 0.9 s  reference/wan/utils/__init__.py
+       0 KB from cdn.jsdelivr.net in 1.1 s  bench/2x_rtx5090_link/staged.tsv
+       1 KB from cdn.jsdelivr.net in 0.9 s  examples/05/prompt.txt
+       1 KB from cdn.jsdelivr.net in 1.2 s  lingbot/configs/hardware.py
+       1 KB from cdn.jsdelivr.net in 0.9 s  lingbot/parallel/config.py
+       1 KB from cdn.jsdelivr.net in 1.1 s  bench/2x_rtx5090_link/quant_a2a.tsv
+       1 KB from cdn.jsdelivr.net in 0.9 s  reference/wan/configs/shared_config.py
+       1 KB from cdn.jsdelivr.net in 0.9 s  tools/linkbench/run.sh
+       1 KB from cdn.jsdelivr.net in 2.2 s  examples/02/prompt.txt
+       1 KB from cdn.jsdelivr.net in 2.2 s  reference/UPSTREAM.md
+  1 KB from raw.githubusercontent.com in 0.4 s  tools/linkbench/nccl_overlap.py
+  1 KB from raw.githubusercontent.com in 0.4 s  requirements.txt
+  1 KB from raw.githubusercontent.com in 0.8 s  lingbot/registry.py
+  1 KB from raw.githubusercontent.com in 0.4 s  reference/wan/distributed/fsdp.py
+  1 KB from raw.githubusercontent.com in 0.6 s  bench/2x_rtx5090_link/numa.tsv
+       1 KB from cdn.jsdelivr.net in 1.0 s  reference/wan/distributed/util.py
+  1 KB from raw.githubusercontent.com in 0.8 s  reference/wan/configs/__init__.py
+  1 KB from raw.githubusercontent.com in 1.0 s  reference/wan/distributed/ulysses.py
+  1 KB from raw.githubusercontent.com in 1.3 s  pyproject.toml
+  2 KB from raw.githubusercontent.com in 1.0 s  lingbot/presets.py
+       2 KB from cdn.jsdelivr.net in 1.1 s  reference/run_fast.sh
+  1 KB from raw.githubusercontent.com in 1.9 s  tests/test_pipeline_wiring_cpu.py
+       2 KB from cdn.jsdelivr.net in 1.1 s  reference/wan/configs/wan_i2v_A14B.py
+       2 KB from cdn.jsdelivr.net in 0.9 s  tests/test_benchmark_cpu.py
+  2 KB from raw.githubusercontent.com in 1.0 s  tools/pyspy_breakdown.py
+  2 KB from raw.githubusercontent.com in 2.7 s  lingbot/parallel/a2a_quant.py
+       2 KB from cdn.jsdelivr.net in 1.0 s  lingbot/layers/attention.py
+       2 KB from cdn.jsdelivr.net in 1.0 s  tools/linkbench/nccl.py
+       2 KB from cdn.jsdelivr.net in 0.9 s  reference/wan/modules/tokenizers.py
+       2 KB from cdn.jsdelivr.net in 1.0 s  CLAUDE.md
+       2 KB from cdn.jsdelivr.net in 2.2 s  reference/wan/configs/wan_i2v_1_3B.py
+       2 KB from cdn.jsdelivr.net in 0.9 s  lingbot/play/source.py
+  2 KB from raw.githubusercontent.com in 3.8 s  lingbot/models/lingbot_world/text_encoder.py
+       3 KB from cdn.jsdelivr.net in 1.1 s  tools/setup_cu130.sh
+       3 KB from cdn.jsdelivr.net in 1.0 s  bench/2x_rtx5090_link/single.tsv
+       3 KB from cdn.jsdelivr.net in 2.1 s  lingbot/parallel/greenctx.py
+  3 KB from raw.githubusercontent.com in 0.4 s  tools/linkbench/ipc_a2a.py
+       3 KB from cdn.jsdelivr.net in 1.0 s  tests/test_golden_cpu.py
+       3 KB from cdn.jsdelivr.net in 0.9 s  setup.sh
+  3 KB from raw.githubusercontent.com in 0.4 s  tools/linkbench/overlap_layer.py
+  3 KB from raw.githubusercontent.com in 0.4 s  tests/test_vae_subpixel_cpu.py
+  3 KB from raw.githubusercontent.com in 1.2 s  tools/layout_svgs.py
+  3 KB from raw.githubusercontent.com in 0.8 s  lingbot/benchmark.py
+  4 KB from raw.githubusercontent.com in 1.3 s  tests/test_vae_fused_cpu.py
+  4 KB from raw.githubusercontent.com in 1.0 s  lingbot/layers/linear.py
+  4 KB from raw.githubusercontent.com in 2.5 s  bench/2x_rtx5090_link/vast_taiwan_link_torch28.txt
+  2 KB from raw.githubusercontent.com in 5.0 s  tools/linkbench/staged_a2a.py
+  5 KB from raw.githubusercontent.com in 0.6 s  tools/linkbench/quant_a2a.py
+  4 KB from raw.githubusercontent.com in 3.1 s  examples/03/wasd_action.npy
+  5 KB from raw.githubusercontent.com in 0.6 s  tests/pipeline_wiring_harness.py
+  5 KB from raw.githubusercontent.com in 2.7 s  tools/linkbench/single.py
+  4 KB from raw.githubusercontent.com in 5.2 s  lingbot/layers/kv_cache.py
+  5 KB from raw.githubusercontent.com in 4.2 s  tests/test_play_pacer.py
+  5 KB from raw.githubusercontent.com in 1.0 s  reference/wan/modules/attention.py
+  6 KB from raw.githubusercontent.com in 0.9 s  lingbot/play/pacer.py
+  7 KB from raw.githubusercontent.com in 1.1 s  tests/test_play_live_dry.py
+  7 KB from raw.githubusercontent.com in 1.5 s  lingbot/profiling.py
+  7 KB from raw.githubusercontent.com in 1.2 s  reference/wan/utils/utils.py
+  9 KB from raw.githubusercontent.com in 2.3 s  tools/podcheck.sh
+  9 KB from raw.githubusercontent.com in 1.5 s  examples/04/intrinsics.npy
+  9 KB from raw.githubusercontent.com in 2.1 s  examples/04/wasd_action.npy
+  4 KB from raw.githubusercontent.com in 12.1 s  tools/gap_report.py
+  9 KB from raw.githubusercontent.com in 2.7 s  tests/test_play_window_dry.py
+  9 KB from raw.githubusercontent.com in 1.1 s  examples/01/action.npy
+  9 KB from raw.githubusercontent.com in 2.3 s  examples/01/ijkl_action.npy
+  9 KB from raw.githubusercontent.com in 2.1 s  examples/01/wasd_action.npy
+  9 KB from raw.githubusercontent.com in 3.0 s  examples/01/intrinsics.npy
+  9 KB from raw.githubusercontent.com in 0.8 s  lingbot/cli.py
+  9 KB from raw.githubusercontent.com in 3.2 s  examples/04/action.npy
+  9 KB from raw.githubusercontent.com in 3.2 s  lingbot/models/lingbot_world/vae.py
+  10 KB from raw.githubusercontent.com in 3.3 s  reference/generate.py
+  11 KB from raw.githubusercontent.com in 1.3 s  reference/README.md
+  12 KB from raw.githubusercontent.com in 1.1 s  tools/roofline.py
+  11 KB from raw.githubusercontent.com in 2.5 s  tests/test_dit_fusion_cpu.py
+  14 KB from raw.githubusercontent.com in 0.8 s  tools/tables.py
+  14 KB from raw.githubusercontent.com in 1.1 s  lingbot/generate.py
+  5 KB from raw.githubusercontent.com in 16.9 s  reference/wan/utils/cam_utils.py
+  14 KB from raw.githubusercontent.com in 1.0 s  README.md
+  12 KB from raw.githubusercontent.com in 2.1 s  lingbot/worker.py
+  14 KB from raw.githubusercontent.com in 2.5 s  tests/test_play_control.py
+  15 KB from raw.githubusercontent.com in 2.9 s  examples/02/action.npy
+  15 KB from raw.githubusercontent.com in 2.3 s  examples/02/intrinsics.npy
+  15 KB from raw.githubusercontent.com in 1.5 s  examples/02/wasd_action.npy
+  4 KB from raw.githubusercontent.com in 26.8 s  examples/03/intrinsics.npy
+  16 KB from raw.githubusercontent.com in 0.5 s  examples/00/intrinsics.npy
+  16 KB from raw.githubusercontent.com in 2.3 s  examples/00/action.npy
+  16 KB from raw.githubusercontent.com in 0.6 s  examples/03/action.npy
+  16 KB from raw.githubusercontent.com in 2.9 s  examples/00/ijkl_action.npy
+  16 KB from raw.githubusercontent.com in 2.1 s  examples/00/wasd_action.npy
+  16 KB from raw.githubusercontent.com in 1.9 s  examples/05/action.npy
+  16 KB from raw.githubusercontent.com in 0.6 s  examples/05/wasd_action.npy
+  16 KB from raw.githubusercontent.com in 1.8 s  lingbot/play/window.py
+  16 KB from raw.githubusercontent.com in 4.4 s  examples/05/ijkl_action.npy
+  16 KB from raw.githubusercontent.com in 5.6 s  examples/05/intrinsics.npy
+  17 KB from raw.githubusercontent.com in 1.9 s  bench/summary.json
+  17 KB from raw.githubusercontent.com in 0.6 s  examples/03/poses.npy
+  17 KB from raw.githubusercontent.com in 0.7 s  lingbot/play/live.py
+  18 KB from raw.githubusercontent.com in 0.7 s  lingbot/parallel/split_mp.py
+  19 KB from raw.githubusercontent.com in 0.7 s  lingbot/play/control.py
+  18 KB from raw.githubusercontent.com in 4.6 s  bench/2x_rtx5090_link/nccl.tsv
+             7 KB from ghfast.top in 1.3 s  lingbot/layers/sage_preq.py
+  21 KB from raw.githubusercontent.com in 0.6 s  reference/wan/distributed/sequence_parallel.py
+            21 KB from ghfast.top in 1.2 s  tools/nsys_to_perfetto.py
+  21 KB from raw.githubusercontent.com in 0.8 s  reference/wan/modules/model.py
+  27 KB from raw.githubusercontent.com in 3.8 s  reference/wan/modules/model_fast.py
+            27 KB from ghfast.top in 1.6 s  reference/wan/modules/model_causal.py
+            31 KB from ghfast.top in 1.7 s  lingbot/parallel/split_dit.py
+            31 KB from ghfast.top in 1.7 s  lingbot/models/lingbot_world/transformer.py
+            33 KB from ghfast.top in 1.6 s  reference/wan/utils/fm_solvers_unipc.py
+            15 KB from ghfast.top in 1.1 s  examples/02/ijkl_action.npy
+            34 KB from ghfast.top in 1.5 s  examples/04/poses.npy
+            35 KB from ghfast.top in 1.6 s  lingbot/pipelines/lingbot_world.py
+            36 KB from ghfast.top in 1.5 s  examples/01/poses.npy
+            40 KB from ghfast.top in 1.8 s  reference/wan/utils/fm_solvers.py
+            48 KB from ghfast.top in 1.6 s  reference/wan/image2video.py
+            15 KB from ghfast.top in 1.3 s  patches/sageattention-current-stream.patch
+            62 KB from ghfast.top in 1.8 s  examples/00/poses.npy
+            62 KB from ghfast.top in 1.8 s  examples/05/poses.npy
+            61 KB from ghfast.top in 2.7 s  examples/02/poses.npy
+            64 KB from ghfast.top in 2.2 s  examples/02/image.jpg
+           106 KB from ghfast.top in 1.9 s  examples/01/image.jpg
+           100 KB from ghfast.top in 3.0 s  tests/golden/pipeline_wiring.pt
+  17 KB from raw.githubusercontent.com in 29.2 s  reference/wan/modules/t5.py
+           154 KB from ghfast.top in 2.1 s  examples/05/image.jpg
+           154 KB from ghfast.top in 2.4 s  examples/00/image.jpg
+           514 KB from ghfast.top in 2.7 s  tests/golden/dit_fused.pt
+          1245 KB from ghfast.top in 3.1 s  examples/03/image.jpg
+          6863 KB from ghfast.top in 4.6 s  examples/04/image.jpg
+          6490 KB from ghfast.top in 5.0 s  tests/golden/vae_fused.pt
+            21 KB from ghfast.top in 1.2 s  LICENSE.txt
+            23 KB from ghfast.top in 1.5 s  reference/wan/modules/vae2_1.py
+  fetch flash_attn-2.8.3.post1-cp312-cp312-linux_x86_64.whl (256.0 MB), sha256 9a08775a6be3
+     10 %  26 MB, 4.28 MB/s
+     20 %  51 MB, 5.71 MB/s
+     30 %  77 MB, 6.09 MB/s
+     40 %  102 MB, 6.28 MB/s
+     50 %  128 MB, 6.40 MB/s
+     60 %  154 MB, 6.22 MB/s
+     70 %  179 MB, 6.22 MB/s
+     80 %  205 MB, 6.20 MB/s
+     90 %  230 MB, 6.26 MB/s
+    100 %  256 MB, 6.56 MB/s
+  256 MB from gh-proxy.com in 39 s, 6.56 MB/s  flash_attn-2.8.3.post1-cp312-cp312-linux_x86_64.whl
+  fetch sageattention-2.2.0-cp312-cp312-linux_x86_64.whl (14.6 MB), sha256 bda441a202dd
+     10 %  2 MB, 0.80 MB/s
+     20 %  3 MB, 1.43 MB/s
+     30 %  4 MB, 1.70 MB/s
+     40 %  6 MB, 2.10 MB/s
+     50 %  7 MB, 2.43 MB/s
+     60 %  9 MB, 2.72 MB/s
+     70 %  10 MB, 2.98 MB/s
+     80 %  12 MB, 3.22 MB/s
+     90 %  13 MB, 3.41 MB/s
+    100 %  15 MB, 3.57 MB/s
+  15 MB from gh-proxy.com in 4 s, 3.57 MB/s  sageattention-2.2.0-cp312-cp312-linux_x86_64.whl
+== Python 3.12 via uv (no system python3.12) ==
+downloading uv 0.13.13 x86_64-unknown-linux-gnu
+error: Failed to download `nvidia-cusparselt-cu12==0.7.1`
+  cause: Failed to extract archive: nvidia_cusparselt_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl
+  cause: I/O operation failed during extraction
+  cause: Failed to download distribution due to network timeout. Try increasing UV_HTTP_TIMEOUT (current value: 30s).
+
+hint: `nvidia-cusparselt-cu12` (v0.7.1) was included because `torch` (v2.8.0+cu128) depends on `nvidia-cusparselt-cu12`
+
+real	5m44.694s
+user	0m19.322s
+sys	0m5.685s

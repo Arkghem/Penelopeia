@@ -1,0 +1,92 @@
+== 28 wheels from /root/g1/wheelhouse/pylock.toml -> /root/g1/wheelhouse ==
+  fetch filelock-4.2.4-py3-none-any.whl (try 1)
+  fetch fsspec-2026.9.0-py3-none-any.whl (try 1)
+  fetch jinja2-3.1.6-py3-none-any.whl (try 1)
+  fetch markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (try 1)
+        0 MB in 0 s
+  fetched filelock-4.2.4-py3-none-any.whl
+  fetch mpmath-1.3.0-py3-none-any.whl (try 1)
+        0 MB in 0 s
+  fetched fsspec-2026.9.0-py3-none-any.whl
+  fetch networkx-3.7-py3-none-any.whl (try 1)
+        1 MB in 0 s
+  fetched mpmath-1.3.0-py3-none-any.whl
+  fetch numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (try 1)
+        2 MB in 0 s
+  fetch nvidia_cublas_cu12-12.8.4.1-py3-none-manylinux_2_27_x86_64.whl (try 1)
+  fetched networkx-3.7-py3-none-any.whl
+        0 MB in 1 s
+  fetched jinja2-3.1.6-py3-none-any.whl
+  fetch nvidia_cuda_cupti_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+        17 MB in 1 s
+  fetched numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+  fetch nvidia_cuda_nvrtc_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl (try 1)
+        10 MB in 3 s
+  fetched nvidia_cuda_cupti_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  fetch nvidia_cuda_runtime_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+        1 MB in 1 s
+  fetch nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl (try 1)
+  fetched nvidia_cuda_runtime_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+        0 MB in 8 s
+  fetched markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+  fetch nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+        88 MB in 25 s
+  fetch nvidia_cufile_cu12-1.13.1.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+  fetched nvidia_cuda_nvrtc_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl
+        1 MB in 1 s
+  fetched nvidia_cufile_cu12-1.13.1.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  fetch nvidia_curand_cu12-10.3.9.90-py3-none-manylinux_2_27_x86_64.whl (try 1)
+        193 MB in 58 s
+  fetched nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  fetch nvidia_cusolver_cu12-11.7.3.90-py3-none-manylinux_2_27_x86_64.whl (try 1)
+        64 MB in 40 s
+  fetched nvidia_curand_cu12-10.3.9.90-py3-none-manylinux_2_27_x86_64.whl
+  fetch nvidia_cusparse_cu12-12.5.8.93-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+        288 MB in 87 s
+  fetched nvidia_cusparse_cu12-12.5.8.93-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  fetch nvidia_cusparselt_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl (try 1)
+        707 MB in 174 s
+  fetched nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl
+  fetch nvidia_nccl_cu12-2.27.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+        594 MB in 179 s
+  fetched nvidia_cublas_cu12-12.8.4.1-py3-none-manylinux_2_27_x86_64.whl
+  fetch nvidia_nvjitlink_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl (try 1)
+        39 MB in 17 s
+  fetch nvidia_nvtx_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (try 1)
+  fetched nvidia_nvjitlink_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl
+        0 MB in 2 s
+  fetched nvidia_nvtx_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  fetch pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (try 1)
+        7 MB in 1 s
+  fetch setuptools-78.1.0-py3-none-any.whl (try 1)
+  fetched pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+        287 MB in 70 s
+  fetch sympy-1.14.0-py3-none-any.whl (try 1)
+  fetched nvidia_cusparselt_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl
+        6 MB in 1 s
+  fetch torch-2.8.0+cu128-cp312-cp312-manylinux_2_28_x86_64.whl (try 1)
+  fetched sympy-1.14.0-py3-none-any.whl
+        268 MB in 168 s
+  fetch torchvision-0.23.0+cu128-cp312-cp312-manylinux_2_28_x86_64.whl (try 1)
+  fetched nvidia_cusolver_cu12-11.7.3.90-py3-none-manylinux_2_27_x86_64.whl
+        322 MB in 73 s
+  fetch triton-3.4.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (try 1)
+  fetched nvidia_nccl_cu12-2.27.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+        9 MB in 19 s
+  fetched torchvision-0.23.0+cu128-cp312-cp312-manylinux_2_28_x86_64.whl
+  fetch typing_extensions-4.16.0-py3-none-any.whl (try 1)
+        0 MB in 0 s
+  fetched typing_extensions-4.16.0-py3-none-any.whl
+curl: (28) Operation too slow. Less than 20000 bytes/sec transferred the last 60 seconds
+        156 MB in 29 s
+  fetched triton-3.4.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+curl: (28) Operation too slow. Less than 20000 bytes/sec transferred the last 60 seconds
+        889 MB in 116 s
+  fetched torch-2.8.0+cu128-cp312-cp312-manylinux_2_28_x86_64.whl
+        1 MB in 144 s
+  fetched setuptools-78.1.0-py3-none-any.whl
+== 3.95 GB in /root/g1/wheelhouse ==
+
+real	5m43.395s
+user	0m14.748s
+sys	0m14.758s

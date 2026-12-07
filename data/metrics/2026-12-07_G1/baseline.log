@@ -1,0 +1,21 @@
+start 2026-12-07T11:06:50Z
+bench_fast: exit 0, real	2m6.857s
+bench_e2e: exit 0, real	1m40.214s
+headless: exit 0, real	3m37.836s
+end 2026-12-07T11:14:15Z
+== bench_fast
+BENCH preset=fast gpus=1 chunks=10 dit_s_per_chunk(first)=58.267 steady_median=0.631 -> denoise-loop FPS 25.4
+BENCH vae_decode_s_per_chunk=0.320 -> as-played FPS 16.8 (real time = 16)
+BENCH chunk_s=58.267 8.853 0.514 0.583 10.477 0.630 0.630 0.631 0.631 0.631
+== bench_e2e
+BENCH_E2E trial 1: 16.94 FPS (interval p50 944.6 ms, p95 951.7, p99 951.9; 5 steady chunks), first frame 67491 ms
+BENCH_E2E preset=fast gpus=1 832x464, 1 rollout: 16.94 FPS, 6.54 MPPS, interval p95 951.7 ms, first frame 67491 ms (cold: includes compile)
+== headless
+PLAY chunks=129 rollouts=5 presented=1927 underruns=1 dropped_chunks=0 throttled=0 warmup=86.0s played=120.0s
+PLAY s_per_chunk_median=1.002 -> as-played FPS 16.0 (real time = 16)
+PLAY key->pixel onset p50 1681 ms (n=47) visible p50 1766 ms (n=47) taps=48 lost=0
+== peak VRAM over the whole run: 32020 MiB (2208 samples)
+
+real	7m25.161s
+user	8m2.505s
+sys	2m32.670s
