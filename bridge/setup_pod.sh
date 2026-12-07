@@ -41,14 +41,15 @@ one_at_a_time() {
 }
 
 # Everything setup.sh installs, it installs with `uv`, so it gets this function instead of the binary.
-#   - pypi.nvidia.com is reached beside the proxy. The PyTorch index points the nvidia-* wheels there
-#     (2.5 of its 3.5 GB), and from this pod they came at 0.78 MB/s through the proxy and 11.2 MB/s
-#     beside it (2026-12-07, the same file for 15 s each). Ten of them on one proxied connection
-#     moved 100 MB in 16 minutes.
+#   - The PyTorch hosts are reached beside the proxy. The PyTorch index points the nvidia-* wheels
+#     (most of its 3.5 GB) at pypi.nvidia.com, which answers a 301 to pypi.nvidia.cn, so both have to
+#     be on the list: with only the .com there, uv followed the redirect through the proxy and the
+#     same five wheels sat for minutes in every try. From this pod, measured on 2026-12-07:
+#     pypi.nvidia.cn 0.8 MB/s through the proxy, 11.2 MB/s beside it; the torch wheel 8.4 and 9.9.
 #   - A try that has not ended after UV_TRY_S seconds is killed and starts over, up to 4 tries: the
 #     cache keeps every wheel that finished, so each try gets further than the last.
 uv() {
-  local real try=0 code bypass="pypi.nvidia.com,.nvidia.com"
+  local real try=0 code bypass="pypi.nvidia.com,.nvidia.com,pypi.nvidia.cn,.nvidia.cn,download.pytorch.org"
   real=$(type -ap uv | head -n 1) || { echo "setup_pod.sh: uv is not on PATH" >&2; return 127; }
   export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$bypass" no_proxy="${no_proxy:+$no_proxy,}$bypass"
   while true; do
