@@ -47,7 +47,7 @@ case "${1:-}" in
     while true; do
       sleep "$INTERVAL"
       state=$(ssh_pod "d='$DIR/$name'; \
-        printf 'RX=%s SIZE=%s GPU=%s' \"\$(awk '/:/ {s+=\$2} END {print s+0}' /proc/net/dev)\" \
+        printf 'RX=%s SIZE=%s GPU=%s' \"\$(awk '/:/ {s+=\$2} END {printf \"%.0f\", s}' /proc/net/dev)\" \
           \"\$(stat -c %s \$d.log 2>/dev/null || echo 0)\" \
           \"\$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')\"; \
         [ -f \$d.done ] && printf ' DONE=%s' \"\$(cat \$d.done)\"; echo; \

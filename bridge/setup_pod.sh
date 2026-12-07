@@ -175,6 +175,15 @@ if [ -f "$FETCH" ]; then
   python3 "$FETCH" wheels --out "$ENGINE/wheels" || echo "wheels not prefetched; setup.sh downloads them from GitHub"
 fi
 
+# From the pod, PyPI downloads move at about 0.3 MB/s and this mirror at 5.7 MB/s (the same wheels).
+# The image's pip already points there, in /root/.config/pip/pip.conf. uv, which setup.sh uses when
+# there is no Python 3.12, does not read that file. PYPI_INDEX= leaves uv on PyPI.
+PYPI_INDEX=${PYPI_INDEX-https://pypi.tuna.tsinghua.edu.cn/simple}
+if [ -n "$PYPI_INDEX" ] && [ ! -e "$HOME/.config/uv/uv.toml" ]; then
+  mkdir -p "$HOME/.config/uv"
+  printf '[[index]]\nurl = "%s"\ndefault = true\n' "$PYPI_INDEX" > "$HOME/.config/uv/uv.toml"
+fi
+
 cd "$ENGINE"
 
 export -f hf one_at_a_time   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
