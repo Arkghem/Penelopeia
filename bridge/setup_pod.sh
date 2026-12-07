@@ -32,6 +32,8 @@ ENGINE=${ENGINE:-$HOME/lingbot-world-v2-realtime}
 COMMIT=${COMMIT:-89e8b7f66aa835100aac2a7c96d1397021accd22}
 HERE=$(cd "$(dirname "$0")" && pwd)
 FETCH="$HERE/fetch_engine.py"
+# apt on the pod: empty leaves /etc/apt/sources.list alone.
+UBUNTU_MIRROR=${UBUNTU_MIRROR-https://mirrors.tuna.tsinghua.edu.cn/ubuntu}
 
 # Run a command under an exclusive lock, when the system has flock.
 one_at_a_time() {
@@ -222,8 +224,15 @@ command -v git >/dev/null || pkgs+=(git)                # the engine's warm work
 ldconfig -p | grep -q 'libGL\.so\.1' || pkgs+=(libgl1)  # opencv-python, in the engine's requirements, needs it to import
 command -v g++ >/dev/null || pkgs+=(g++)                # torch.compile needs a C++ compiler at runtime, even for a GPU-only run
 if [ ${#pkgs[@]} -gt 0 ]; then
-  apt-cache show "${pkgs[@]}" >/dev/null 2>&1 || apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pkgs[@]}"
+  # archive.ubuntu.com comes at 0.13 MB/s through the pod's proxy, the Tsinghua mirror at 11 MB/s
+  # (2026-12-07). The mirror's list is handed to these two calls only; /etc/apt/sources.list stays as it is.
+  opts=()
+  if [ -n "${UBUNTU_MIRROR:-}" ]; then
+    sed -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu#${UBUNTU_MIRROR%/}#g" /etc/apt/sources.list > /tmp/penelopeia-ubuntu.list
+    opts+=(-o "Dir::Etc::sourcelist=/tmp/penelopeia-ubuntu.list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
+  fi
+  apt-get ${opts[@]+"${opts[@]}"} update -q
+  DEBIAN_FRONTEND=noninteractive apt-get ${opts[@]+"${opts[@]}"} install -y --no-install-recommends "${pkgs[@]}"
 fi
 
 echo "== engine at $ENGINE, commit $COMMIT =="
