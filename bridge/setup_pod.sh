@@ -274,6 +274,8 @@ fi
 
 cd "$ENGINE"
 
+# setup.sh is another bash: the functions come along exported, and so must the variables they read.
+export HERE ENGINE WHEELS WHEELS_MIRROR
 export -f hf one_at_a_time uv from_wheelhouse   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
 # A try is cut off at UV_HTTP_TIMEOUT seconds without data as well; 30 s, uv's default, was too short for
 # a wheel from the proxied route (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
