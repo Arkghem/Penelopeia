@@ -220,6 +220,7 @@ fi
 pkgs=()
 command -v git >/dev/null || pkgs+=(git)                # the engine's warm worker fingerprints the code with it
 ldconfig -p | grep -q 'libGL\.so\.1' || pkgs+=(libgl1)  # opencv-python, in the engine's requirements, needs it to import
+command -v g++ >/dev/null || pkgs+=(g++)                # torch.compile needs a C++ compiler at runtime, even for a GPU-only run
 if [ ${#pkgs[@]} -gt 0 ]; then
   apt-cache show "${pkgs[@]}" >/dev/null 2>&1 || apt-get update -q
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pkgs[@]}"
