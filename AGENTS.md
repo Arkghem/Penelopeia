@@ -1,0 +1,91 @@
+# Penelopeia
+
+计算机图形学期末项目（“AI 选项”）：用 LingBot-World 2.0（1.3B）做一个实时交互的生成式游戏。
+
+**项目定位**：一个适配层，把 16 FPS、延迟约 2 秒的神经视频流接进 Vulkan 实时渲染器，作为一层背景使用；外加一个最小的可玩闭环。
+
+动手前先读 `docs/讨论纪要与路线图.md`，里面有全部决策、路线图、风险和未验证事项。题目原文是 `AI Option.pdf`。
+
+## 现状
+
+- 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
+- 代码从 12 月 7 日开始建立，目前有协议、假桥接和录制脚本。渲染器、桥接的主体、旁路都还没有。
+- 云端实例已就位，G1 基线还没有跑。清单在 `docs/sessions/G1-云端基线.md`，里面记着这台机器的实测情况。
+- 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
+
+## 命令
+
+在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
+
+```bash
+python3 -m unittest discover -s mock -v          # 协议与假桥接的测试，约 6 秒，不用 GPU
+python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
+python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
+python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
+```
+
+录制脚本的接线检查需要引擎源码，以及本机 Python 3.12 里已有的 torch、numpy、Pillow：
+
+```bash
+PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/record_chunks.py --out /tmp/x --dry
+bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
+```
+
+渲染器的构建命令等骨架建立后再补在这里。
+
+## 规划的目录
+
+| 路径 | 运行在 | 技术 | 职责 |
+|---|---|---|---|
+| `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
+| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py` 和安装脚本 `setup_pod.sh` |
+| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 缓冲、节奏控制、重投影、合成、后处理、HUD。还没有代码 |
+| `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
+| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py` 和测试 `test_protocol.py`：合成测试卡，或回放录制数据 |
+| `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
+| `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
+| `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
+| `AI_Usage_Log.md` | 无 | 无 | 课程要求的 AI 使用记录，还没建 |
+| `JOURNAL.md` | 无 | 无 | 每日站会记录 |
+
+## 架构规则
+
+- **协议的编解码只有一份。** Python 这边都导入 `protocol/wire.py`，C++ 渲染器按 `protocol/PROTOCOL.md` 实现。改协议时三处一起改：`wire.py`、`PROTOCOL.md`、`mock/test_protocol.py`。文档和代码不一致时以 `wire.py` 为准，然后修文档。
+- **chunk 的长度不固定，帧是陆续到的。** 一轮生成的第一个 chunk 是 13 帧，之后每个 16 帧。帧 4 个一组到达，第一组大约在 chunk 进行到一半时就来了。判断 chunk 边界用 `idx == 0`，不要假设固定 16 帧。
+- **引擎的 CPU 假模型能在 Mac 上跑。** 这台 Mac 的 Python 3.12 里有 torch、numpy 和 Pillow。桥接的接线可以先在本机对 `DryPipe` 验证，不用花云端时间。真模型只能在云端跑。
+- **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy、论文 PDF。
+- **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。
+- **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
+- **相机位姿由客户端计算。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传。
+- **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`，`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，可以当样板。细节见路线图文档第 7 节。
+- **背压用 `src.throttle`。** 它在生成线程上、每个 chunk 之前调用，可以阻塞，按客户端反馈的缓冲深度节流。
+
+## Mac 上的 Vulkan
+
+- 运行时二选一：KosmicKrisp（Khronos 对 Apple Silicon 的推荐，要求 macOS 26 以上）或 MoltenVK（已被 Khronos 弃用，社区维护）。用 `vulkaninfo` 确认当前装的是哪个。
+- 特性集定在 Vulkan 1.3，保证两个运行时都能跑。
+- 调试：KosmicKrisp 设 `MESA_KK_GPU_CAPTURE=1` 抓 Metal 捕获，MoltenVK 用 Xcode。
+
+## 云端 pod 连接
+
+- 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
+- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（无 pip，也没有 git、tmux、uv），另有只读的 `/model` 平台盘。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
+- 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
+- **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 8 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
+- pod 到 Mac 的带宽约 1.2 MB/s（12 月 7 日 SSH 实测）。原始帧走不了这条链路，见 `JOURNAL.md` 当天的分析。
+
+## 操作规则
+
+- **pod 按小时计费，动它之前要用户明确同意。** 实例已经存在。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
+- **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
+- **不提交模型权重。** 权重约 15 GB，用下载脚本或可配置路径。
+- **优先级**：性能优化第一，和传统实时渲染的适配第二，玩法只求满足评分要求。进度落后时按路线图文档第 10 节的顺序砍需求。
+- **完成的定义**见路线图文档第 11 节，其中包括更新 `AI_Usage_Log.md`。
+- **每天更新 `JOURNAL.md`。** 每次会话结束前，把当天做的工作、验证结果、发现的问题、阻塞和风险记入当天的小节（格式见文件内已有条目）。没有专门的站会也要记，哪怕是环境核对这类事。
+
+## 与用户协作
+
+- 用中文交流，文档也用中文。
+- **卡住时第一时间告诉用户，用户可以协助。** 网络慢、需要 token、需要本人操作（付款、验证码）时，立刻说明卡在哪里、试过什么、需要用户做什么，不要自己长时间硬撑。
+- 用户是传统实时渲染方向，熟悉 Vulkan，渲染器相关的内容直接谈技术细节即可。
+- 用户想借这个项目学习生成式模型。涉及引擎内部（KV 缓存、量化、编译图、注意力）时解释原理，不要只给结论。MoE 和大模型内部结构不在学习范围。

@@ -1,0 +1,413 @@
+"""Tests for protocol/wire.py and mock/mock_bridge.py. CPU only, standard library only.
+
+    python3 -m unittest discover -s mock -v
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import random
+import statistics
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+for _p in (_HERE.parent / "protocol", _HERE):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import mock_bridge as mock  # noqa: E402
+import wire  # noqa: E402
+
+
+def body(message: bytes) -> bytes:
+    """Strip the length prefix."""
+    return message[4:]
+
+
+def rgb(colour) -> bytes:
+    return bytes(colour)
+
+
+class WireTests(unittest.TestCase):
+    def test_hello_roundtrip(self):
+        m = wire.decode(body(wire.encode_hello(832, 464, 16.1, 16, wire.CODEC_JPEG, "lake", "石殿", 5, 123, 456)))
+        self.assertEqual(m["type"], wire.T_HELLO)
+        self.assertEqual(m["protocol_version"], 1)
+        self.assertEqual((m["width"], m["height"], m["frames_per_chunk"]), (832, 464, 16))
+        self.assertAlmostEqual(m["fps"], 16.1, places=5)
+        self.assertEqual((m["codec"], m["flags"], m["t_send"], m["unix_ms"]), (wire.CODEC_JPEG, 5, 123, 456))
+        self.assertEqual((m["scene"], m["prompt"]), ("lake", "石殿"))
+
+    def test_frame_roundtrip_sets_first_flag(self):
+        data = bytes(range(256)) * 40
+        first = wire.decode(body(wire.encode_frame(3, 0, 16, 832, 464, wire.CODEC_JPEG, data, 10, 20, 30)))
+        other = wire.decode(body(wire.encode_frame(3, 5, 16, 832, 464, wire.CODEC_JPEG, data, 10, 25, 35)))
+        self.assertEqual((first["type"], first["chunk"], first["idx"], first["stride"]), (wire.T_FRAME, 3, 0, 16))
+        self.assertEqual((first["width"], first["height"], first["codec"]), (832, 464, wire.CODEC_JPEG))
+        self.assertEqual((first["t_gen_start"], first["t_ready"], first["t_send"]), (10, 20, 30))
+        self.assertEqual((first["payload_len"], first["data"]), (len(data), data))
+        self.assertEqual(first["flags"], wire.FRAME_FIRST_OF_CHUNK)
+        self.assertEqual((other["flags"], other["idx"]), (0, 5))
+
+    def test_stats_and_ack_roundtrip(self):
+        s = wire.decode(body(wire.encode_stats(7, 1, 2, 3, 0.98, 16, dropped_chunks=2, queue_chunks=1,
+                                                vram_used_mb=26400, vram_total_mb=32607, t_send=4)))
+        self.assertEqual((s["type"], s["chunk"]), (wire.T_STATS, 7))
+        self.assertEqual((s["t_gen_start"], s["t_dit_end"], s["t_decode_end"], s["t_send"]), (1, 2, 3, 4))
+        self.assertAlmostEqual(s["s_per_chunk"], 0.98, places=6)
+        self.assertEqual((s["frames"], s["dropped_chunks"], s["queue_chunks"]), (16, 2, 1))
+        self.assertEqual((s["vram_used_mb"], s["vram_total_mb"]), (26400, 32607))
+        a = wire.decode(body(wire.encode_ack(4, 9, wire.ACK_FIRST, 100, 250.0, [0.5, 0, 0, 0, 0, 0],
+                                             onset_slot=0, onset_idx=0)))
+        self.assertEqual(a["onset"], {"seq": 9, "slot": 0, "idx": 0, "slot_vis": None, "idx_vis": None})
+        self.assertEqual((a["forward"], a["flags"], a["t_sample"], a["chunk"]), (0.5, wire.ACK_FIRST, 100, 4))
+        self.assertAlmostEqual(a["slot_ms"], 250.0, places=4)
+        none = wire.decode(body(wire.encode_ack(5, None, 0, 200, 250.0, [0] * 6)))
+        self.assertIsNone(none["onset"])
+        self.assertEqual(none["onset_seq"], wire.NONE_U32)
+
+    def test_control_roundtrip_with_poses(self):
+        eye = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]
+        m = wire.decode(body(wire.encode_control(3, wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"], 12.5,
+                                                 -3.0, buffer_depth=17, poses=[eye, eye], t_client=99)))
+        self.assertEqual((m["type"], m["seq"], m["t_client"], m["buffer_depth"]), (wire.T_CONTROL, 3, 99, 17))
+        self.assertEqual((m["keys"], m["dx"], m["dy"]),
+                         (wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"], 12.5, -3.0))
+        self.assertEqual((m["flags"], m["n_poses"]), (wire.CTRL_POSES, 2))
+        self.assertEqual(m["poses"][0][:4], [1.0, 0.0, 0.0, 0.0])
+        plain = wire.decode(body(wire.encode_control(4)))
+        self.assertEqual((plain["keys"], plain["flags"], plain["n_poses"], plain["poses"]), (0, 0, 0, []))
+
+    def test_ping_pong_offset(self):
+        ping = wire.decode(body(wire.encode_ping(7, t_send=1_000_000_000)))
+        pong = wire.decode(body(wire.encode_pong(ping, t_recv=9_000_000_500)))
+        est = wire.OffsetEstimator()
+        rtt, offset = est.add(ping, pong, t_now=2_000_000_000)  # the reply came back 1 s after the ping left
+        self.assertEqual(rtt, 1_000_000_000)
+        self.assertEqual(offset, 9_000_000_500 - (1_000_000_000 + 500_000_000))
+        self.assertEqual((est.best_rtt_ns, est.offset_ns, est.samples), (rtt, offset, 1))
+        with self.assertRaises(wire.ProtocolError):
+            est.add(ping, dict(pong, id=8), t_now=2_000_000_000)
+
+    def test_unknown_type_and_trailing_bytes(self):
+        unknown = wire._HEAD.pack(wire.VERSION, 0x7F, 0) + b"whatever"
+        self.assertEqual(wire.decode(unknown), {"type": 0x7F, "raw": b"whatever"})
+        padded = body(wire.encode_frame(0, 1, 16, 4, 4, wire.CODEC_RAW, bytes(48), 1, 2, 3)) + b"future-field"
+        m = wire.decode(padded)  # bytes after the fields this build knows are ignored
+        self.assertEqual((m["idx"], m["data"]), (1, bytes(48)))
+        with self.assertRaises(wire.ProtocolError):
+            wire.decode(wire._HEAD.pack(99, wire.T_PING, 0) + bytes(12))
+        with self.assertRaises(wire.ProtocolError):
+            wire.decode(b"\x01")
+
+    def test_reader_reassembles_fragments(self):
+        rng = random.Random(3)
+        messages = [wire.encode_hello(64, 36, 16, 16),
+                    wire.encode_frame(0, 0, 16, 64, 36, wire.CODEC_RAW, bytes(64 * 36 * 3), 1, 2),
+                    wire.encode_control(1, keys=1), wire.encode_ping(1), wire.encode_log("hi", 2)]
+        stream = b"".join(messages)
+        rd, got, i = wire.MessageReader(), [], 0
+        while i < len(stream):  # arbitrary fragmentation, including splits inside a header
+            n = rng.randint(1, 9000)
+            got.extend(rd.feed(stream[i:i + n]))
+            i += n
+        self.assertEqual([m["type"] for m in got],
+                         [wire.T_HELLO, wire.T_FRAME, wire.T_CONTROL, wire.T_PING, wire.T_LOG])
+        self.assertEqual((got[1]["data"], got[4]["text"]), (bytes(64 * 36 * 3), "hi"))
+        with self.assertRaises(wire.ProtocolError):
+            wire.MessageReader().feed((wire.MAX_PAYLOAD + 1).to_bytes(4, "little"))
+
+    def test_key_bits(self):
+        self.assertEqual(wire.keys_to_bits(["KeyW", "ShiftRight"]),
+                         wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"])
+        self.assertEqual(wire.bits_to_keys(wire.KEY_BITS["ShiftRight"]), {"Shift"})
+        self.assertEqual(wire.bits_to_keys(wire.keys_to_bits(["KeyA", "ArrowUp", "not-a-key"])),
+                         {"KeyA", "ArrowUp"})
+
+
+class PlannerAndInputTests(unittest.TestCase):
+    def test_jitter_statistics(self):
+        rng = random.Random(7)
+        plans = [mock.plan_chunk(rng, 1.0, 40.0, k, 0, 0, 0.0) for k in range(4000)]
+        gens = [p.gen_s for p in plans]
+        self.assertLess(abs(statistics.mean(gens) - 1.0), 0.005)
+        self.assertLess(abs(statistics.stdev(gens) - 0.040), 0.004)
+        exact = [mock.plan_chunk(rng, 1.0, 0.0, k, 0, 0, 0.0).gen_s for k in range(50)]
+        self.assertEqual(set(exact), {1.0})
+
+    def test_drop_and_stall_schedule(self):
+        rng = random.Random(1)
+        plans = [mock.plan_chunk(rng, 1.0, 0.0, k, drop_every=3, stall_every=4, stall_ms=250.0)
+                 for k in range(12)]
+        self.assertEqual([k for k, p in enumerate(plans) if p.drop], [2, 5, 8, 11])
+        self.assertEqual([k for k, p in enumerate(plans) if p.stall_s > 0], [3, 7, 11])
+        self.assertEqual(plans[3].stall_s, 0.25)
+
+    def test_chunk_layouts(self):
+        self.assertEqual(mock.chunk_groups(0, 4), [1, 4, 4, 4])
+        self.assertEqual(mock.chunk_groups(5, 4), [4, 4, 4, 4])
+        self.assertEqual([mock.slot_first_frame(s, True) for s in range(4)], [0, 1, 5, 9])
+        self.assertEqual([mock.slot_first_frame(s, False) for s in range(4)], [0, 4, 8, 12])
+
+    def test_history_mode_lag(self):
+        t = [0.0]
+        inp = mock.HistoryInput(4, clock=lambda: t[0])
+        inp.update(["KeyW"], seq=1)          # W pressed at t = 0, while chunk 0 is being generated
+        t[0] = 0.4
+        inp.update([])                       # released after 0.4 s
+        t[0] = 1.0                           # chunk 1 starts: the last second is replayed into 4 slots
+        slots, summary = inp.sample(1)
+        for got, want in zip([s["forward"] for s in slots], [0.5, 0.3, 0.0, 0.0]):
+            self.assertAlmostEqual(got, want, places=6)  # 1.0 and 0.6 of a slot, at walking scale 0.5
+        self.assertEqual(summary["onset"], dict(seq=1, slot=0, idx=0))
+        self.assertFalse(summary["first"])
+        self.assertAlmostEqual(summary["slot_ms"], 250.0, places=6)
+        t[0] = 2.0                           # nothing is replayed twice
+        slots, summary = inp.sample(2)
+        self.assertEqual([s["forward"] for s in slots], [0.0] * 4)
+        self.assertIsNone(summary["onset"])
+        inp.update([], reset=True)           # a reset is consumed by the sample that follows it
+        t[0] = 3.0
+        self.assertTrue(inp.sample(3)[1]["reset"])
+        self.assertFalse(inp.sample(4)[1]["reset"])
+
+
+class PatternTests(unittest.TestCase):
+    def test_chunk_marker_and_progress_bar(self):
+        p = mock.SyntheticPattern(64, 36)
+        first = p.frame(3, 0, 16, 0, 0.0)
+        before = p.frame(3, 14, 16, 0, 0.0)
+        last = p.frame(3, 15, 16, 0, 0.0)
+        self.assertEqual({len(first), len(before), len(last)}, {64 * 36 * 3})
+        self.assertEqual(first[:3], rgb(p.MARK))            # yellow edges on a chunk's first frame
+        self.assertEqual(first[-3:], rgb(p.MARK))
+        self.assertEqual(last[-3:], rgb(p.BACK))
+        top_right = 3 * 63
+        self.assertEqual(before[top_right:top_right + 3], rgb(p.BACK))   # the bar fills over the chunk
+        self.assertEqual(last[top_right:top_right + 3], rgb((255, 255, 255)))
+        self.assertNotEqual(last[:3], rgb(p.MARK))            # only a chunk's first frame is edged
+
+    def test_scroll_follows_the_camera(self):
+        step = mock.SyntheticPattern.step
+        self.assertGreater(step(0.0, {"forward": 1.0}, 4.0), step(0.0, {"forward": 0.0}, 4.0))
+        self.assertLess(step(0.0, {"forward": -1.0}, 4.0), 0.0)
+        p = mock.SyntheticPattern(64, 36)
+        self.assertNotEqual(p.frame(0, 1, 16, 0, 0.0), p.frame(0, 1, 16, 0, 4.0))  # the stripes moved
+
+    def test_key_blocks(self):
+        p = mock.SyntheticPattern(64, 36)
+        row = (36 - p.band) * 64 * 3         # first pixel of the key row
+        idle = p.frame(0, 1, 16, 0, 0.0)[row:row + 64 * 3]
+        held = p.frame(0, 1, 16, wire.KEY_BITS["KeyW"], 0.0)[row:row + 64 * 3]
+        self.assertNotIn(rgb((240, 240, 240)), idle)
+        self.assertIn(rgb((240, 240, 240)) * 2, held)
+
+
+class Client:
+    def __init__(self, reader, writer):
+        self.reader, self.writer = reader, writer
+        self.messages: list[dict] = []
+        self.eof = False
+        self.offset = wire.OffsetEstimator()
+        self._task = asyncio.create_task(self._read())
+
+    async def _read(self):
+        rd = wire.MessageReader()
+        try:
+            while True:
+                data = await self.reader.read(1 << 16)
+                if not data:
+                    self.eof = True
+                    return
+                self.messages.extend(rd.feed(data))
+        except (asyncio.IncompleteReadError, ConnectionResetError):
+            self.eof = True
+
+    def of(self, mtype: int) -> list[dict]:
+        return [m for m in self.messages if m["type"] == mtype]
+
+    async def until(self, condition, timeout: float = 5.0):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not condition():
+            if loop.time() > deadline:
+                raise AssertionError("timed out waiting for the condition")
+            await asyncio.sleep(0.005)
+
+    async def ping(self, pid: int):
+        raw = wire.encode_ping(pid)      # decode the very bytes that go out: t_send must match
+        ping = wire.decode(body(raw))
+        self.writer.write(raw)
+        await self.writer.drain()
+        await self.until(lambda pid=pid: any(p["id"] == pid for p in self.of(wire.T_PONG)))
+        return self.offset.add(ping, next(p for p in self.of(wire.T_PONG) if p["id"] == pid))
+
+    async def hold(self, keys, seq: int, seconds: float, hz: float = 50.0, release: bool = True):
+        """Report `keys` held at `hz` for `seconds`, as the renderer's input loop will."""
+        bits = wire.keys_to_bits(keys)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + seconds
+        while loop.time() < end:
+            self.writer.write(wire.encode_control(seq, keys=bits))
+            await self.writer.drain()
+            await asyncio.sleep(1.0 / hz)
+        if release:
+            self.writer.write(wire.encode_control(seq))
+
+    async def close(self):
+        self._task.cancel()
+        self.writer.close()
+        try:
+            await self.writer.wait_closed()
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+
+
+class ServerCase(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.srv = None
+        self.clients: list[Client] = []
+
+    async def asyncTearDown(self):
+        for c in self.clients:
+            await c.close()
+        if self.srv is not None:
+            await self.srv.stop()
+
+    async def start(self, **overrides) -> int:
+        self.srv = mock.MockServer(mock.Config(**overrides))
+        return await self.srv.start(port=0)
+
+    async def connect(self, port: int) -> Client:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        client = Client(reader, writer)
+        self.clients.append(client)
+        return client
+
+
+class StreamTests(ServerCase):
+    async def test_stream_shape(self):
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=160)
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 5)
+        hello = c.messages[0]
+        self.assertEqual((hello["type"], hello["width"], hello["height"]), (wire.T_HELLO, 64, 36))
+        self.assertEqual((hello["frames_per_chunk"], hello["codec"], hello["scene"]),
+                         (16, wire.CODEC_RAW, "mock"))
+        self.assertAlmostEqual(hello["fps"], 100.0, places=5)
+        frames = c.of(wire.T_FRAME)
+        ids = [(f["chunk"], f["idx"]) for f in frames]
+        self.assertTrue(all(b > a for a, b in zip(ids, ids[1:])), ids)      # never out of order or repeated
+        self.assertEqual([f["idx"] for f in frames if f["chunk"] == 0], list(range(13)))  # 1+4+4+4
+        self.assertEqual([f["idx"] for f in frames if f["chunk"] == 1], list(range(16)))
+        self.assertEqual({len(f["data"]) for f in frames}, {64 * 36 * 3})
+        self.assertTrue(all(f["t_gen_start"] <= f["t_ready"] <= f["t_send"] for f in frames))
+        self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [13, 16])
+        firsts = [f for f in frames if f["flags"] & wire.FRAME_FIRST_OF_CHUNK]
+        self.assertEqual([f["idx"] for f in firsts], [0] * len(firsts))
+        self.assertEqual({f["data"][:3] for f in firsts}, {rgb(mock.SyntheticPattern.MARK)})  # the test card
+        acks, stats = c.of(wire.T_ACK), c.of(wire.T_STATS)
+        self.assertTrue({s["chunk"] for s in stats} <= {a["chunk"] for a in acks})  # every chunk is acknowledged
+        self.assertIn(len(acks), (len(stats), len(stats) + 1))   # an ACK leads its chunk's STATS
+
+    async def test_ping_offset_on_one_machine(self):
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=4, gen_ms=40)
+        c = await self.connect(port)
+        for pid in range(5):
+            await c.ping(pid)
+        self.assertLess(abs(c.offset.offset_ns), 5_000_000)      # both clocks are the same clock
+        self.assertLess(c.offset.best_rtt_ns, 300_000_000)
+        self.assertEqual(self.srv.stats["pings"], 5)
+
+    async def test_control_is_consumed_by_the_next_chunk(self):
+        port = await self.start(width=64, height=36, fps=50, frames_per_chunk=16)   # a chunk per 0.32 s
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_ACK)) >= 2)
+        acks_before = len(c.of(wire.T_ACK))
+        await c.hold(["KeyW"], seq=1, seconds=0.4, release=False)
+        self.assertEqual(wire.bits_to_keys(self.srv.last_control["keys"]), {"KeyW"})
+        c.writer.write(wire.encode_control(1))
+        await c.writer.drain()
+        await c.until(lambda: any(a["onset"] for a in c.of(wire.T_ACK)), timeout=3.0)
+        ack = next(a for a in c.of(wire.T_ACK) if a["onset"])
+        self.assertEqual(ack["onset"]["seq"], 1)
+        self.assertIn(ack["chunk"], (acks_before, acks_before + 1))   # history mode: one chunk of lag
+        self.assertGreater(ack["forward"], 0.0)
+        self.assertEqual(ack["onset"]["idx"] % 4, 0)
+        self.assertEqual(ack["onset"]["slot"], ack["onset"]["idx"] // 4)
+
+    async def test_drop_every(self):
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=160, drop_every=3)
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 8)
+        seen = sorted({f["chunk"] for f in c.of(wire.T_FRAME)})
+        self.assertEqual(seen, [0, 1, 3, 4, 6, 7])                    # 2 and 5 were dropped
+        dropped = [s for s in c.of(wire.T_STATS) if s["chunk"] in (2, 5)]
+        self.assertEqual([s["frames"] for s in dropped], [0, 0])      # announced, but with no frames
+        self.assertGreaterEqual(self.srv.stats["chunks_dropped"], 2)
+        self.assertGreaterEqual(dropped[-1]["dropped_chunks"], 2)
+
+    async def test_jitter_shows_up_in_chunk_times(self):
+        async def spread(jitter_ms: float) -> float:
+            port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=100,
+                                    jitter_ms=jitter_ms, seed=1)
+            c = await self.connect(port)
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 12)
+            gaps = [s["s_per_chunk"] for s in c.of(wire.T_STATS)[1:]]
+            await c.close()
+            await self.srv.stop()
+            return statistics.stdev(gaps)
+
+        quiet, loud = await spread(0.0), await spread(60.0)
+        self.assertLess(quiet, 0.02)          # only scheduler noise (a few ms on a laptop)
+        self.assertGreater(loud, 0.025)       # about the 60 ms sigma
+
+    async def test_duration_ends_the_stream(self):
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=4, gen_ms=40, duration_s=0.3)
+        c = await self.connect(port)
+        await c.until(lambda: c.eof, timeout=3.0)                    # the server closed the connection
+        self.assertTrue(any(m.get("text", "").startswith("stream ended") for m in c.messages))
+
+    async def test_replay_recording(self):
+        payloads, rows = {}, []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "frames").mkdir()
+            for chunk, warm in ((0, True), (1, False), (2, False)):
+                ready = [chunk * 1_000_000_000 + 600_000_000 + i * 100_000_000 for i in range(4)]
+                for i in range(4):
+                    payloads[(chunk, i)] = bytes([chunk * 10 + i]) * (8 * 6 * 3)
+                    (root / "frames" / f"chunk_{chunk:06d}_f{i:02d}.rgb").write_bytes(payloads[(chunk, i)])
+                rows.append(dict(chunk=chunk, frames=4, warm=warm, t_gen_start_ns=chunk * 1_000_000_000,
+                                 t_dit_end_ns=None if chunk == 2 else chunk * 1_000_000_000 + 400_000_000,
+                                 t_decode_end_ns=ready[0], t_ready_ns=ready,
+                                 s_per_chunk=None if chunk <= 1 else 1.0,     # gaps and timing can be missing
+                                 dropped_chunks=0, vram_used_mb=26400, vram_total_mb=32607))
+            (root / "session.json").write_text(json.dumps(dict(
+                protocol_version=1, width=8, height=6, fps=160, frames_per_chunk=16, codec="raw",
+                scene="unit", prompt="p")))
+            (root / "chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            port = await self.start(replay=str(root), replay_timing="uniform")
+            c = await self.connect(port)
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 2)
+            frames = c.of(wire.T_FRAME)
+            self.assertEqual([(f["chunk"], f["idx"]) for f in frames],
+                             [(1, 0), (1, 1), (1, 2), (1, 3), (2, 0), (2, 1), (2, 2), (2, 3)])  # warm-up skipped
+            self.assertTrue(all(f["data"] == payloads[(f["chunk"], f["idx"])] for f in frames))
+            hello = c.messages[0]
+            self.assertEqual((hello["width"], hello["height"], hello["codec"], hello["scene"]),
+                             (8, 6, wire.CODEC_RAW, "unit"))
+            stats = c.of(wire.T_STATS)
+            self.assertEqual([(s["chunk"], s["frames"], s["vram_used_mb"]) for s in stats], [(1, 4, 26400), (2, 4, 26400)])
+            self.assertTrue(math.isnan(stats[0]["s_per_chunk"]) and stats[1]["s_per_chunk"] == 1.0)
+            self.assertAlmostEqual(stats[0]["t_dit_end"] - stats[0]["t_gen_start"], 400_000_000, delta=5)
+            self.assertAlmostEqual(stats[0]["t_decode_end"] - stats[0]["t_gen_start"], 600_000_000, delta=5)
+            self.assertEqual(stats[1]["t_dit_end"], stats[1]["t_gen_start"])  # a missing dit_end falls back
+
+
+if __name__ == "__main__":
+    unittest.main()

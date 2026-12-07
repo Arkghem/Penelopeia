@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+"""Mock bridge: stands in for the cloud pod so the renderer can be built on the Mac.
+
+Speaks protocol/PROTOCOL.md like the real bridge will, but instead of the world model it either
+synthesises test frames or replays a recording. Standard library only (JPEG output needs Pillow).
+
+    python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7
+    python3 mock/mock_bridge.py --replay data/recordings/g1_lake --replay-timing recorded
+
+The synthetic frame is a test card: scrolling colour stripes for motion, a progress bar that fills
+over one chunk and resets for pacing, yellow edges on a chunk's first frame, and one block per key.
+
+Timing follows the engine (lingbot/play/live.py and control.py): a chunk takes `gen` seconds, its
+frames leave in groups of four (the first group about half way through the chunk), and input is
+sampled once per chunk start in the engine's default `history` mode, which costs every key one
+chunk period of lag.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import collections
+import io
+import json
+import logging
+import math
+import random
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "protocol"))
+import wire  # noqa: E402
+
+log = logging.getLogger("mock")
+
+FRAMES_PER_LATENT = 4
+SLOT_SECONDS = 0.25                   # engine constant: TEMPORAL_STRIDE / FPS
+DIT_SHARE = 0.65                      # the DiT's share of a chunk (0.64 s of 0.98 s measured)
+MOUSE_PIXELS_PER_FULL_AXIS = 1200.0   # engine constants from lingbot/play/control.py
+WALK_SCALE = 0.5
+
+
+@dataclass
+class Config:
+    host: str = "127.0.0.1"
+    port: int = 9000
+    width: int = 832
+    height: int = 464
+    fps: float = 16.0
+    frames_per_chunk: int = 16
+    gen_ms: float | None = None       # None: exactly real time (frames_per_chunk / fps)
+    first_frame_share: float = 0.5    # the first frame group is ready this far into the chunk
+    latency_ms: float = 0.0           # delay before the first chunk (first-chunk latency)
+    jitter_ms: float = 0.0            # sigma of the per-chunk generation time
+    drop_every: int = 0               # drop every Nth chunk (0: never)
+    stall_every: int = 0              # every Nth chunk starts late by stall_ms
+    stall_ms: float = 0.0
+    codec: str = "raw"                # raw | jpeg
+    speed: float = 4.0                # scroll speed of the test card, pixels per frame
+    duration_s: float = 0.0           # 0: until the client disconnects
+    replay: str | None = None
+    replay_timing: str = "uniform"    # uniform | recorded
+    include_warm: bool = False        # replay warm-up chunks too
+    scene: str = "mock"
+    prompt: str = ""
+    seed: int = 1
+
+    @property
+    def period(self) -> float:
+        return self.frames_per_chunk / self.fps
+
+    @property
+    def latents(self) -> int:
+        if self.frames_per_chunk % FRAMES_PER_LATENT:
+            raise ValueError(f"frames_per_chunk must be a multiple of {FRAMES_PER_LATENT}")
+        return self.frames_per_chunk // FRAMES_PER_LATENT
+
+    @property
+    def gen(self) -> float:
+        return self.period if self.gen_ms is None else self.gen_ms / 1000.0
+
+    @property
+    def codec_id(self) -> int:
+        return wire.CODEC_JPEG if self.codec == "jpeg" else wire.CODEC_RAW
+
+
+def slot_first_frame(slot: int, first: bool, stride: int = FRAMES_PER_LATENT) -> int:
+    """Index within the chunk of the first RGB frame decoded from latent `slot`. The stream's first
+    chunk has the 1+4+4+4 layout (the anchor latent decodes to one frame), later chunks 4+4+4+4."""
+    if first:
+        return 0 if slot == 0 else 1 + stride * (slot - 1)
+    return stride * slot
+
+
+def chunk_groups(chunk: int, latents: int) -> list[int]:
+    """Frames per emission of a chunk (see slot_first_frame)."""
+    if chunk == 0:
+        return [1] + [FRAMES_PER_LATENT] * (latents - 1)
+    return [FRAMES_PER_LATENT] * latents
+
+
+@dataclass
+class ChunkPlan:
+    gen_s: float
+    drop: bool
+    stall_s: float
+
+
+def plan_chunk(rng: random.Random, gen_s: float, jitter_ms: float, chunk: int, drop_every: int,
+               stall_every: int, stall_ms: float) -> ChunkPlan:
+    """Generation time, drop and stall of chunk `chunk`. The jitter draw happens for every chunk,
+    so the schedule depends only on the seed."""
+    g = gen_s + (rng.gauss(0.0, jitter_ms / 1000.0) if jitter_ms else 0.0)
+    return ChunkPlan(
+        max(0.01, g),
+        bool(drop_every and chunk % drop_every == drop_every - 1),
+        stall_ms / 1000.0 if stall_every and chunk % stall_every == stall_every - 1 else 0.0,
+    )
+
+
+class HistoryInput:
+    """The engine's InputState in its default `history` mode (lingbot/play/control.py), trimmed to
+    what the mock needs: the keys held since the previous sample are cut into `slots` equal bins,
+    so a tap lands in the latent it was made in and every key costs one chunk period of lag."""
+
+    def __init__(self, slots: int, clock=time.monotonic):
+        self.slots = slots
+        self._clock = clock
+        self.held: set[str] = set()
+        self._segments: list[tuple[float, float, frozenset]] = []
+        self._mouse: list[tuple[float, float, float]] = []
+        self._onsets: list[tuple[float, int | None]] = []
+        self._t_last = clock()
+        self._t_sample = self._t_last
+        self._reset = False
+        self.seq = 0
+
+    def update(self, keys, dx: float = 0.0, dy: float = 0.0, seq: int | None = None, reset: bool = False):
+        now = self._clock()
+        self._close(now)
+        if keys and not self.held:
+            self._onsets.append((now, seq))
+        self.held = set(keys)
+        if dx or dy:
+            self._mouse.append((now, float(dx), float(dy)))
+        if seq is not None:
+            self.seq = int(seq)
+        self._reset = self._reset or bool(reset)
+
+    def _close(self, now: float):
+        if self.held and now > self._t_last:
+            self._segments.append((self._t_last, now, frozenset(self.held)))
+        self._t_last = now
+
+    def sample(self, chunk_id: int):
+        """One axes dict per latent of the next chunk, plus a summary (the ACK)."""
+        now = self._clock()
+        self._close(now)
+        t0, t1 = self._t_sample, now
+        self._t_sample = t1
+        # only the last slots x 250 ms count: older input is discarded, as after a stall
+        t0 = max(t0, t1 - self.slots * SLOT_SECONDS)
+        width = max(t1 - t0, 1e-3) / self.slots
+        held = [dict() for _ in range(self.slots)]
+        for a, b, keys in self._segments:
+            a, b = max(a, t0), min(b, t1)
+            if b <= a:
+                continue
+            for i in range(self.slots):
+                ov = min(b, t0 + (i + 1) * width) - max(a, t0 + i * width)
+                if ov > 0:
+                    for k in keys:
+                        held[i][k] = held[i].get(k, 0.0) + ov / width
+        mouse = [[0.0, 0.0] for _ in range(self.slots)]
+        for t, dx, dy in self._mouse:
+            if t >= t0:
+                i = min(self.slots - 1, int((t - t0) / width))
+                mouse[i][0] += dx
+                mouse[i][1] += dy
+        onset = None
+        in_window = [(t, sq) for t, sq in self._onsets if t0 <= t < t1]
+        self._onsets = [(t, sq) for t, sq in self._onsets if t >= t1]
+        if in_window:
+            t_on, seq_on = in_window[0]
+            slot = min(self.slots - 1, int((t_on - t0) / width))
+            onset = dict(seq=seq_on, slot=slot, idx=slot_first_frame(slot, chunk_id == 0))
+        self._segments.clear()
+        self._mouse.clear()
+        reset, self._reset = self._reset, False
+        slots = []
+        for i in range(self.slots):
+            axes = dict(forward=0.0, strafe=0.0, vertical=0.0, pitch=0.0, yaw=0.0, roll=0.0)
+            for k, f in held[i].items():
+                if k in wire.AXIS_OF_KEY:
+                    axis, sign = wire.AXIS_OF_KEY[k]
+                    axes[axis] += sign * min(1.0, f)
+            shift = max(held[i].get("ShiftLeft", 0.0), held[i].get("ShiftRight", 0.0))
+            scale = WALK_SCALE + (1.0 - WALK_SCALE) * min(1.0, shift)
+            for a in ("forward", "strafe", "vertical"):
+                axes[a] = max(-1.0, min(1.0, axes[a])) * scale
+            per_slot = MOUSE_PIXELS_PER_FULL_AXIS * width
+            axes["yaw"] = max(-1.0, min(1.0, axes["yaw"] + mouse[i][0] / per_slot))
+            axes["pitch"] = max(-1.0, min(1.0, axes["pitch"] - mouse[i][1] / per_slot))
+            slots.append(axes)
+        mean = {a: sum(s[a] for s in slots) / len(slots) for a in wire.AXES}
+        summary = dict(chunk=chunk_id, seq=self.seq, reset=reset, first=chunk_id == 0, onset=onset,
+                       axes=mean, slot_ms=width * 1000.0)
+        return slots, summary
+
+
+class SyntheticPattern:
+    """The test card. Pure Python: a frame is a few dozen row slices."""
+    STRIPE = 16
+    COLOURS = ((196, 64, 64), (64, 196, 96), (64, 96, 220), (232, 208, 64),
+               (150, 70, 190), (64, 196, 208), (230, 130, 50), (120, 220, 80))
+    BAND = 24
+    EDGE = 8
+    MARK = (255, 230, 0)
+    BACK = (28, 28, 36)
+    KEY_ORDER = ("KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE",
+                 "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Shift")
+    KEY_COLOUR = {"KeyW": (240, 240, 240), "KeyA": (240, 240, 240), "KeyS": (240, 240, 240),
+                  "KeyD": (240, 240, 240), "KeyQ": (80, 220, 230), "KeyE": (80, 220, 230),
+                  "ArrowLeft": (240, 150, 60), "ArrowRight": (240, 150, 60),
+                  "ArrowUp": (240, 150, 60), "ArrowDown": (240, 150, 60), "Shift": (190, 110, 230)}
+
+    def __init__(self, width: int, height: int):
+        if width < 8 or height < 8:
+            raise ValueError("the test card needs at least 8x8 pixels")
+        self.w, self.h, self.w3 = width, height, width * 3
+        unit = b"".join(bytes(c) * self.STRIPE for c in self.COLOURS)
+        self.period = len(unit)
+        reps = -(-(self.period + self.w3) // self.period)
+        self._unit = unit * reps
+        self._dim = bytes(int(b * 0.55) for b in unit) * reps
+        self.band = min(self.BAND, self.h // 4)
+
+    @staticmethod
+    def step(offset: float, axes: dict, speed: float) -> float:
+        """Scroll offset after one frame shown under `axes`, the slot's applied camera control."""
+        return offset + speed * (1.0 + 2.0 * axes.get("forward", 0.0)) + 12.0 * axes.get("yaw", 0.0)
+
+    def frame(self, chunk: int, idx: int, frames_in_chunk: int, keys_bits: int, offset: float,
+              marker: bool | None = None) -> bytes:
+        """One raw RGB frame. `marker` defaults to the first frame of a chunk."""
+        w, w3, band = self.w, self.w3, self.band
+        mid_h = self.h - 2 * band
+        marker = idx == 0 if marker is None else marker
+        mark = bytes(self.MARK)
+        edge = mark * self.EDGE
+
+        def row(r: bytes) -> bytes:
+            return edge + r[3 * self.EDGE:-3 * self.EDGE] + edge if marker else r
+
+        if marker:
+            top = mark * w
+        else:
+            fill = round((idx + 1) / frames_in_chunk * w)
+            top = bytes((255, 255, 255)) * fill + bytes(self.BACK) * (w - fill)
+        parts = [row(top) * band]
+        off = int(round(offset)) * 3 % self.period
+        g = 0
+        while g * 16 < mid_h:
+            n = min(16, mid_h - g * 16)
+            ph = (off + g * 12) % self.period
+            r = row(self._unit[ph:ph + w3])
+            parts.append(row(self._dim[ph:ph + w3]) * 2 + r * (n - 2) if n >= 4 else r * n)
+            g += 1
+        parts.append(row(self._keys_row(keys_bits)) * band)
+        return b"".join(parts)
+
+    def _keys_row(self, keys_bits: int) -> bytes:
+        if self.w < 32:
+            return bytes(self.BACK) * self.w
+        ba = bytearray(bytes(self.BACK) * self.w)
+        slot = (self.w - 16) / len(self.KEY_ORDER)
+        bw = max(2, int(slot) - 6)
+        for i, name in enumerate(self.KEY_ORDER):
+            bit = wire.KEY_BITS["ShiftLeft"] if name == "Shift" else wire.KEY_BITS[name]
+            if keys_bits & bit:
+                x0 = min(8 + int(i * slot) + 3, self.w - bw)
+                ba[3 * x0:3 * (x0 + bw)] = bytes(self.KEY_COLOUR[name]) * bw
+        return bytes(ba)
+
+
+def load_recording(root: Path):
+    """A recording in the format of PROTOCOL.md appendix A: (session dict, list of chunk dicts)."""
+    session = json.loads((root / "session.json").read_text())
+    ext = "jpg" if session.get("codec") == "jpeg" else "rgb"
+    chunks = []
+    with open(root / "chunks.jsonl") as f:
+        for line in f:
+            if line.strip():
+                c = json.loads(line)
+                c["files"] = [root / "frames" / f"chunk_{c['chunk']:06d}_f{i:02d}.{ext}"
+                              for i in range(c["frames"])]
+                chunks.append(c)
+    return session, chunks
+
+
+def _ns(t: float) -> int:
+    return int(t * 1e9)
+
+
+class MockServer:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.replay = load_recording(Path(cfg.replay)) if cfg.replay else None
+        self.pattern = None if self.replay else SyntheticPattern(cfg.width, cfg.height)
+        if self.replay:
+            s = self.replay[0]
+            cfg.width, cfg.height = s["width"], s["height"]
+            cfg.fps, cfg.frames_per_chunk = s["fps"], s["frames_per_chunk"]
+            cfg.codec = "jpeg" if s.get("codec") == "jpeg" else "raw"
+            cfg.scene, cfg.prompt = s.get("scene", "replay"), s.get("prompt", "")
+        self.stats = dict(clients=0, controls=0, frames_sent=0, chunks_sent=0, chunks_dropped=0,
+                          stalls=0, pings=0)
+        self.last_control: dict | None = None
+        self.acks = collections.deque(maxlen=256)
+        self._server = None
+        self._handlers: set[asyncio.Task] = set()
+
+    async def start(self, host: str | None = None, port: int = 0) -> int:
+        """Listen; returns the actual port (pass 0 for any free port)."""
+        self._server = await asyncio.start_server(self._on_client, host or self.cfg.host, port)
+        return self._server.sockets[0].getsockname()[1]
+
+    async def serve_forever(self, verbose: bool = False):
+        async with self._server:
+            if verbose:
+                asyncio.create_task(self._status())
+            await self._server.serve_forever()
+
+    async def stop(self):
+        for t in list(self._handlers):
+            t.cancel()
+        if self._handlers:
+            await asyncio.gather(*self._handlers, return_exceptions=True)
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _status(self):
+        last, last_t = 0, time.monotonic()
+        while True:
+            await asyncio.sleep(1.0)
+            now, n = time.monotonic(), self.stats["frames_sent"]
+            log.info("sent %5.1f fps | chunks %d dropped %d stalls %d | controls %d pings %d | clients %d",
+                     (n - last) / max(now - last_t, 1e-6), self.stats["chunks_sent"],
+                     self.stats["chunks_dropped"], self.stats["stalls"], self.stats["controls"],
+                     self.stats["pings"], self.stats["clients"])
+            last, last_t = n, now
+
+    @property
+    def describe(self) -> str:
+        c = self.cfg
+        return (f"{c.width}x{c.height} @ {c.fps:g} fps, {c.frames_per_chunk} frames/chunk, {c.codec}, "
+                f"gen {c.gen * 1000:.0f} ms, jitter {c.jitter_ms:.0f} ms"
+                + (f", replay {c.replay} ({c.replay_timing})" if c.replay else ""))
+
+    def _hello(self) -> bytes:
+        c = self.cfg
+        return wire.encode_hello(c.width, c.height, c.fps, c.frames_per_chunk, c.codec_id,
+                                 scene=c.scene, prompt=c.prompt)
+
+    def _encode(self, rgb: bytes) -> bytes:
+        if self.cfg.codec_id == wire.CODEC_RAW:
+            return rgb
+        from PIL import Image  # only needed for --codec jpeg
+        buf = io.BytesIO()
+        Image.frombytes("RGB", (self.cfg.width, self.cfg.height), rgb).save(buf, "JPEG", quality=90)
+        return buf.getvalue()
+
+    async def _on_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        task = asyncio.current_task()
+        self._handlers.add(task)
+        try:
+            await self._handle(reader, writer)
+        finally:
+            self._handlers.discard(task)
+
+    async def _handle(self, reader, writer):
+        self.stats["clients"] += 1
+        peer = writer.get_extra_info("peername")
+        log.info("client %s connected (%d connected)", peer, self.stats["clients"])
+        inp = HistoryInput(self.cfg.latents)
+        stop = asyncio.Event()
+        gen = asyncio.create_task(self._generate(writer, inp, stop), name="mock-generate")
+        rx = asyncio.create_task(self._receive(reader, writer, inp, stop), name="mock-receive")
+        try:
+            await asyncio.wait({gen, rx}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stop.set()
+            for task in (gen, rx):   # the receive side sits in a blocking read; only cancel() ends it
+                task.cancel()
+            results = await asyncio.gather(gen, rx, return_exceptions=True)
+            for task, res in zip((gen, rx), results):
+                if isinstance(res, BaseException) and not isinstance(res, asyncio.CancelledError):
+                    log.error("%s failed for %s", task.get_name(), peer, exc_info=res)
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except (ConnectionResetError, BrokenPipeError):
+                pass
+            self.stats["clients"] -= 1
+            log.info("client %s disconnected", peer)
+
+    async def _receive(self, reader, writer, inp: HistoryInput, stop: asyncio.Event):
+        rd = wire.MessageReader()
+        try:
+            while True:
+                data = await reader.read(1 << 16)
+                if not data:
+                    break
+                for m in rd.feed(data):
+                    t = m["type"]
+                    if t == wire.T_CONTROL:
+                        self.stats["controls"] += 1
+                        self.last_control = m
+                        inp.update(wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], seq=m["seq"],
+                                   reset=bool(m["flags"] & wire.CTRL_RESET))
+                        if m["flags"] & wire.CTRL_QUIT:
+                            stop.set()
+                    elif t == wire.T_PING:
+                        self.stats["pings"] += 1
+                        writer.write(wire.encode_pong(m))
+                        await writer.drain()
+                    elif t == wire.T_LOG:
+                        log.info("client says: %s", m["text"])
+        except (asyncio.IncompleteReadError, ConnectionResetError, BrokenPipeError):
+            pass
+        finally:
+            stop.set()
+
+    async def _generate(self, writer, inp: HistoryInput, stop: asyncio.Event):
+        cfg = self.cfg
+        writer.write(self._hello())
+        await writer.drain()
+        if self.replay:
+            await self._generate_replay(writer, inp, stop)
+            return
+        await self._sleep(0.001 + cfg.latency_ms / 1000.0, stop)
+        rng = random.Random(cfg.seed)
+        prev_start = None
+        offset = 0.0
+        t_stream = time.monotonic()
+        chunk = 0
+        while not stop.is_set() and (cfg.duration_s <= 0 or time.monotonic() - t_stream < cfg.duration_s):
+            plan = plan_chunk(rng, cfg.gen, cfg.jitter_ms, chunk, cfg.drop_every, cfg.stall_every,
+                              cfg.stall_ms)
+            if plan.stall_s > 0:
+                self.stats["stalls"] += 1
+                await self._sleep(plan.stall_s, stop)
+                if stop.is_set():
+                    break
+            t_start = time.monotonic()
+            axes, summary = inp.sample(chunk)  # the engine samples the input as the chunk starts
+            self._send_ack(writer, summary, t_start)
+            idx, t_ready = 0, t_start
+            if plan.drop:
+                self.stats["chunks_dropped"] += 1
+                await self._sleep(plan.gen_s, stop)
+            else:
+                groups = chunk_groups(chunk, cfg.latents)
+                for j, n in enumerate(groups):
+                    ready = t_start + plan.gen_s * (
+                        cfg.first_frame_share + (1.0 - cfg.first_frame_share) * (j + 1) / len(groups))
+                    await self._sleep(ready - time.monotonic(), stop)
+                    if stop.is_set():
+                        break
+                    t_ready = time.monotonic()
+                    slot = axes[min(j, len(axes) - 1)]
+                    for _ in range(n):
+                        offset = SyntheticPattern.step(offset, slot, cfg.speed)
+                        rgb = self.pattern.frame(chunk, idx, sum(groups), wire.keys_to_bits(inp.held), offset)
+                        writer.write(wire.encode_frame(chunk, idx, cfg.frames_per_chunk, cfg.width,
+                                                       cfg.height, cfg.codec_id, self._encode(rgb),
+                                                       _ns(t_start), _ns(t_ready)))
+                        idx += 1
+                    await writer.drain()
+                self.stats["frames_sent"] += idx
+                self.stats["chunks_sent"] += 1
+            s_per_chunk = math.nan if prev_start is None else t_start - prev_start
+            writer.write(wire.encode_stats(chunk, _ns(t_start), _ns(t_start + plan.gen_s * DIT_SHARE),
+                                           _ns(t_ready), s_per_chunk, idx,
+                                           dropped_chunks=self.stats["chunks_dropped"]))
+            await writer.drain()
+            prev_start = t_start
+            chunk += 1
+        if not stop.is_set():
+            writer.write(wire.encode_log("stream ended: duration reached"))
+
+    async def _generate_replay(self, writer, inp: HistoryInput, stop: asyncio.Event):
+        """Send recorded chunks. `uniform` timing starts each chunk when the previous one has been
+        sent and spreads its frames over one chunk period; `recorded` reproduces the capture's
+        chunk starts and frame-ready times."""
+        cfg = self.cfg
+        session, chunks = self.replay
+        if not cfg.include_warm:
+            chunks = [c for c in chunks if not c.get("warm")]
+        if not chunks:
+            raise ValueError("the recording has no chunks to replay")
+        codec = cfg.codec_id
+        base = chunks[0]["t_gen_start_ns"]
+        t_stream = time.monotonic()
+        for c in chunks:
+            if stop.is_set():
+                return
+            rel_start = (c["t_gen_start_ns"] - base) / 1e9 if cfg.replay_timing == "recorded" else None
+            if rel_start is not None:
+                await self._sleep(t_stream + rel_start - time.monotonic(), stop)
+            t_start = time.monotonic()
+            axes, summary = inp.sample(c["chunk"])
+            self._send_ack(writer, summary, t_start)
+            payload = [p.read_bytes() for p in c["files"]]
+            for i, data in enumerate(payload):
+                if cfg.replay_timing == "recorded":
+                    rel = (c["t_ready_ns"][i] - c["t_gen_start_ns"]) / 1e9
+                else:
+                    rel = cfg.period * (cfg.first_frame_share
+                                        + (1.0 - cfg.first_frame_share) * (i + 1) / len(payload))
+                await self._sleep(t_start + rel - time.monotonic(), stop)
+                if stop.is_set():
+                    return
+                writer.write(wire.encode_frame(c["chunk"], i, cfg.frames_per_chunk, cfg.width, cfg.height,
+                                               codec, data, _ns(t_start), _ns(time.monotonic())))
+            await writer.drain()
+            dit = (c["t_dit_end_ns"] - c["t_gen_start_ns"]) / 1e9 if c.get("t_dit_end_ns") else 0.0
+            dec = (c["t_decode_end_ns"] - c["t_gen_start_ns"]) / 1e9 if c.get("t_decode_end_ns") else cfg.period
+            gap = c.get("s_per_chunk")          # None for a recording's first chunk
+            writer.write(wire.encode_stats(c["chunk"], _ns(t_start), _ns(t_start + dit), _ns(t_start + dec),
+                                           math.nan if gap is None else gap, len(payload),
+                                           dropped_chunks=c.get("dropped_chunks", 0),
+                                           vram_used_mb=c.get("vram_used_mb", 0),
+                                           vram_total_mb=c.get("vram_total_mb", 0)))
+            await writer.drain()
+            self.stats["frames_sent"] += len(payload)
+            self.stats["chunks_sent"] += 1
+
+    def _send_ack(self, writer, summary: dict, t_sample: float):
+        on = summary["onset"]
+        flags = (wire.ACK_RESET if summary["reset"] else 0) | (wire.ACK_FIRST if summary["first"] else 0)
+        writer.write(wire.encode_ack(summary["chunk"], on["seq"] if on else None, flags, _ns(t_sample),
+                                     summary["slot_ms"], [summary["axes"][a] for a in wire.AXES],
+                                     onset_slot=on["slot"] if on else None,
+                                     onset_idx=on["idx"] if on else None))
+        self.acks.append(summary)
+
+    @staticmethod
+    async def _sleep(seconds: float, stop: asyncio.Event):
+        if seconds <= 0:
+            return
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="mock_bridge", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p.add_argument("--host", default=Config.host)
+    p.add_argument("--port", type=int, default=Config.port)
+    p.add_argument("--width", type=int, default=Config.width)
+    p.add_argument("--height", type=int, default=Config.height)
+    p.add_argument("--fps", type=float, default=Config.fps)
+    p.add_argument("--frames-per-chunk", type=int, default=Config.frames_per_chunk)
+    p.add_argument("--gen-ms", type=float, default=None,
+                   help="generation time per chunk (default: exactly real time)")
+    p.add_argument("--first-frame-share", type=float, default=Config.first_frame_share)
+    p.add_argument("--latency-ms", type=float, default=Config.latency_ms)
+    p.add_argument("--jitter-ms", type=float, default=Config.jitter_ms)
+    p.add_argument("--drop-every", type=int, default=Config.drop_every)
+    p.add_argument("--stall-every", type=int, default=Config.stall_every)
+    p.add_argument("--stall-ms", type=float, default=Config.stall_ms)
+    p.add_argument("--codec", choices=("raw", "jpeg"), default=Config.codec)
+    p.add_argument("--speed", type=float, default=Config.speed)
+    p.add_argument("--duration-s", type=float, default=Config.duration_s)
+    p.add_argument("--replay", default=None, help="replay a recording directory instead of the test card")
+    p.add_argument("--replay-timing", choices=("uniform", "recorded"), default=Config.replay_timing)
+    p.add_argument("--include-warm", action="store_true", default=Config.include_warm)
+    p.add_argument("--scene", default=Config.scene)
+    p.add_argument("--prompt", default=Config.prompt)
+    p.add_argument("--seed", type=int, default=Config.seed)
+    p.add_argument("-v", "--verbose", action="store_true", help="log a status line every second")
+    return p
+
+
+async def run(cfg: Config, verbose: bool = False) -> None:
+    server = MockServer(cfg)
+    port = await server.start(cfg.host, cfg.port)
+    log.warning("mock bridge listening on %s:%d  (%s)", cfg.host, port, server.describe)
+    log.warning("renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop")
+    try:
+        await server.serve_forever(verbose)
+    finally:
+        await server.stop()
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    verbose = args.verbose
+    del args.verbose
+    try:
+        cfg = Config(**vars(args))
+        if cfg.codec == "jpeg" and not cfg.replay:
+            import PIL  # noqa: F401  (fail before listening, not at the first frame)
+        asyncio.run(run(cfg, verbose))
+    except KeyboardInterrupt:
+        pass
+    except (ValueError, ImportError, OSError) as e:
+        print(f"mock_bridge: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

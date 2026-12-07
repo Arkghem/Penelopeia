@@ -1,0 +1,61 @@
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# ZCode 的计划文件，属于工具的内部状态
+.zcode/plans/
+
+# 密钥：HF token 等放在这里
+.env
+.env.*
+!.env.example
+
+# 模型权重约 15 GB，绝不提交
+weights/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+
+# 外部仓库：引擎建议克隆到仓库之外；放在仓库里就放 third_party/
+third_party/
+
+# Python：桥接、假桥接、旁路
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+
+# C++ 渲染器：CMake 和着色器编译产物
+build/
+cmake-build-*/
+out/
+vcpkg_installed/
+.cache/
+*.spv
+
+# 性能分析产物
+*.nsys-rep
+*.qdstrm
+*.gputrace/
+
+# 录制数据和录像体积很大，不进 git。
+# 实测指标在 data/metrics/ 里，需要提交。
+data/recordings/
+*.mp4
+*.mov
+*.webm
+
+# 日志
+*.log
+logs/
