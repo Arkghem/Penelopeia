@@ -12,7 +12,7 @@
 # (Python 3.12 via uv, PyTorch 2.8 cu128, the warm-up) runs unmodified.
 #
 # On the Mac, in the repository root:
-#   scp bridge/setup_pod.sh bridge/fetch_engine.py bridge/record_chunks.py penelopeia-pod:~/
+#   scp bridge/setup_pod.sh bridge/fetch_engine.py bridge/fetch_wheels.py bridge/record_chunks.py penelopeia-pod:~/
 # On the pod, in two tmux panes (or as two jobs of bridge/pod_job.sh from the Mac):
 #   bash ~/setup_pod.sh --weights 2>&1 | tee ~/g1/weights.log   # the 18.7 GB; about 40 min at 8 MB/s
 #   bash ~/setup_pod.sh             2>&1 | tee ~/g1/setup.log    # the rest; waits for the weights
@@ -41,31 +41,83 @@ one_at_a_time() {
 }
 
 # Everything setup.sh installs, it installs with `uv`, so it gets this function instead of the binary.
-#   - The PyTorch hosts are reached beside the proxy. The PyTorch index points the nvidia-* wheels
-#     (most of its 3.5 GB) at pypi.nvidia.com, which answers a 301 to pypi.nvidia.cn, so both have to
-#     be on the list: with only the .com there, uv followed the redirect through the proxy and the
-#     same five wheels sat for minutes in every try. From this pod, measured on 2026-12-07:
-#     pypi.nvidia.cn 0.8 MB/s through the proxy, 11.2 MB/s beside it; the torch wheel 8.4 and 9.9.
-#   - A try that has not ended after UV_TRY_S seconds is killed and starts over, up to 4 tries: the
-#     cache keeps every wheel that finished, so each try gets further than the last.
+#   - The PyTorch step (`pip install ... --index-url https://download.pytorch.org/whl/...`) does not
+#     download with uv at all: `uv pip compile` resolves it into pylock.toml, the exact wheels and
+#     their sha256; fetch_wheels.py brings them in with one curl each; uv installs from that
+#     directory with --no-index. On 2026-12-07 uv kept every download on one long-lived connection,
+#     and that connection kept collapsing: the same five nvidia wheels sat at a few hundred KB/s, or
+#     at nothing, through five tries, while a new connection to the same file moved at 11 MB/s.
+#   - Every other uv call runs as it is, with the PyTorch hosts beside the proxy (from this pod
+#     pypi.nvidia.cn, where pypi.nvidia.com redirects to, came at 0.8 MB/s through the proxy and
+#     11.2 MB/s beside it), and a try that has not ended after UV_TRY_S seconds is killed and starts
+#     over, up to 4 tries: the cache keeps every wheel that finished.
+WHEELS=${WHEELS:-$HOME/g1/wheelhouse}
+# Wheels that the index lists under files.pythonhosted.org (0.3 MB/s through the pod's proxy) are
+# taken from the Tsinghua mirror, which serves the same path.
+WHEELS_MIRROR=${WHEELS_MIRROR-https://files.pythonhosted.org/=https://pypi.tuna.tsinghua.edu.cn/}
+
 uv() {
-  local real try=0 code bypass="pypi.nvidia.com,.nvidia.com,pypi.nvidia.cn,.nvidia.cn,download.pytorch.org"
+  local real try=0 code bypass=".nvidia.com,.nvidia.cn,.pytorch.org"
   real=$(type -ap uv | head -n 1) || { echo "setup_pod.sh: uv is not on PATH" >&2; return 127; }
   export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$bypass" no_proxy="${no_proxy:+$no_proxy,}$bypass"
+  local args=("$@")
+  if [ -f "$HERE/fetch_wheels.py" ] && from_wheelhouse "$real" "$@"; then
+    args=(${REPLY[@]+"${REPLY[@]}"})
+  fi
   while true; do
-    if timeout -k 15 "${UV_TRY_S:-1200}" "$real" "$@"; then
+    if timeout -k 15 "${UV_TRY_S:-1200}" "$real" "${args[@]}"; then
       return 0
     else
       code=$?
     fi
     try=$((try + 1))
     if [ "$try" -ge 4 ]; then
-      echo "setup_pod.sh: uv $1 $2 failed after $try tries, last exit code $code" >&2
+      echo "setup_pod.sh: uv ${args[*]} failed after $try tries, last exit code $code" >&2
       return "$code"
     fi
-    echo "setup_pod.sh: uv $1 $2 ended with $code on try $try; trying again, finished wheels are cached" >&2
+    echo "setup_pod.sh: uv ${args[*]} ended with $code on try $try; trying again, finished wheels are cached" >&2
     sleep 5
   done
+}
+
+# For `pip install REQ... --index-url https://download.pytorch.org/whl/...` (setup.sh's PyTorch step):
+# fills WHEELS and sets REPLY to the same command with `--no-index --find-links WHEELS` in place of
+# the index. Returns 1, leaving the command alone, when it is any other command or when the
+# wheelhouse cannot be filled: uv then downloads itself, as upstream does.
+from_wheelhouse() {
+  REPLY=()
+  local real=$1
+  shift
+  local i j index_url="" python="$ENGINE/.venv/bin/python"
+  local reqs=()
+  for ((i = 3; i <= $#; i++)); do
+    if [ "${!i}" = "--index-url" ]; then j=$((i + 1)); index_url="${!j}"; fi
+  done
+  case "$index_url" in https://download.pytorch.org/whl/*) ;; *) return 1 ;; esac
+  for ((i = 3; i <= $#; i++)); do
+    case "${!i}" in
+      --index-url) i=$((i + 1)) ;;
+      -*) ;;
+      *) reqs+=("${!i}") ;;
+    esac
+  done
+  [ -x "$python" ] || return 1
+  mkdir -p "$WHEELS"
+  printf '%s\n' "${reqs[@]}" > "$WHEELS/req.txt"
+  echo "== PyTorch wheels: uv resolves, curl downloads, sha256 from the lock =="
+  if "$real" pip compile "$WHEELS/req.txt" --index-url "$index_url" --python "$python" \
+       --format pylock.toml --no-header --no-annotate -o "$WHEELS/pylock.toml" \
+     && python3 "$HERE/fetch_wheels.py" --lock "$WHEELS/pylock.toml" --out "$WHEELS" \
+       --mirror "$WHEELS_MIRROR"; then
+    for ((i = 1; i <= $#; i++)); do
+      if [ "${!i}" = "--index-url" ]; then
+        REPLY=("${@:1:i - 1}" --no-index --find-links "$WHEELS" "${@:i + 2}")
+        return 0
+      fi
+    done
+  fi
+  echo "setup_pod.sh: the wheelhouse did not fill; uv downloads this step itself" >&2
+  return 1
 }
 
 # `hf download REPO [FILE...] --local-dir DIR`, served by ModelScope instead of Hugging Face.
@@ -220,7 +272,7 @@ fi
 
 cd "$ENGINE"
 
-export -f hf one_at_a_time uv   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
+export -f hf one_at_a_time uv from_wheelhouse   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
 # A try is cut off at UV_HTTP_TIMEOUT seconds without data as well; 30 s, uv's default, was too short for
 # a wheel from the proxied route (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
 export UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT:-300} PIP_DEFAULT_TIMEOUT=${PIP_DEFAULT_TIMEOUT:-300}
