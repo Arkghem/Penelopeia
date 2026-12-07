@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Pod setup for this project: the engine's own setup.sh, with the weights fetched from ModelScope.
+# Pod setup for this project: the engine's own setup.sh, with the weights fetched from ModelScope and
+# the engine's files fetched one by one.
 #
 # Why: from the pod, Hugging Face downloads run at about 0.17 MB/s, which is about 30 hours for the
 # 18.7 GB of weights. ModelScope serves the same files at about 8 MB/s. On 2026-12-07 the sha256 of
 # every large file was compared between the two sites and they match, and the small config files
-# were compared byte for byte.
+# were compared byte for byte. GitHub is slow from the pod as well: see fetch_engine.py.
 #
-# How: `hf download` is replaced by a shell function for the duration of setup.sh. Everything else
-# in setup.sh (Python 3.12 via uv, PyTorch 2.8 cu128, the prebuilt sm_120 kernels, the warm-up)
-# runs unmodified.
+# How: `hf download` is replaced by a shell function for the duration of setup.sh, and the engine's
+# files come from fetch_engine.py, checked against the GitHub API. Everything else in setup.sh
+# (Python 3.12 via uv, PyTorch 2.8 cu128, the warm-up) runs unmodified.
 #
-#   scp bridge/setup_pod.sh penelopeia-pod:~/          (from the repository root, on the Mac)
-#   ssh -t penelopeia-pod                              (then, inside tmux)
-#   bash ~/setup_pod.sh 2>&1 | tee ~/g1/setup.log
+# On the Mac, in the repository root:
+#   scp bridge/setup_pod.sh bridge/fetch_engine.py bridge/record_chunks.py penelopeia-pod:~/
+# On the pod, in two tmux panes (or as two jobs of bridge/pod_job.sh from the Mac):
+#   bash ~/setup_pod.sh --weights 2>&1 | tee ~/g1/weights.log   # the 18.7 GB; about 40 min at 8 MB/s
+#   bash ~/setup_pod.sh             2>&1 | tee ~/g1/setup.log    # the rest; waits for the weights
+# The second can start at once: its weight download waits for the first, then finds every file there.
+#
+# Both can be rerun after an interruption: files that are complete are kept.
 #
 # Check the download path without a GPU or the engine:
 #   bash bridge/setup_pod.sh --selftest
@@ -24,6 +30,15 @@ set -euo pipefail
 ENGINE=${ENGINE:-$HOME/lingbot-world-v2-realtime}
 # The commit bridge/record_chunks.py and the local source snapshot were written against.
 COMMIT=${COMMIT:-89e8b7f66aa835100aac2a7c96d1397021accd22}
+HERE=$(cd "$(dirname "$0")" && pwd)
+FETCH="$HERE/fetch_engine.py"
+
+# Run a command under an exclusive lock, when the system has flock.
+one_at_a_time() {
+  local lock=$1
+  shift
+  if command -v flock >/dev/null; then flock "$lock" "$@"; else "$@"; fi
+}
 
 # `hf download REPO [FILE...] --local-dir DIR`, served by ModelScope instead of Hugging Face.
 hf() {
@@ -44,7 +59,9 @@ hf() {
     echo "setup_pod.sh: hf download needs a repository and --local-dir" >&2
     return 2
   fi
-  python3 - "$repo" "$dir" "${files[@]}" <<'PY'
+  # --weights and setup.sh's own downloads can overlap: one writer per directory at a time.
+  mkdir -p "$dir"
+  one_at_a_time "$dir/.download.lock" python3 - "$repo" "$dir" "${files[@]}" <<'PY'
 import hashlib, json, os, sys, time, urllib.request
 
 repo, out = sys.argv[1], sys.argv[2]
@@ -70,7 +87,7 @@ def sha256(path):
     return h.hexdigest()
 
 
-print(f"== weights of {repo} from ModelScope -> {out} ==")
+print(f"== weights of {repo} from ModelScope -> {out} ==", flush=True)
 t_all = time.time()
 for p in wanted:
     f = by_path[p]
@@ -109,34 +126,56 @@ if [ "${1:-}" = "--selftest" ]; then
   exit 0
 fi
 
+if [ "${1:-}" = "--weights" ]; then
+  # The same two downloads the engine's setup.sh makes, to start them before it gets to that step.
+  hf download robbyant/lingbot-world-v2-1.3b-causal-fast --local-dir "$ENGINE/weights/lingbot-world-v2-1.3b-causal-fast"
+  hf download robbyant/lingbot-world-v2-14b-causal-fast \
+    Wan2.1_VAE.pth config.json models_t5_umt5-xxl-enc-bf16.pth \
+    google/umt5-xxl/tokenizer.json google/umt5-xxl/tokenizer_config.json \
+    google/umt5-xxl/special_tokens_map.json google/umt5-xxl/spiece.model \
+    --local-dir "$ENGINE/weights/lingbot-world-v2-14b-causal-fast"
+  exit 0
+fi
+
 command -v git >/dev/null || { echo "setup_pod.sh: git is missing (apt-get install -y git)"; exit 1; }
 
 echo "== engine at $ENGINE, commit $COMMIT =="
-# Shallow: GitHub serves this pod at about 0.25 MB/s, and the default branch already has about 75 MB
-# of images and example data. The engine's warm worker only needs HEAD and the working tree.
-#
-# git on this image talks to GitHub through GnuTLS, and that handshake failed through the pod's proxy
-# on 2026-12-07. curl (OpenSSL) works, so a failed clone falls back to the tarball of the exact commit,
-# turned into a local git repository: the warm worker's code hash only needs a tree and a diff.
-# -k 10: on the second try the handshake went through but at a few KB/s, and git clone was still alive
-# two minutes after timeout had sent it TERM (its remote-https helper was gone and it sat in state R),
-# so the fallback would never have started. KILL follows TERM by 10 s.
-if [ ! -d "$ENGINE/.git" ]; then
-  if ! timeout -k 10 120 git clone --depth 1 https://github.com/kaarelkaarelson/lingbot-world-v2-realtime "$ENGINE"; then
-    echo "git clone failed; fetching commit $COMMIT as a tarball instead"
-    rm -rf "$ENGINE"
-    mkdir -p "$ENGINE"
-    curl -sSL "https://codeload.github.com/kaarelkaarelson/lingbot-world-v2-realtime/tar.gz/$COMMIT" \
-      | tar -xz -C "$ENGINE" --strip-components=1
+# What is there is recorded as a tag: the tree usually arrives file by file and has no history. The
+# engine's warm worker only needs HEAD, a clean tree and `git ls-files` to agree with each other.
+have_commit() { [ -d "$ENGINE/.git" ] && git -C "$ENGINE" rev-parse -q --verify "refs/tags/upstream/$COMMIT" >/dev/null; }
+if ! have_commit; then
+  if [ -d "$ENGINE/.git" ] && git -C "$ENGINE" remote get-url origin >/dev/null 2>&1; then
+    git -C "$ENGINE" fetch -q --depth 1 origin "$COMMIT" && git -C "$ENGINE" checkout -q "$COMMIT"
+  else
+    if [ -f "$FETCH" ]; then
+      python3 "$FETCH" tree --out "$ENGINE" --commit "$COMMIT"
+    elif ! timeout -k 10 120 git clone --depth 1 https://github.com/kaarelkaarelson/lingbot-world-v2-realtime "$ENGINE"; then
+      # Without fetch_engine.py: git on this image talks to GitHub through GnuTLS, and that handshake
+      # failed through the pod's proxy on 2026-12-07. curl (OpenSSL) works, so fall back to the tarball
+      # of the exact commit. -k: on a second try the clone moved at a few KB/s and was still alive two
+      # minutes after timeout had sent it TERM. --speed-limit: on 2026-12-07 that tarball stalled.
+      echo "git clone failed; fetching commit $COMMIT as a tarball instead"
+      rm -rf "$ENGINE"
+      mkdir -p "$ENGINE"
+      curl -sSL --retry 3 --speed-limit 10240 --speed-time 60 --max-time 900 \
+        "https://codeload.github.com/kaarelkaarelson/lingbot-world-v2-realtime/tar.gz/$COMMIT" \
+        | tar -xz -C "$ENGINE" --strip-components=1
+    fi
     git -C "$ENGINE" init -q
     git -C "$ENGINE" add -A
     git -C "$ENGINE" -c user.name=setup_pod -c user.email=setup@localhost commit -qm "snapshot of $COMMIT"
   fi
+  git -C "$ENGINE" tag "upstream/$COMMIT"
 fi
-if [ "$(git -C "$ENGINE" rev-parse HEAD)" != "$COMMIT" ]; then
-  git -C "$ENGINE" fetch -q --depth 1 origin "$COMMIT" && git -C "$ENGINE" checkout -q "$COMMIT"
+
+# The two prebuilt kernels that setup.sh would otherwise curl from the GitHub release, at about
+# 200 KB/s from the pod. It skips the ones in wheels/. fetch_engine.py checks them against the
+# sha256 in the GitHub API; if that does not work out, setup.sh downloads them itself.
+if [ -f "$FETCH" ]; then
+  python3 "$FETCH" wheels --out "$ENGINE/wheels" || echo "wheels not prefetched; setup.sh downloads them from GitHub"
 fi
+
 cd "$ENGINE"
 
-export -f hf   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
+export -f hf one_at_a_time   # inherited by setup.sh, a child bash; the real `hf` CLI takes over once setup is done
 HF_TOKEN=${HF_TOKEN:-from-modelscope} ./setup.sh
