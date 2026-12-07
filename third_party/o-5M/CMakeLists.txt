@@ -14,16 +14,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ---------------------------------------------------------------------------
-# glm configuration — MUST apply to every TU in the tree (core + tests).
-# GLM_FORCE_DEPTH_ZERO_TO_ONE changes glm::perspective's depth range to
-# Vulkan's [0, 1]; defining it only in core/ would give other TUs a silently
-# different glm configuration (ODR divergence). Kept global on purpose.
-#
-# add_compile_definitions() is directory-scoped. A consumer that adds this tree
-# with add_subdirectory() and includes <glm/...> in its own TUs must define it
-# there as well, because o5m_core hands glm::glm on as a PUBLIC dependency.
+# glm configuration: GLM_FORCE_DEPTH_ZERO_TO_ONE is a PUBLIC definition of
+# o5m_core (see core/CMakeLists.txt), so it reaches every target that links
+# o5m_core, inside this tree and outside it.
 # ---------------------------------------------------------------------------
-add_compile_definitions(GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 # ---------------------------------------------------------------------------
 # Regression tests of o5m_core (test/). ON when this tree is built on its own,

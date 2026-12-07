@@ -8,15 +8,12 @@
 # ---------------------------------------------------------------------------
 # Header-only math library (glm)
 # ---------------------------------------------------------------------------
-# Camera / Transform components include <glm/glm.hpp> and
-# <glm/gtc/quaternion.hpp>, so glm is a PUBLIC dependency: anyone who reads
-# our headers must also resolve glm.
+# Resources headers (O5MMaterialResource.h, O5MMeshResource.h, O5MModelAsset.h)
+# include <glm/glm.hpp>, so glm is a PUBLIC dependency: anyone who reads our
+# headers must also resolve glm.
 #   vcpkg: ./vcpkg install glm
 #   Homebrew (macOS): brew install glm
 find_package(glm REQUIRED)
-
-# GLM_FORCE_DEPTH_ZERO_TO_ONE is defined globally in the ROOT CMakeLists so
-# that core/ and apps/ TUs share one glm configuration (ODR consistency).
 
 # ---------------------------------------------------------------------------
 # Library target
@@ -29,6 +26,10 @@ add_library(o5m_core STATIC
 # PUBLIC = this include directory propagates to every target that links
 target_include_directories(o5m_core PUBLIC Inc)
 target_link_libraries(o5m_core PUBLIC glm::glm)
+# GLM_FORCE_DEPTH_ZERO_TO_ONE puts glm::perspective's depth range on Vulkan's [0, 1].
+# It is PUBLIC like glm::glm, so every TU that links o5m_core gets the same glm
+# configuration (ODR consistency) without defining it itself.
+target_compile_definitions(o5m_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 target_link_libraries(o5m_core PRIVATE tinygltf)
 
