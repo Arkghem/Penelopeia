@@ -22,8 +22,10 @@ weights/
 *.pt
 *.pth
 
-# 外部仓库：引擎建议克隆到仓库之外；放在仓库里就放 third_party/
-third_party/
+# 外部仓库：放在仓库里就放 third_party/。例外是 o-5M：它是本项目渲染器的基础，
+# 裁剪后作为源码进 git，见 third_party/o-5M/接入说明.md
+third_party/*
+!third_party/o-5M/
 
 # Python：桥接、假桥接、旁路
 __pycache__/
