@@ -15,9 +15,10 @@ endif()
 # SYSTEM：引擎的头文件按系统头文件对待，它的警告不算在渲染器头上。
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/o-5M o5m SYSTEM)
 
-# GLFW：o5m_core 私有地链接它。渲染器只在 main.cpp 里用一次窗口的原生句柄
-# （读内容缩放、把窗口提到前面），所以自己也要找到它。
+# GLFW：o5m_core 私有地链接它。渲染器要用窗口的原生句柄（判断窗口有没有被挡住），
+# 所以自己也要找到它。
 find_package(glfw3 REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # 渲染器的版本号写进 client_session.csv 的 client_build：配置时的 git 短哈希，
 # 工作区有没提交的改动时带 -dirty。
@@ -39,11 +40,22 @@ endif()
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
+    src/net/Wire.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
+
+# 协议的对拍：C++ 这边解码 wire.py 编的消息，wire.py 解码 C++ 编的消息。
+# 测试本体是 mock/test_wire_cpp.py，这个程序是它调用的。
+add_executable(penelopeia_wire_test test/wire_test.cpp src/net/Wire.cpp)
+target_include_directories(penelopeia_wire_test PRIVATE src)
+target_compile_options(penelopeia_wire_test PRIVATE -Wall -Wextra)
+
+enable_testing()
+add_test(NAME wire_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_wire_cpp.py)
+set_tests_properties(wire_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)
