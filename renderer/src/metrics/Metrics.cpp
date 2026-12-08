@@ -1,0 +1,341 @@
+#include "metrics/Metrics.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
+namespace {
+
+// 最近秩法的分位数，p 在 0 到 100 之间。
+double percentileCopy(std::vector<double> values, double p) {
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::sort(values.begin(), values.end());
+    const size_t rank = static_cast<size_t>(std::ceil(p / 100.0 * static_cast<double>(values.size())));
+    return values[std::min(rank, values.size()) - 1];
+}
+
+std::string csvEscape(const std::string& text) {
+    if (text.find_first_of(",\"\r\n") == std::string::npos) {
+        return text;
+    }
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '"') {
+            out += "\"\"";
+        } else {
+            out += c;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+std::string formatFixed(double value, int precision) {
+    if (!std::isfinite(value)) {
+        return "";
+    }
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(precision) << value;
+    return oss.str();
+}
+
+std::string localDateIso(void) {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d",
+                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    return buf;
+}
+
+#ifdef __APPLE__
+std::string sysctlString(const char* name) {
+    size_t len = 0;
+    if (::sysctlbyname(name, nullptr, &len, nullptr, 0) != 0 || len == 0) {
+        return {};
+    }
+    std::string out(len, '\0');
+    if (::sysctlbyname(name, out.data(), &len, nullptr, 0) != 0) {
+        return {};
+    }
+    while (!out.empty() && out.back() == '\0') {
+        out.pop_back();
+    }
+    return out;
+}
+#endif
+
+} // namespace
+
+std::string Metrics::detectClientMachine(void) {
+#ifdef __APPLE__
+    const std::string model = sysctlString("hw.model");
+    const std::string cpu = sysctlString("machdep.cpu.brand_string");
+    if (!model.empty() && !cpu.empty()) {
+        return model + " (" + cpu + ")";
+    }
+    if (!cpu.empty()) {
+        return cpu;
+    }
+    if (!model.empty()) {
+        return model;
+    }
+#endif
+    return "unknown";
+}
+
+Metrics::Metrics(const Config& config, int64_t startNs)
+    : m_config(config), m_warmupEndNs(startNs + config.warmupNs) {
+    m_frameRows.reserve(4096);
+    m_frameMs.reserve(4096);
+}
+
+void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
+                            size_t depthAtDequeue, size_t currentDepth,
+                            bool isNewNeuralFrame, bool repeated,
+                            const Pacer::Stats& pacerStats, size_t bufferOverflowed,
+                            bool hasOffset, int64_t offsetNs,
+                            std::optional<uint32_t> serverDroppedChunks) {
+    if (frame != nullptr) {
+        FrameRow row;
+        row.frameId = static_cast<uint64_t>(frame->chunk) * frame->stride + frame->idx;
+        row.chunk = frame->chunk;
+        row.idx = frame->idx;
+        row.tRecvNs = frame->tRecvNs;
+        row.tDecodedNs = frame->tDecodedNs;
+        row.tEnqueueNs = frame->tEnqueueNs;
+        row.tDequeueNs = tDequeueNs;
+        row.tSubmitNs = tSubmitNs;
+        row.depthEnqueue = frame->depthAtEnqueue;
+        row.depthDequeue = depthAtDequeue;
+        row.repeated = repeated;
+        row.tGenStartSrvNs = frame->tGenStartSrvNs;
+        row.tReadySrvNs = frame->tReadySrvNs;
+        row.tSendSrvNs = frame->tSendSrvNs;
+        row.hasOffset = hasOffset;
+        row.clockOffsetNs = offsetNs;
+        m_frameRows.push_back(row);
+    }
+
+    if (!m_warmedUp) {
+        if (tSubmitNs < m_warmupEndNs) {
+            m_baseUnderruns = pacerStats.underruns;
+            m_baseRepeats = pacerStats.repeats;
+            m_baseClientDropped = pacerStats.dropped + bufferOverflowed;
+            m_baseServerDropped = serverDroppedChunks;
+            return;
+        }
+        m_warmedUp = true;
+        m_measuredStartNs = tSubmitNs;
+        m_bucketStartNs = tSubmitNs;
+    }
+
+    if (m_measuredFrames > 0) {
+        m_frameMs.push_back(static_cast<double>(tSubmitNs - m_prevMeasuredSubmitNs) / kNsPerMs);
+    }
+    m_prevMeasuredSubmitNs = tSubmitNs;
+    ++m_measuredFrames;
+    m_depthSum += static_cast<double>(currentDepth);
+
+    if (isNewNeuralFrame && frame != nullptr) {
+        ++m_measuredNeuralFrames;
+        ++m_bucketNeuralFrames;
+
+        m_genMs.push_back(static_cast<double>(frame->tReadySrvNs - frame->tGenStartSrvNs) / kNsPerMs);
+        m_encodeMs.push_back(static_cast<double>(frame->tSendSrvNs - frame->tReadySrvNs) / kNsPerMs);
+        if (hasOffset) {
+            const int64_t sendClientNs = frame->tSendSrvNs - offsetNs;
+            m_netMs.push_back(static_cast<double>(frame->tRecvNs - sendClientNs) / kNsPerMs);
+        }
+        m_bufferMs.push_back(static_cast<double>(tDequeueNs - frame->tRecvNs) / kNsPerMs);
+        m_displayMs.push_back(static_cast<double>(tSubmitNs - tDequeueNs) / kNsPerMs);
+    }
+
+    const int64_t bucketSpan = tSubmitNs - m_bucketStartNs;
+    if (bucketSpan >= kNsPerSecond) {
+        m_playbackFpsBuckets.push_back(
+            static_cast<double>(m_bucketNeuralFrames) * static_cast<double>(kNsPerSecond) /
+            static_cast<double>(bucketSpan));
+        m_bucketStartNs = tSubmitNs;
+        m_bucketNeuralFrames = 0;
+    }
+}
+
+void Metrics::recordStats(const wire::Stats& stats) {
+    m_statsRows.push_back(stats);
+}
+
+void Metrics::recordRttNs(int64_t rttNs) {
+    const double ms = static_cast<double>(rttNs) / kNsPerMs;
+    m_allRttMs.push_back(ms);
+    if (m_warmedUp) {
+        m_measuredRttMs.push_back(ms);
+    }
+}
+
+std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
+                            size_t finalBufferOverflowed,
+                            bool hasOffset, int64_t finalOffsetNs,
+                            std::optional<uint32_t> finalServerDroppedChunks) {
+    if (m_config.outputDir.empty()) {
+        return {};
+    }
+
+    const std::filesystem::path dir(m_config.outputDir);
+    std::filesystem::create_directories(dir);
+
+    // 1. client_frames.csv
+    {
+        std::ofstream out(dir / "client_frames.csv", std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("写不出 " + (dir / "client_frames.csv").string());
+        }
+        out << "frame_id,chunk,idx,t_recv_ns,t_decoded_ns,t_enqueue_ns,t_dequeue_ns,t_submit_ns,"
+               "buffer_depth_enqueue,buffer_depth_dequeue,repeated,warped,interpolated,"
+               "t_gen_start_srv_ns,t_ready_srv_ns,t_send_srv_ns,clock_offset_ns\n";
+        for (const FrameRow& r : m_frameRows) {
+            out << r.frameId << ','
+                << r.chunk << ','
+                << r.idx << ','
+                << r.tRecvNs << ','
+                << r.tDecodedNs << ','
+                << r.tEnqueueNs << ','
+                << r.tDequeueNs << ','
+                << r.tSubmitNs << ','
+                << r.depthEnqueue << ','
+                << r.depthDequeue << ','
+                << (r.repeated ? 1 : 0) << ','
+                << 0 << ','
+                << 0 << ','
+                << r.tGenStartSrvNs << ','
+                << r.tReadySrvNs << ','
+                << r.tSendSrvNs << ',';
+            if (r.hasOffset) {
+                out << r.clockOffsetNs;
+            }
+            out << '\n';
+        }
+    }
+
+    // 2. client_session.csv（预热 2 秒之后的汇总）
+    {
+        std::ofstream out(dir / "client_session.csv", std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("写不出 " + (dir / "client_session.csv").string());
+        }
+        out << "session,date,source,duration_s,presented_frames,fps_mean,"
+               "frame_ms_p50,frame_ms_p95,frame_ms_p99,playback_fps_p50,"
+               "underruns,repeats,dropped_chunks_srv,dropped_frames_client,"
+               "buffer_depth_target,buffer_depth_mean,"
+               "key_to_neural_ms_p50,key_to_neural_ms_p95,key_to_warp_ms_p50,key_to_warp_ms_p95,"
+               "rtt_ms_p50,rtt_ms_min,clock_offset_ns,"
+               "gen_ms_p50,encode_ms_p50,net_ms_p50,buffer_ms_p50,display_ms_p50,"
+               "client_machine,client_build\n";
+
+        const double durationS = m_warmedUp && endNs > m_measuredStartNs
+            ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
+            : 0.0;
+        const double fpsMean = durationS > 0.0 ? static_cast<double>(m_measuredFrames) / durationS : 0.0;
+        const std::optional<double> playbackFpsP50 = !m_playbackFpsBuckets.empty()
+            ? std::optional<double>(percentileCopy(m_playbackFpsBuckets, 50.0))
+            : (durationS > 0.0 ? std::optional<double>(static_cast<double>(m_measuredNeuralFrames) / durationS)
+                               : std::nullopt);
+
+        const uint64_t underruns = m_warmedUp && finalPacerStats.underruns >= m_baseUnderruns
+            ? finalPacerStats.underruns - m_baseUnderruns : 0;
+        const uint64_t repeats = m_warmedUp && finalPacerStats.repeats >= m_baseRepeats
+            ? finalPacerStats.repeats - m_baseRepeats : 0;
+        const uint64_t totalClientDropped = finalPacerStats.dropped + finalBufferOverflowed;
+        const uint64_t clientDropped = m_warmedUp && totalClientDropped >= m_baseClientDropped
+            ? totalClientDropped - m_baseClientDropped : 0;
+        std::optional<uint32_t> serverDropped;
+        if (m_warmedUp && finalServerDroppedChunks.has_value()) {
+            const uint32_t base = m_baseServerDropped.value_or(0);
+            serverDropped = *finalServerDroppedChunks >= base ? (*finalServerDroppedChunks - base) : *finalServerDroppedChunks;
+        }
+        const std::vector<double>& rttSource = !m_measuredRttMs.empty() ? m_measuredRttMs : m_allRttMs;
+
+        out << csvEscape(m_config.session) << ','
+            << localDateIso() << ','
+            << csvEscape(m_config.source) << ','
+            << formatFixed(durationS, 3) << ','
+            << m_measuredFrames << ','
+            << formatFixed(fpsMean, 2) << ','
+            << (m_frameMs.empty() ? "" : formatFixed(percentileCopy(m_frameMs, 50.0), 3)) << ','
+            << (m_frameMs.empty() ? "" : formatFixed(percentileCopy(m_frameMs, 95.0), 3)) << ','
+            << (m_frameMs.empty() ? "" : formatFixed(percentileCopy(m_frameMs, 99.0), 3)) << ','
+            << (playbackFpsP50.has_value() ? formatFixed(*playbackFpsP50, 2) : "") << ','
+            << underruns << ','
+            << repeats << ','
+            << (serverDropped.has_value() ? std::to_string(*serverDropped) : "") << ','
+            << clientDropped << ','
+            << m_config.bufferDepthTarget << ','
+            << (m_measuredFrames > 0 ? formatFixed(m_depthSum / static_cast<double>(m_measuredFrames), 2) : "") << ','
+            << ',' << ',' << ',' << ','   // key_to_neural / key_to_warp 留空（B5）
+            << (rttSource.empty() ? "" : formatFixed(percentileCopy(rttSource, 50.0), 3)) << ','
+            << (rttSource.empty() ? "" : formatFixed(*std::min_element(rttSource.begin(), rttSource.end()), 3)) << ',';
+        if (hasOffset) {
+            out << finalOffsetNs;
+        }
+        out << ','
+            << (m_genMs.empty() ? "" : formatFixed(percentileCopy(m_genMs, 50.0), 3)) << ','
+            << (m_encodeMs.empty() ? "" : formatFixed(percentileCopy(m_encodeMs, 50.0), 3)) << ','
+            << (m_netMs.empty() ? "" : formatFixed(percentileCopy(m_netMs, 50.0), 3)) << ','
+            << (m_bufferMs.empty() ? "" : formatFixed(percentileCopy(m_bufferMs, 50.0), 3)) << ','
+            << (m_displayMs.empty() ? "" : formatFixed(percentileCopy(m_displayMs, 50.0), 3)) << ','
+            << csvEscape(detectClientMachine()) << ','
+            << csvEscape(m_config.clientBuild) << '\n';
+    }
+
+    // 3. engine_chunks.csv
+    {
+        std::ofstream out(dir / "engine_chunks.csv", std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("写不出 " + (dir / "engine_chunks.csv").string());
+        }
+        out << "session,chunk,frames,t_gen_start_ns,t_dit_end_ns,t_decode_end_ns,"
+               "s_per_chunk,dit_s,decode_s,dropped_chunks,queue_chunks,"
+               "vram_used_mb,vram_total_mb,preset,sink_size,local_attn_size,resolution\n";
+        const std::string resolution = std::to_string(m_config.width) + "x" + std::to_string(m_config.height);
+        for (const wire::Stats& s : m_statsRows) {
+            const double ditS = static_cast<double>(s.tDitEnd - s.tGenStart) / static_cast<double>(kNsPerSecond);
+            const double decodeS = static_cast<double>(s.tDecodeEnd - s.tDitEnd) / static_cast<double>(kNsPerSecond);
+            out << csvEscape(m_config.session) << ','
+                << s.chunk << ','
+                << s.frames << ','
+                << s.tGenStart << ','
+                << s.tDitEnd << ','
+                << s.tDecodeEnd << ','
+                << (std::isfinite(s.sPerChunk) ? formatFixed(s.sPerChunk, 6) : "") << ','
+                << formatFixed(ditS, 6) << ','
+                << formatFixed(decodeS, 6) << ','
+                << s.droppedChunks << ','
+                << s.queueChunks << ',';
+            if (s.vramTotalMb > 0) {
+                out << s.vramUsedMb << ',' << s.vramTotalMb;
+            } else {
+                out << ',';
+            }
+            out << ",,,," << resolution << '\n';
+        }
+    }
+
+    return dir.string();
+}

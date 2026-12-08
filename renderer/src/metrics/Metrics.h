@@ -1,0 +1,108 @@
+#pragma once
+
+// 按 data/metrics/SCHEMA.md 采集并写出三份 CSV：
+//   client_frames.csv   每个有画面的显示刷新一行
+//   client_session.csv  预热 2 秒之后的会话总结，一行
+//   engine_chunks.csv   每条 STATS 一行
+//
+// 播放期间只在内存里攒结构化记录，退出时一次性落盘，不让磁盘 I/O 干扰 60 Hz 渲染循环。
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Clock.h"
+#include "net/Wire.h"
+#include "video/FrameBuffer.h"
+#include "video/Pacer.h"
+
+class Metrics {
+public:
+    struct Config {
+        std::string outputDir;             // 空：不写文件
+        std::string session = "A4";
+        std::string source = "mock";       // mock 或 engine
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t bufferDepthTarget = 8;
+        int64_t warmupNs = 2 * kNsPerSecond;
+        std::string clientBuild = "unknown";
+    };
+
+    Metrics(const Config& config, int64_t startNs);
+
+    // 每次显示刷新提交时调用。
+    // repeated 仅在欠载后重复上一帧时为 true；16->60 Hz 速率换算不算欠载。
+    void recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
+                       size_t depthAtDequeue, size_t currentDepth,
+                       bool isNewNeuralFrame, bool repeated,
+                       const Pacer::Stats& pacerStats, size_t bufferOverflowed,
+                       bool hasOffset, int64_t offsetNs,
+                       std::optional<uint32_t> serverDroppedChunks);
+
+    void recordStats(const wire::Stats& stats);
+    void recordRttNs(int64_t rttNs);
+
+    // 结束会话并写出三份 CSV（如果 outputDir 非空）。返回目录路径；没写返回空。
+    std::string finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
+                       size_t finalBufferOverflowed,
+                       bool hasOffset, int64_t finalOffsetNs,
+                       std::optional<uint32_t> finalServerDroppedChunks);
+
+    static std::string detectClientMachine(void);
+
+private:
+    struct FrameRow {
+        uint64_t frameId = 0;        // chunk * stride + idx，见 SCHEMA.md
+        uint32_t chunk = 0;
+        uint16_t idx = 0;
+        int64_t tRecvNs = 0;
+        int64_t tDecodedNs = 0;
+        int64_t tEnqueueNs = 0;
+        int64_t tDequeueNs = 0;
+        int64_t tSubmitNs = 0;
+        size_t depthEnqueue = 0;
+        size_t depthDequeue = 0;
+        bool repeated = false;
+        int64_t tGenStartSrvNs = 0;
+        int64_t tReadySrvNs = 0;
+        int64_t tSendSrvNs = 0;
+        bool hasOffset = false;
+        int64_t clockOffsetNs = 0;
+    };
+
+    Config m_config;
+    int64_t m_warmupEndNs = 0;
+
+    bool m_warmedUp = false;
+    int64_t m_measuredStartNs = 0;
+    int64_t m_prevMeasuredSubmitNs = 0;
+    uint64_t m_measuredFrames = 0;
+    uint64_t m_measuredNeuralFrames = 0;
+    double m_depthSum = 0.0;
+
+    // 预热结束时刻的基线计数，用来算预热之后增量
+    uint64_t m_baseUnderruns = 0;
+    uint64_t m_baseRepeats = 0;
+    uint64_t m_baseClientDropped = 0;
+    std::optional<uint32_t> m_baseServerDropped;
+
+    // 按每秒分桶计神经层上屏帧率，避免 16->60 Hz 单帧量化（3/4/4/4 拍）把中位数压成 15 fps
+    int64_t m_bucketStartNs = 0;
+    uint64_t m_bucketNeuralFrames = 0;
+    std::vector<double> m_playbackFpsBuckets;
+
+    std::vector<double> m_frameMs;
+    std::vector<double> m_genMs;
+    std::vector<double> m_encodeMs;
+    std::vector<double> m_netMs;
+    std::vector<double> m_bufferMs;
+    std::vector<double> m_displayMs;
+    std::vector<double> m_allRttMs;
+    std::vector<double> m_measuredRttMs;
+
+    std::vector<FrameRow> m_frameRows;
+    std::vector<wire::Stats> m_statsRows;
+};

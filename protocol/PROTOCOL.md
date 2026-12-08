@@ -162,13 +162,13 @@
 - 往返时间 `rtt = t_now − t_send`
 - 偏移 `offset = t_recv − (t_send + rtt / 2)`，含义是“云端时钟减 Mac 时钟”
 
-取往返时间最小的那个样本的偏移。把云端的时间戳加上 `offset`，就和 Mac 的时间戳在同一条时间轴上。延迟按五段拆开：
+取往返时间最小的那个样本的偏移。把云端的时间戳减去 `offset`（或把 Mac 的时间戳加上 `offset`），就落在同一条时间轴上。延迟按五段拆开：
 
 | 段 | 算法 |
 |---|---|
 | 生成 | `t_ready − t_gen_start` |
 | 编码与排队 | `t_send − t_ready` |
-| 网络 | `t_recv − (t_send + offset)`，其中 `t_recv` 是 Mac 收到这条消息的时刻 |
+| 网络 | `t_recv − (t_send − offset)`，其中 `t_recv` 是 Mac 收到这条消息的时刻 |
 | 缓冲 | `t_dequeue − t_recv`，即帧在抖动缓冲里等待的时间 |
 | 显示 | `t_present − t_dequeue` |
 

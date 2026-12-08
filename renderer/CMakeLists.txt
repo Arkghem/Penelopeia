@@ -67,6 +67,7 @@ add_executable(penelopeia_renderer
     src/render/Composer.cpp
     src/render/Screenshot.cpp
     src/hud/Hud.cpp
+    src/metrics/Metrics.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）

@@ -35,6 +35,7 @@
 #include "RHI/O5MInstance.h"
 #include "RHI/O5MSwapchain.h"
 #include "hud/Hud.h"
+#include "metrics/Metrics.h"
 #include "net/Bridge.h"
 #include "net/NetClient.h"
 #include "platform/WindowVisibility.h"
@@ -448,6 +449,17 @@ int run(const Args& args) {
     const int64_t startNs = nowNs();
     pacer.reset(startNs);
 
+    Metrics metrics(Metrics::Config{
+        .outputDir = args.metricsDir,
+        .session = args.sessionName,
+        .source = args.source,
+        .width = hello.width,
+        .height = hello.height,
+        .bufferDepthTarget = targetFrames,
+        .warmupNs = 2 * kNsPerSecond,
+        .clientBuild = PENELOPEIA_BUILD,
+    }, startNs);
+
     LiveTelemetry telemetry;
     telemetry.nextDepthSampleNs = startNs;
 
@@ -467,6 +479,10 @@ int run(const Args& args) {
 
     std::optional<VideoFrame> pendingFrame;
     int64_t pendingDequeueNs = 0;
+    size_t pendingDepthDequeue = 0;
+    std::optional<VideoFrame> activeFrameMeta;
+    int64_t activeDequeueNs = 0;
+    size_t activeDepthDequeue = 0;
     std::optional<size_t> activeSlot;
 
     while (!quitRequested && (!window || !window->shouldClose())) {
@@ -495,13 +511,23 @@ int run(const Args& args) {
             pendingFrame.reset();
         }
 
-        // 节拍器决策：这一拍要不要换神经帧
+        // 节拍器决策：这一拍要不要换神经帧；顺带记下这一拍是不是欠载后的重复
+        const uint64_t repeatsBefore = pacer.stats().repeats;
         const auto dueId = pacer.tick(now, [&](uint64_t due) { return frameBuffer->look(due); });
+        const bool isUnderrunRepeat = pacer.stats().repeats > repeatsBefore;
         if (dueId.has_value()) {
             if (auto frame = frameBuffer->take(*dueId)) {
                 pendingFrame = std::move(*frame);
                 pendingDequeueNs = nowNs();
+                pendingDepthDequeue = frameBuffer->look(FrameBuffer::kNoFrame).count;
             }
+        }
+
+        for (const wire::Stats& s : bridge.takePendingStats()) {
+            metrics.recordStats(s);
+        }
+        for (int64_t rtt : bridge.takePendingRttNs()) {
+            metrics.recordRttNs(rtt);
         }
 
         // 每拍发一条 CONTROL，每秒 5 次 PING
@@ -620,9 +646,22 @@ int run(const Args& args) {
             upload = true;
             telemetry.recordNeuralShown(*pendingFrame, pendingDequeueNs, submitNs,
                                         snap.bestRttNs.has_value(), snap.offsetNs);
+            activeFrameMeta = std::move(*pendingFrame);
+            activeFrameMeta->rgba.clear();
+            activeFrameMeta->rgba.shrink_to_fit();
+            activeDequeueNs = pendingDequeueNs;
+            activeDepthDequeue = pendingDepthDequeue;
             pendingFrame.reset();
             ++neuralShown;
         }
+
+        const std::optional<uint32_t> serverDropped = snap.latestStats.has_value()
+            ? std::optional<uint32_t>(snap.latestStats->droppedChunks)
+            : std::nullopt;
+        metrics.recordRefresh(submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
+                              activeDequeueNs, activeDepthDequeue, view.count,
+                              upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
+                              snap.bestRttNs.has_value(), snap.offsetNs, serverDropped);
 
         Composer::Overlay overlay;
         if (hudVisible) {
@@ -690,19 +729,36 @@ int run(const Args& args) {
     }
 
     // 6. 礼貌地告诉桥接要退出了，停网络线程。
+    const int64_t endNs = nowNs();
     if (client->connected()) {
         wire::Control bye;
         bye.seq = ++controlSeq;
-        bye.tClient = nowNs();
+        bye.tClient = endNs;
         bye.flags = wire::ctrl::kQuit;
         client->sendControl(bye);
     }
     client->stop();
     device.getDevice().waitIdle();
 
-    std::sort(frameMs.begin(), frameMs.end());
-    const double seconds = static_cast<double>(nowNs() - startNs) / kNsPerSecond;
+    for (const wire::Stats& s : bridge.takePendingStats()) {
+        metrics.recordStats(s);
+    }
+    for (int64_t rtt : bridge.takePendingRttNs()) {
+        metrics.recordRttNs(rtt);
+    }
     const Bridge::Snapshot snap = bridge.snapshot();
+    const std::optional<uint32_t> finalServerDropped = snap.latestStats.has_value()
+        ? std::optional<uint32_t>(snap.latestStats->droppedChunks)
+        : std::nullopt;
+    const std::string writtenDir = metrics.finish(
+        endNs, pacer.stats(), frameBuffer->overflowed(),
+        snap.bestRttNs.has_value(), snap.offsetNs, finalServerDropped);
+    if (!writtenDir.empty()) {
+        printf("指标已写入：%s\n", writtenDir.c_str());
+    }
+
+    std::sort(frameMs.begin(), frameMs.end());
+    const double seconds = static_cast<double>(endNs - startNs) / kNsPerSecond;
     const Pacer::Stats& ps = pacer.stats();
     printf("渲染：%llu 拍，%.1f 秒，平均 %.1f 帧/秒；间隔 p50 %.2f 毫秒，p95 %.2f，p99 %.2f；挡住 %llu 拍\n",
            static_cast<unsigned long long>(presented), seconds,
