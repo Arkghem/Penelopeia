@@ -96,4 +96,10 @@ if(O5M_BUILD_TESTS)
     add_executable(mesh_verify test/mesh_verify.cpp)
     target_link_libraries(mesh_verify PRIVATE o5m_core)
     add_test(NAME mesh_verify COMMAND mesh_verify)
+
+    # 实例、物理设备、逻辑设备和队列的建立（O5MInstance）。离屏，不开窗口。经它建设备时
+    # 按设备支持的扩展启用，所以两个运行时上都能跑。
+    add_executable(instance_verify test/instance_verify.cpp)
+    target_link_libraries(instance_verify PRIVATE o5m_core)
+    add_test(NAME instance_verify COMMAND instance_verify)
 endif()

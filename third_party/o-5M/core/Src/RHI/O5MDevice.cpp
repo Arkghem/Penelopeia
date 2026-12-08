@@ -33,10 +33,11 @@ static bool surfaceDictatesExtent(const vk::SurfaceCapabilitiesKHR& caps) {
 }
 
 O5MDevice::O5MDevice(vk::raii::PhysicalDevice physicalDevice, vk::raii::Device device,
-                     uint32_t queueFamilyIndex)
+                     uint32_t queueFamilyIndex, std::vector<const char*> enabledExtensions)
     : m_physicalDevice(std::move(physicalDevice)),
       m_device(std::move(device)),
-      m_queueFamilyIndex(queueFamilyIndex) {
+      m_queueFamilyIndex(queueFamilyIndex),
+      m_enabledExtensions(std::move(enabledExtensions)) {
     m_memoryProperties = m_physicalDevice.getMemoryProperties();
     m_maxAllocationCount = m_physicalDevice.getProperties().limits.maxMemoryAllocationCount;
 

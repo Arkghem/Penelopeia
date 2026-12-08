@@ -8,7 +8,10 @@
 
 class O5MDevice {
 public:
-    O5MDevice(vk::raii::PhysicalDevice physicalDevice, vk::raii::Device device,uint32_t queueFamilyIndex);
+    // enabledExtensions: the device extensions that were asked for, for the caller to read back.
+    // O5MInstance::createDevice() fills it; a device made by hand leaves it empty.
+    O5MDevice(vk::raii::PhysicalDevice physicalDevice, vk::raii::Device device,uint32_t queueFamilyIndex,
+              std::vector<const char*> enabledExtensions = {});
 
     struct SwapchainBundle {
         vk::raii::SwapchainKHR swapchain = nullptr;
@@ -41,6 +44,8 @@ public:
     const vk::raii::Device& getDevice(void) const { return m_device; }
     vk::raii::PhysicalDevice& getPhysicalDevice(void) { return m_physicalDevice; }
     vk::raii::Queue& getQueue(void) { return m_queue; }
+    uint32_t getQueueFamilyIndex(void) const { return m_queueFamilyIndex; }
+    const std::vector<const char*>& getEnabledExtensions(void) const { return m_enabledExtensions; }
                                                         
     uint32_t findMemoryType(uint32_t typeBits, vk::MemoryPropertyFlags properties) const;
 
@@ -101,4 +106,5 @@ private:
     uint32_t m_queueFamilyIndex = 0;
     uint32_t m_maxAllocationCount = 0;
     uint32_t m_allocationCount = 0;
+    std::vector<const char*> m_enabledExtensions;
 };
