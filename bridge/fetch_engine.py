@@ -9,6 +9,7 @@ each file with its git blob hash and `wheels` with the release asset's sha256, b
 api.github.com directly. GitHub itself is among the sources too, for a network where it is fastest.
 
   python3 fetch_engine.py tree   --out ~/lingbot-world-v2-realtime [--commit SHA] [--workers 6]
+  python3 fetch_engine.py tree   --repo ocornut/imgui --commit v1.93.1 --under imgui.h ... --out DIR
   python3 fetch_engine.py wheels --out ~/lingbot-world-v2-realtime/wheels [--tag v0.1.0]
 
 `tree` writes every file of the commit except the bulk under docs/, experiments/ and assets/ (the
@@ -16,6 +17,10 @@ paper, GIFs and recorded results, 71 MB; nothing in lingbot/ or tests/ reads the
 tests/golden/ are included: importing lingbot.cli opens examples/03/prompt.txt, and `lingbot bench`
 runs examples/03. `wheels` writes the two prebuilt kernels of the release into the directory where
 the engine's setup.sh looks first, so it does not download them itself.
+
+`tree` takes any public repository: `--repo` is owner/name (the default is the engine's) and
+`--commit` a commit or a tag. The renderer's Dear ImGui sources in third_party/imgui/ were fetched
+this way, restricted with several `--under` to the files it compiles.
 
 Files that are already there and match are left alone, so both commands can be rerun after an
 interruption. Standard library only: runs on the pod's Python 3.10 and honours https_proxy.
@@ -33,8 +38,7 @@ import urllib.parse
 import urllib.request
 
 OWNER, REPO = "kaarelkaarelson", "lingbot-world-v2-realtime"
-API = f"https://api.github.com/repos/{OWNER}/{REPO}"
-RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}"
+ENGINE_REPO = f"{OWNER}/{REPO}"
 LEFT_OUT = ("docs/", "experiments/", "assets/")
 # URL templates for one file ({path}), in the order they are tried until speeds have been measured.
 # The first two are GitHub mirrors that take the whole GitHub URL after their prefix.
@@ -44,8 +48,9 @@ GRACE_S = 30            # a source may be slow this long before its speed is jud
 BIG = 512 * 1024        # above this a file goes to the fastest source measured, without trying the rest
 
 
-def api(path):
-    req = urllib.request.Request(API + path, headers={**UA, "Accept": "application/vnd.github+json"})
+def api(path, repo=ENGINE_REPO):
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}" + path,
+                                 headers={**UA, "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 
@@ -179,7 +184,7 @@ def fetch_asset(asset, dest, want_sha, urls):
 
 
 def cmd_tree(a):
-    tree = api(f"/git/trees/{a.commit}?recursive=1")
+    tree = api(f"/git/trees/{a.commit}?recursive=1", a.repo)
     if tree.get("truncated"):
         sys.exit("the tree listing is truncated; fetch the commit with git instead")
     items = []
@@ -194,8 +199,10 @@ def cmd_tree(a):
     items.sort(key=lambda i: i[2])  # the small ones first, so the sources are ranked before the big ones
     print(f"== {len(items)} files, {sum(i[2] for i in items) / 1e6:.2f} MB, commit {a.commit[:12]}"
           + ("" if a.under else f"; {', '.join(LEFT_OUT)} left out") + " ==", flush=True)
-    sources = Sources([m + RAW + f"/{a.commit}/{{path}}" for m in MIRRORS] + [
-        RAW + f"/{a.commit}/{{path}}", f"https://cdn.jsdelivr.net/gh/{OWNER}/{REPO}@{a.commit}/{{path}}"])
+    owner, _, name = a.repo.partition("/")
+    raw = f"https://raw.githubusercontent.com/{owner}/{name}"
+    sources = Sources([m + raw + f"/{a.commit}/{{path}}" for m in MIRRORS] + [
+        raw + f"/{a.commit}/{{path}}", f"https://cdn.jsdelivr.net/gh/{owner}/{name}@{a.commit}/{{path}}"])
     failed = []
     with concurrent.futures.ThreadPoolExecutor(a.workers) as pool:
         futures = {pool.submit(fetch_blob, i, os.path.join(a.out, i[0]), sources): i[0] for i in items}
@@ -234,7 +241,9 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("tree", help="the files of one commit")
     t.add_argument("--out", required=True, help="the engine directory")
-    t.add_argument("--commit", default="89e8b7f66aa835100aac2a7c96d1397021accd22")
+    t.add_argument("--repo", default=ENGINE_REPO, help="owner/name of a public repository")
+    t.add_argument("--commit", default="89e8b7f66aa835100aac2a7c96d1397021accd22",
+                   help="a commit or a tag")
     t.add_argument("--workers", type=int, default=6)
     t.add_argument("--under", action="append", help="only this directory or file (repeatable)")
     w = sub.add_parser("wheels", help="the prebuilt kernels of one release")

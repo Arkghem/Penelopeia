@@ -22,10 +22,12 @@ weights/
 *.pt
 *.pth
 
-# 外部仓库：放在仓库里就放 third_party/。例外是 o-5M：它是本项目渲染器的基础，
-# 裁剪后作为源码进 git，见 third_party/o-5M/接入说明.md
+# 外部仓库：放在仓库里就放 third_party/。例外是 o-5M（裁剪后的渲染器基础，见
+# third_party/o-5M/接入说明.md）和 Dear ImGui（v1.93.1，无 Homebrew 包，见
+# third_party/imgui/来源说明.md）。
 third_party/*
 !third_party/o-5M/
+!third_party/imgui/
 
 # Python：桥接、假桥接、旁路
 __pycache__/
