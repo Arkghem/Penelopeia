@@ -94,6 +94,7 @@ struct Frame {
     int64_t tGenStart = 0;    // 以下是云端的单调时钟
     int64_t tReady = 0;
     int64_t tSend = 0;
+    int64_t tRecvNs = 0;      // Mac 收到的时刻，收线程填，不在线上传
     std::vector<uint8_t> data;
 
     uint64_t frameId(void) const { return static_cast<uint64_t>(chunk) * stride + idx; }

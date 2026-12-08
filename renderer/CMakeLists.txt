@@ -45,12 +45,26 @@ add_library(penelopeia_net STATIC
 target_include_directories(penelopeia_net PUBLIC src)
 target_compile_options(penelopeia_net PRIVATE -Wall -Wextra)
 
+# 客户端的帧通路里不开窗口、不用 GPU 的部分：抖动缓冲、节拍器、解码、解码线程。
+# libjpeg-turbo 在 Homebrew 里带 CMake 配置，目标 libjpeg-turbo::turbojpeg。
+find_package(libjpeg-turbo CONFIG REQUIRED)
+add_library(penelopeia_video STATIC
+    src/video/FrameBuffer.cpp
+    src/video/Pacer.cpp
+    src/video/Decoder.cpp
+    src/video/DecodeLoop.cpp
+)
+target_include_directories(penelopeia_video PUBLIC src)
+target_link_libraries(penelopeia_video PUBLIC penelopeia_net libjpeg-turbo::turbojpeg)
+target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
+
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw penelopeia_net)
+# penelopeia_video 自己带着 penelopeia_net
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw penelopeia_video)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
@@ -63,12 +77,31 @@ target_compile_options(penelopeia_wire_test PRIVATE -Wall -Wextra)
 add_executable(penelopeia_net_test test/net_test.cpp)
 target_link_libraries(penelopeia_net_test PRIVATE penelopeia_net)
 target_compile_options(penelopeia_net_test PRIVATE -Wall -Wextra)
+# 节拍器和抖动缓冲：时间由测试给。
+add_executable(penelopeia_pacer_test test/pacer_test.cpp)
+target_link_libraries(penelopeia_pacer_test PRIVATE penelopeia_video)
+target_compile_options(penelopeia_pacer_test PRIVATE -Wall -Wextra)
+add_executable(penelopeia_framebuffer_test test/framebuffer_test.cpp)
+target_link_libraries(penelopeia_framebuffer_test PRIVATE penelopeia_video)
+target_compile_options(penelopeia_framebuffer_test PRIVATE -Wall -Wextra)
+# 解码：对照 mock/fixtures/decoder/ 里的参考图，参考图在 git 里。
+# 这台 Mac 上有真帧的录制的话，再解 32 帧印出耗时，只是给人看的。
+add_executable(penelopeia_decoder_test test/decoder_test.cpp)
+target_link_libraries(penelopeia_decoder_test PRIVATE penelopeia_video)
+target_compile_options(penelopeia_decoder_test PRIVATE -Wall -Wextra)
+set(PENELOPEIA_DECODER_ARGS ${CMAKE_CURRENT_SOURCE_DIR}/../mock/fixtures/decoder)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../data/recordings/g1_lake/frames)
+    list(APPEND PENELOPEIA_DECODER_ARGS ${CMAKE_CURRENT_SOURCE_DIR}/../data/recordings/g1_lake)
+endif()
 
 enable_testing()
 foreach(name wire net)
     add_test(NAME ${name}_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_${name}_cpp.py)
     set_tests_properties(${name}_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
 endforeach()
+add_test(NAME pacer COMMAND penelopeia_pacer_test)
+add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
+add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)
