@@ -5,6 +5,8 @@
 //   2. 死 pass 裁剪：markOutput 反向可达之外的 pass 被剔除（调度计数正确）
 //   3. 生命周期 + usage 推导：dump() 输出 firstUse/lastUse 与 usage 并集
 //   4. 导入资源 usage 校验：越界用法 → throw 且带资源名与 pass 名
+//   5. usage 和同步范围的转换函数：对不上种类的用法抛异常，合法输入不变
+//   6. 后台缓冲的首个屏障从 COLOR_ATTACHMENT_OUTPUT 起算，其余导入的图仍从 TOP_OF_PIPE
 //
 // 退出码：0 = 全部通过；非 0 = 失败（失败项打印到 stderr，带行号）。
 // 运行：cmake --build build --target rendergraph_tests && ./build/rendergraph_tests
@@ -295,6 +297,58 @@ int main() {
                   "TexWrite::Present is still a colour attachment inside a graphic pass");
 
             std::cout << "[ok] usage and sync-scope helpers reject mismatched uses\n";
+        }
+
+        // ---- 6. the first barrier of a backbuffer starts at COLOR_ATTACHMENT_OUTPUT ----
+        // An imported image written with TexWrite::Present is the swapchain's backbuffer: it
+        // becomes the application's with the semaphore wait of its acquire, and execute() waits
+        // at COLOR_ATTACHMENT_OUTPUT. Leaving its initial layout from TOP_OF_PIPE lets the layout
+        // transition run before the image is available. No other imported image is waited on.
+        {
+            O5MRendergraph graph(device);
+            const vk::Extent2D extent(8, 8);
+            std::string backbufferName = "backbuffer";
+            std::string neuralName = "neural";
+            ResourceInfo backbufferInfo(backbufferName, extent, vk::Format::eR8G8B8A8Unorm,
+                                        ResourceSource::Imported);
+            ResourceInfo neuralInfo(neuralName, extent, vk::Format::eR8G8B8A8Unorm,
+                                    ResourceSource::Imported);
+            graph.importTexture(backbufferName, vk::Image(nullptr), vk::ImageView(nullptr),
+                               vk::Format::eR8G8B8A8Unorm, extent,
+                               vk::ImageUsageFlagBits::eColorAttachment, vk::ImageLayout::eUndefined);
+            graph.importTexture(neuralName, vk::Image(nullptr), vk::ImageView(nullptr),
+                                vk::Format::eR8G8B8A8Unorm, extent,
+                                vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+                                vk::ImageLayout::eUndefined);
+            graph.markOutput(backbufferInfo.handle);
+            graph.addGraphicPass("upload",
+                [&neuralInfo](O5MPassBuilder& b) { b.write(neuralInfo, TexWrite::TransferDst); },
+                [](O5MRenderContext&, vk::raii::CommandBuffer&) {});
+            graph.addGraphicPass("composite",
+                [&backbufferInfo, &neuralInfo](O5MPassBuilder& b) {
+                    b.read(neuralInfo, TexRead::Sampled);
+                    b.write(backbufferInfo, TexWrite::Present);
+                },
+                [](O5MRenderContext&, vk::raii::CommandBuffer&) {});
+            graph.compile();
+
+            // the "from { ... }" scope of the first enter barrier of a resource, as dump() prints it
+            const auto fromScope = [](const std::string& dump, const std::string& resource) {
+                const size_t at = dump.find("first: barrier " + resource + "\n");
+                const size_t from = dump.find("from {", at);
+                return dump.substr(from, dump.find("}", from) - from);
+            };
+            const std::string dump = dumpToString(graph);
+            const std::string backbuffer = fromScope(dump, backbufferName);
+            const std::string neural = fromScope(dump, neuralName);
+            CHECK(backbuffer.find("ColorAttachmentOutput") != std::string::npos,
+                  "the backbuffer's first barrier starts at COLOR_ATTACHMENT_OUTPUT");
+            CHECK(backbuffer.find("TopOfPipe") == std::string::npos,
+                  "the backbuffer's first barrier does not start at the top of the pipe");
+            CHECK(neural.find("TopOfPipe") != std::string::npos,
+                  "an imported image that nothing waits on still starts at the top of the pipe");
+            std::cout << "[ok] backbuffer's first barrier: " << backbuffer << "}; other images: "
+                      << neural << "}\n";
         }
 
         if (g_failures == 0) {

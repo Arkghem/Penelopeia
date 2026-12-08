@@ -374,13 +374,26 @@ void O5MRendergraph::compile(void) {
     m_stateRecords.clear();
     for (auto& [handle, info] : m_resourceInfos) {
         // only images have a layout; buffers start with no layout state.
-        // eTopOfPipe: old-style pipelineBarrier requires a non-zero srcStageMask.
         const vk::ImageLayout initialLayout =
             info.kind == ResourceKind::Image
                 ? std::get<ImageInfo>(info.info).initalLayout
                 : vk::ImageLayout::eUndefined;
+        // An imported image written with TexWrite::Present is a backbuffer. It becomes the
+        // application's with the semaphore wait of its acquire, and execute() waits at
+        // COLOR_ATTACHMENT_OUTPUT; a barrier that leaves the initial layout from the top of
+        // the pipe can run before the image is available. Nothing else is waited on.
+        // eTopOfPipe otherwise: old-style pipelineBarrier requires a non-zero srcStageMask.
+        const bool isBackbuffer =
+            info.source == ResourceSource::Imported &&
+            std::ranges::any_of(m_passDescs, [handle](const PassDesc& pass) {
+                return std::ranges::any_of(pass.writes, [handle](const UseDecl& use) {
+                    return use.handle == handle && std::holds_alternative<TexWrite>(use.use) &&
+                           std::get<TexWrite>(use.use) == TexWrite::Present;
+                });
+            });
         m_stateRecords[handle].fill(SyncScope{
-            .stages = vk::PipelineStageFlagBits::eTopOfPipe,
+            .stages = isBackbuffer ? vk::PipelineStageFlagBits::eColorAttachmentOutput
+                                   : vk::PipelineStageFlagBits::eTopOfPipe,
             .access = vk::AccessFlagBits::eNone,
             .layout = initialLayout
         });
