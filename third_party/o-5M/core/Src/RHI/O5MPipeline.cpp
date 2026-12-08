@@ -2,6 +2,57 @@
 
 #include "RHI/O5MPipeline.h"
 
+#include <stdexcept>
+
+vk::PipelineColorBlendAttachmentState fromBlendToAttachmentState(ColorBlend blend) {
+    using Factor = vk::BlendFactor;
+    constexpr vk::ColorComponentFlags rgba =
+        vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+
+    switch (blend) {
+        case ColorBlend::Off:
+            return {
+                .blendEnable = vk::False,
+                .colorWriteMask = rgba
+            };
+        case ColorBlend::Alpha:
+            return {
+                .blendEnable = vk::True,
+                .srcColorBlendFactor = Factor::eSrcAlpha,
+                .dstColorBlendFactor = Factor::eOneMinusSrcAlpha,
+                .colorBlendOp = vk::BlendOp::eAdd,
+                .srcAlphaBlendFactor = Factor::eOne,
+                .dstAlphaBlendFactor = Factor::eOneMinusSrcAlpha,
+                .alphaBlendOp = vk::BlendOp::eAdd,
+                .colorWriteMask = rgba
+            };
+        case ColorBlend::Premultiplied:
+            return {
+                .blendEnable = vk::True,
+                .srcColorBlendFactor = Factor::eOne,
+                .dstColorBlendFactor = Factor::eOneMinusSrcAlpha,
+                .colorBlendOp = vk::BlendOp::eAdd,
+                .srcAlphaBlendFactor = Factor::eOne,
+                .dstAlphaBlendFactor = Factor::eOneMinusSrcAlpha,
+                .alphaBlendOp = vk::BlendOp::eAdd,
+                .colorWriteMask = rgba
+            };
+        case ColorBlend::Additive:
+            return {
+                .blendEnable = vk::True,
+                .srcColorBlendFactor = Factor::eSrcAlpha,
+                .dstColorBlendFactor = Factor::eOne,
+                .colorBlendOp = vk::BlendOp::eAdd,
+                .srcAlphaBlendFactor = Factor::eOne,
+                .dstAlphaBlendFactor = Factor::eOne,
+                .alphaBlendOp = vk::BlendOp::eAdd,
+                .colorWriteMask = rgba
+            };
+    }
+    throw std::runtime_error("Unknown colour blend.");
+}
+
 void O5MPipeline::createPipeline(vk::ShaderModule vs, vk::ShaderModule fs,
                                  const char* vsEntry, const char* fsEntry) {
     vk::PipelineShaderStageCreateInfo vsState {
@@ -49,14 +100,17 @@ void O5MPipeline::createPipeline(vk::ShaderModule vs, vk::ShaderModule fs,
     vk::PipelineMultisampleStateCreateInfo multisampling{.rasterizationSamples = vk::SampleCountFlagBits::e1};
 
     std::vector<vk::PipelineColorBlendAttachmentState> colorBlendAttachmentStates;
-    for (auto colorformat : m_spec.colorFormats) {
-        vk::PipelineColorBlendAttachmentState colorBlendAttachmentState{
-            .blendEnable = vk::False,
-            .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                              vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-        };
-
-        colorBlendAttachmentStates.push_back(colorBlendAttachmentState);
+    if (m_spec.colorBlends.empty()) {
+        //the state every pipeline had before blending could be asked for
+        colorBlendAttachmentStates.assign(m_spec.colorFormats.size(),
+                                          fromBlendToAttachmentState(ColorBlend::Off));
+    } else {
+        if (m_spec.colorBlends.size() != m_spec.colorFormats.size()) {
+            throw std::runtime_error("O5MPipeline: colorBlends needs one entry per colorFormats entry");
+        }
+        for (const ColorBlend blend : m_spec.colorBlends) {
+            colorBlendAttachmentStates.push_back(fromBlendToAttachmentState(blend));
+        }
     }
 
     //TODO: stencil default state is unclear

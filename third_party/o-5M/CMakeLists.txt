@@ -102,4 +102,9 @@ if(O5M_BUILD_TESTS)
     add_executable(instance_verify test/instance_verify.cpp)
     target_link_libraries(instance_verify PRIVATE o5m_core)
     add_test(NAME instance_verify COMMAND instance_verify)
+
+    # 颜色混合状态（ColorBlend）：四种混合方式各画一张图，读回后逐像素比对。
+    add_executable(blend_verify test/blend_verify.cpp)
+    target_link_libraries(blend_verify PRIVATE o5m_core)
+    add_test(NAME blend_verify COMMAND blend_verify)
 endif()

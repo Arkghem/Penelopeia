@@ -10,8 +10,21 @@
 
 #include "RHI/O5MDevice.h"
 
+// Same style as TexWrite and fromUseToSyncScope in O5MRendergraphType.h: a short scoped enum,
+// and one function that maps each value to the Vulkan state.
+enum class ColorBlend {
+    Off,            // opaque: blendEnable = false, what every pipeline had before
+    Alpha,          // colour: srcAlpha / oneMinusSrcAlpha; alpha: one / oneMinusSrcAlpha
+    Premultiplied,  // colour: one / oneMinusSrcAlpha;   alpha: one / oneMinusSrcAlpha
+    Additive        // colour: srcAlpha / one;           alpha: one / one
+};
+
+// The attachment state of one colour attachment; the colour write mask is always RGBA.
+vk::PipelineColorBlendAttachmentState fromBlendToAttachmentState(ColorBlend blend);
+
 struct O5MPipelineSpec {
     std::vector<vk::Format>  colorFormats; //MRT
+    std::vector<ColorBlend>  colorBlends;  //one per colorFormats entry; empty = Off for all of them
     std::optional<vk::Format> depthStencilFormat; //enable depth/stencil
     std::vector<vk::VertexInputBindingDescription> vertexBindings;
     std::vector<vk::VertexInputAttributeDescription> vertexAttributes;
