@@ -33,6 +33,10 @@ public:
 
     std::pair<uint32_t, uint32_t> getFramebufferSize(void) const;
 
+    // The GLFW window itself, for what this class does not wrap: content scale, focus,
+    // a UI library's platform backend. The caller includes GLFW and links it.
+    GLFWwindow* getNativeWindow(void) const { return m_window; }
+
     bool takeResizeFlag(void);
 
     O5MEventBus& getEventBus(void) { return m_eventBus; }
