@@ -9,7 +9,7 @@
 | 谁 | 事项 | 状态 |
 |---|---|---|
 | 我们 | o-5M 的引导封装和混合状态，A4 的前置 | 完成 |
-| 我 | A4 渲染器骨架 | 未开始，下一步出方案 |
+| 我 | A4 渲染器骨架（窗口/离屏、协议、收发/解码/缓冲/节拍器、纹理环与合成、HUD、三份 CSV） | 完成，实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`；可见窗口帧率验收留给本人跑 |
 | 我们 | pod 上的显存测试；pod 开着还是先释放 | 等用户定 |
 
 ### 今天完成了什么（第一次会话）
@@ -21,14 +21,30 @@
 - **验证。** 单独构建零警告。MoltenVK 上 ctest 7 个全过。KosmicKrisp 上 `resmgr_cycle`、`instance_verify`、`blend_verify` 过；四个旧测试自己建设备，无条件启用 `VK_KHR_portability_subset`，按决定没改，仍停在那里。仓库外一个从不显示的窗口走完实例、surface、设备、交换链，三帧带混合的三角形画到后台缓冲并呈现，两个运行时上带不带验证层共四遍都通过，验证层没有任何输出。`blend_verify` 的读回值和手算的期望一致：Alpha 和 Premultiplied 得到同一个结果，只差 alpha 通道 1，是 8 位定点混合的舍入。
 - **决定不改的。** 交换链保持 FIFO 和颜色附件的用途，渲染器直接画到后台缓冲。每个资源单独分配显存、渲染图每帧重建也不改：神经帧的纹理长期存在，每帧用 `importTexture` 导入。
 
+### 今天完成了什么（第二次会话：A4 渲染器骨架）
+
+方案获用户批准后按 9 步顺序实现，按用户要求不抢占焦点、不测可见窗口帧率（改用离屏 `--headless` 与 `--screenshot` 读回 PNG 核对画面与排版，可见窗口命令留给用户本人运行）。
+
+- **o-5M 的两处小改动**（均已记入 `third_party/o-5M/接入说明.md`）：`O5MWindow::getNativeWindow()` 暴露 `GLFWwindow*`（给 Retina 缩放和窗口遮挡检测，提交 `93afff8`）；`O5MRendergraph::compile()` 让 `TexWrite::Present` 的后台缓冲首个屏障从 `COLOR_ATTACHMENT_OUTPUT` 起算而非 `TOP_OF_PIPE`，与 `execute()` 等待 `imageAvailable` 的阶段对齐，新增 3 项测试（提交 `78af0a6`）。
+- **协议、网络、视频管线**：C++ 协议编解码与 `wire.py` 双向对拍（`wire_cpp`）、`NetClient` 收发双线程与时钟偏移（`net_cpp`）、`FrameBuffer` + `Pacer` + TurboJPEG `Decoder` + `DecodeLoop`（`pacer`、`framebuffer`、`decoder` 五个 ctest 全过）。在 `g1_lake` 前 32 帧上 TurboJPEG 解 832×464 JPEG 到 256 字节对齐 RGBA 中位数 1.75 毫秒（此前一次单跑 0.80 毫秒）。
+- **GPU 通路、离屏截图与 Dear ImGui HUD**：4 槽常驻映射 `TextureRing`（`eR8G8B8A8Srgb`）、每帧按需建 `upload -> composite（保持宽高比全屏三角形 + 叠层）-> 可选 readback` 的 `Composer`、`OffscreenTarget`（`--headless` / `--screenshot`）；扩展 `bridge/fetch_engine.py --repo` 拉取并逐文件校验哈希引入 Dear ImGui v1.93.1（`third_party/imgui/`）；实现 7 块左上 HUD 面板（含 256 项 sRGB→线性顶点色查表、macOS SFNSMono + 系统黑体动态字图、Retina 2× 缩放）和右下输入叠层。
+- **三份 CSV 指标与 5 场景 30 秒实测**：实现 `Metrics`（内存攒记录、退出时一次写盘，不干扰 60 Hz 渲染循环），修正 `protocol/PROTOCOL.md` 第 5 节偏移换算的符号（`t_send - offset`）。在 `data/metrics/2026-12-08_A4/` 跑完 5 个 30 秒离屏场景：Release 与 Debug 构建零警告，MoltenVK 开 `--validate`（含同步验证）30 秒零告警，MoltenVK 与 KosmicKrisp 结果与截图一致。
+- **四个实测发现**：
+  1. **窗口完全被挡住时 macOS 不回传垂直同步**：AppKit `occlusionState` 为 0 时 MoltenVK 渲染循环会空转或卡 1 秒。`WindowVisibility.mm` 在被挡住时跳过呈现、按 60 Hz 节拍继续跑控制和节拍器。
+  2. **本机时钟起点差 34.8 天**：macOS 上 Python `time.monotonic_ns()` 走 `CLOCK_UPTIME_RAW`（不含休眠），C++ `steady_clock` 走 `CLOCK_MONOTONIC_RAW`（含休眠），偏移为稳定大常数（约 `-3006164 s`）且走速一致。
+  3. **首 chunk 13 帧空洞 bug（已修）**：原用 `chunk * stride + idx` 做播放序号会在 13 帧的首 chunk 和下一 chunk 之间产生 3 帧假空洞导致假欠载；改为 `DecodeLoop` 按 chunk 连续性分配播放序号后消除。
+  4. **真模型 644 ms DiT 空窗与缓冲上限（留给 B3）**：`g1_lake` 16 帧在 300 ms 内集中到达，随后约 644 ms 无帧，自然锯齿振幅约 11.2 帧；默认 `--buffer-ms 500`（8 帧）配 `overDepthMargin = 2`（上限 10 帧）每次峰值都被削掉导致 30 秒 16 次欠载，换 `--buffer-ms 750`（12 帧）后两套运行时均 30 秒 **0 欠载**。另外 `mock_bridge` 30 秒累计慢 71.5 ms 会触发 1 次欠载，印证 B3 需要自适应播放速率。
+
 ### 阻塞和风险
 
 - **pod 还开着，按小时计费。** 引擎和权重在容器盘上，重启或释放就没了，重装约 50 分钟。是现在跑连续 5 分钟的显存测试、一直开到 G2，还是先释放，等用户定。
-- 其余的风险同 12 月 7 日。
+- **可见窗口下的帧率验收（≥ 58 FPS）与手动按键/缩放核对**留给用户本人运行（命令记在 `data/metrics/2026-12-08_A4/RESULTS.md`）。
+- 其余的风险（pod→Mac 带宽 1.2–2.9 MB/s 与传输编码定案、峰值显存两档交替）同 12 月 7 日。
 
 ### 下一步
 
-- A4 渲染器骨架：出方案给用户过目。窗口、实例和设备用 `O5MWindow` 和 `O5MInstance`，神经帧的纹理长期存在、每帧 `importTexture` 导入，HUD 的混合用 `ColorBlend::Alpha`。对着假桥接和真帧回放开发。
+- 用户决定 pod 安排和传输编码定案（JPEG 质量 vs H.264）。
+- 冲刺 1 下一项：A5 真实桥接（`bridge/bridge.py`，先在本机用 `DryPipe` 接线测试，再在 G2 上连真模型端到端），以及学习 spike A6（扩散/流匹配/蒸馏）。
 
 ## 12 月 7 日，周一（冲刺 1，第 1 天）
 

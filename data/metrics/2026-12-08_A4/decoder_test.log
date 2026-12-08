@@ -1,0 +1,4 @@
+[ok] raw: 100x36, pitch 512
+[ok] jpeg: 2032 字节 -> 64x36 RGBA，和 Pillow 最多差 0，第一次解 0.07 毫秒
+[信息] /Users/cuishiyue/Developer/Penelopeia/data/recordings/g1_lake 的前 32 帧，832x464：平均 90.6 KB，解一帧的中位数 1.75 毫秒，最大 2.13 毫秒
+[PASS] decoder_test: 16 checks

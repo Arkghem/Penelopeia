@@ -8,7 +8,7 @@
 
 | 类别 | 工具和模型 | 用在哪 | 状态 |
 |---|---|---|---|
-| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、文档草稿；经 SSH 在 pod 上代跑安装、基线和录制 | 12 月 7 日起，一直在用 |
+| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、A4 C++20/Vulkan 渲染器骨架（含 HUD 与指标）、文档草稿；经 SSH 在 pod 上代跑安装、基线和录制 | 12 月 7 日起，一直在用 |
 | 运行时模型 | LingBot-World 2.0 Small（1.3B），`robbyant/lingbot-world-v2-1.3b-causal-fast`，许可 CC BY-NC-SA 4.0 | 生成神经背景的视频帧。通过第三方实时引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 运行 | 12 月 7 日跑通基线并录制 |
 | 运行时模型 | CLIP（旁路判定，每秒取 1 帧和地标描述比对） | 判断玩家有没有看到地标 | 计划中，未开始 |
 | 运行时模型 | 深度估计、RIFE 插值 | 逐像素遮挡、插到 32 或 48 FPS | 可选，未开始 |
@@ -30,7 +30,7 @@
 | 清单、日记、结果表、本记录、报告草稿 | AI 助手起草，本人过目 |
 | 路线图文档 | 整理自围绕题目的几轮讨论，讨论用的是哪个工具待补 |
 
-o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目的代码分开说明。裁剪、构建文件和 `接入说明.md` 由 AI 助手做。引擎的 C++ 有四处改动，都由 AI 助手完成，本人同意：`O5MRendergraphType.h` 里几段不返回值的路径改成抛异常；新增 `O5MInstance`，把实例、设备和队列的建立收进 `core`；`O5MPipeline` 的颜色混合状态；`O5MDevice` 为此多了一个构造参数和两个访问器。接口的形状由本人定，例如混合状态用枚举、每个颜色附件一个。引擎的每一处改动在 git 历史里都有，提交信息以 `third_party/o-5M:` 开头。
+o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目的代码分开说明。裁剪、构建文件和 `接入说明.md` 由 AI 助手做。引擎的 C++ 有六处改动，都由 AI 助手完成，本人同意：`O5MRendergraphType.h` 里几段不返回值的路径改成抛异常；新增 `O5MInstance`，把实例、设备和队列的建立收进 `core`；`O5MPipeline` 的颜色混合状态；`O5MDevice` 为此多了一个构造参数和两个访问器；`O5MWindow::getNativeWindow()` 暴露 `GLFWwindow*` 给内容缩放和遮挡检测；`O5MRendergraph::compile()` 让 `TexWrite::Present` 后台缓冲的首个屏障从 `COLOR_ATTACHMENT_OUTPUT` 起算以对齐 `imageAvailable` 信号量等待阶段。接口的形状由本人定，例如混合状态用枚举、每个颜色附件一个。引擎的每一处改动在 git 历史里都有，提交信息以 `third_party/o-5M:` 开头。另引入未修改的 Dear ImGui v1.93.1 源码于 `third_party/imgui/`（MIT 许可，逐文件校验 GitHub blob 哈希）。
 
 ## 3. 手动解决的工程问题
 
@@ -49,6 +49,11 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | apt 走代理只有 0.13 MB/s，装 g++ 很慢 | 测速 | AI 助手 | apt 临时改用清华的 Ubuntu 镜像，不改系统里的 sources.list |
 | 杀掉卡住的安装后留下孤儿进程；手动杀 uv 又触发了重试，两个安装抢同一个目录 | 看进程树 | AI 助手，是自己造成的 | 按完整的命令行匹配，把整棵进程树一起结束 |
 | 盯日志的脚本在数字很大时崩了（awk 把字节数印成科学计数法） | 盯安装时 | AI 助手 | 改成整数输出 |
+| macOS 窗口被完全遮挡时 MoltenVK 帧率异常飙到 120 FPS 或在切换瞬间卡 1 秒 | A4 骨架实测帧间隔 | AI 助手 | 查明 AppKit `occlusionState` 为 0 时无垂直同步回传；增加 `WindowVisibility.mm`，被挡住时跳过呈现、按 60 Hz 节拍继续走控制与节拍器 |
+| 同一台 Mac 上 Python 与 C++ 的单调时钟差 34.8 天，且 `PROTOCOL.md` 时钟偏移换算符号写反 | `net_cpp` 测试与延迟拆解核对 | AI 助手 | 查明 Python 用 `CLOCK_UPTIME_RAW`、C++ 用 `CLOCK_MONOTONIC_RAW`，改测试为校验偏移稳定性；按 `offset = server - client` 修正网络段公式为 `t_recv - (t_send - offset)` 并同步修文档 |
+| 稳态测试卡 2 秒内出现 1 次假欠载和 6 帧跳过 | A4 端到端实测 | AI 助手 | 查明首 chunk 仅 13 帧（0..12），按 `chunk * stride + idx` 会在 chunk 0/1 间造出 3 帧假空洞；`DecodeLoop` 改为按 chunk 连续性分配播放序号并补回归测试 |
+| `g1_lake` 真帧回放在默认 500 ms 缓冲下每 chunk 欠载 | A4 30 秒端到端实测 | AI 助手 | 分析 `chunks.jsonl` 发现真模型 16 帧在 300 ms 突发到达后有约 644 ms DiT 静默，锯齿振幅约 11.2 帧高于默认上限 10 帧；验证 `--buffer-ms 750` 后 30 秒 0 欠载，留作 B3 细策略依据 |
+| 后台缓冲重建分支在 `acquire` 之前 `resetFences` 的潜在死锁与首个屏障阶段不匹配 | 代码复查与验证层测试 | AI 助手 | 改为仅在 `acquire` 成功后 `resetFences`；修改 `O5MRendergraph::compile()` 使 `Present` 后台缓冲首屏障从 `COLOR_ATTACHMENT_OUTPUT` 起算 |
 
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
@@ -71,4 +76,5 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 
 - 按本人的决定改 o-5M：新增 `O5MInstance`，把实例、物理设备和逻辑设备的建立收进 `core`，由 AI 助手设计；`O5MPipeline` 加颜色混合状态，形状由本人选（枚举，每个颜色附件一个）；`O5MDevice` 多一个构造参数和两个访问器。新增两个测试 `instance_verify` 和 `blend_verify`，都在两个 Vulkan 运行时上通过。本人同意。
 - 交换链和每帧资源分配按决定不改；`readwrite` 等用到再改。
+- 完成 A4 渲染器骨架全部 9 步：协议 C++ 编解码与对拍、收发与解码线程、抖动缓冲、节拍器、4 槽纹理环、全屏合成与离屏截图、Dear ImGui v1.93.1 引入与 Retina HUD/输入叠层、三份 CSV 指标。补充 o-5M 两处小改动（`getNativeWindow`、`Present` 首屏障阶段）。跑完 5 个 30 秒离屏场景（含 `--validate` 零告警与 KosmicKrisp 对照），数据记入 `data/metrics/2026-12-08_A4/RESULTS.md`。按本人要求不抢占窗口焦点，可见窗口帧率验收留给本人运行。
 - 建本记录和报告草稿 `docs/报告草稿.md`。

@@ -9,10 +9,10 @@
 ## 现状
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
-- 代码从 12 月 7 日开始建立，目前有协议、假桥接和录制脚本。渲染器、桥接的主体、旁路都还没有。
-- G1 已完成（12 月 7 日）：引擎装在这台 pod 上，基线和录制都跑完了，数字在 `data/metrics/2026-12-07_G1/RESULTS.md`。清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
+- 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本和完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）。桥接主体和旁路还没有。
+- G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
-- 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。
+- 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
 - 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
 
 ## 命令
@@ -44,7 +44,17 @@ bash bridge/pod_job.sh watch <名字>            # 盯到结束，每 30 秒一�
 bash bridge/pod_job.sh log <名字>
 ```
 
-渲染器的构建命令等骨架建立后再补在这里。
+渲染器的构建、测试和运行（以 `renderer/` 为构建根，不建顶层 CMakeLists）：
+
+```bash
+/opt/homebrew/bin/cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+/opt/homebrew/bin/cmake --build renderer/build
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 5 个测试：wire_cpp、net_cpp、pacer、framebuffer、decoder
+renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
+renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --duration-s 30 --headless --metrics-dir /tmp/m
+renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --validate --screenshot /tmp/frame.png
+VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750
+```
 
 ## 规划的目录
 
@@ -53,7 +63,8 @@ bash bridge/pod_job.sh log <名字>
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
 | `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
-| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 缓冲、节奏控制、重投影、合成、后处理、HUD。还没有代码 |
+| `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
+| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标。重投影与后处理待补 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py` 和测试 `test_protocol.py`：合成测试卡，或回放录制数据 |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
