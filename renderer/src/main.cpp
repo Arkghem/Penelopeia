@@ -2,7 +2,7 @@
 //
 // 生存期顺序：
 //   网络这一边：FrameBuffer -> DecodeLoop -> Bridge -> NetClient（析构时先停收发线程，再停解码线程）。
-//   GPU 这一边：窗口 -> 实例 -> surface -> 设备 -> 交换链/离屏目标 -> 命令池/同步 -> 纹理环 -> 合成器 -> 退出时 waitIdle。
+//   GPU 这一边：窗口 -> 实例 -> surface -> 设备 -> 交换链/离屏目标 -> 命令池/同步 -> 纹理环 -> 合成器 -> HUD -> 退出时 waitIdle。
 //
 // 渲染器的代码先包含 vulkan.hpp，再包含 o-5M 的头文件，vk:: 结构体一律用构造函数和 setter，
 // 不用指定初始化器。
@@ -10,11 +10,16 @@
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -29,6 +34,7 @@
 #include "Platform/O5MWindow.h"
 #include "RHI/O5MInstance.h"
 #include "RHI/O5MSwapchain.h"
+#include "hud/Hud.h"
 #include "net/Bridge.h"
 #include "net/NetClient.h"
 #include "platform/WindowVisibility.h"
@@ -47,6 +53,8 @@ constexpr uint32_t kFramesInFlight = 2;
 constexpr int64_t kTickNs = kNsPerSecond / 60;
 // PING 间隔：每秒 5 次。
 constexpr int64_t kPingIntervalNs = kNsPerSecond / 5;
+// HUD 缓冲深度曲线的采样间隔（10 秒 = 100 点）。
+constexpr int64_t kDepthSampleNs = 100 * kNsPerMs;
 
 struct FrameSync {
     vk::raii::CommandBuffer command;
@@ -83,6 +91,30 @@ double percentile(const std::vector<double>& sorted, double p) {
     return sorted[std::min(rank, sorted.size()) - 1];
 }
 
+template <typename Container>
+double medianOf(const Container& values) {
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::vector<double> sorted(values.begin(), values.end());
+    std::sort(sorted.begin(), sorted.end());
+    return percentile(sorted, 50.0);
+}
+
+void pushCapped(std::deque<float>& q, float v, size_t limit) {
+    if (q.size() >= limit) {
+        q.pop_front();
+    }
+    q.push_back(v);
+}
+
+void pushCapped(std::deque<double>& q, double v, size_t limit) {
+    if (q.size() >= limit) {
+        q.pop_front();
+    }
+    q.push_back(v);
+}
+
 uint16_t readControlKeys(const O5MWindow& window) {
     using K = O5MKeyboardEvent::E_KeyboardKey;
     uint16_t bits = 0;
@@ -105,6 +137,155 @@ uint16_t readControlKeys(const O5MWindow& window) {
 const char* codecName(uint8_t codec) {
     return codec == wire::kJpeg ? "JPEG" : (codec == wire::kRaw ? "RAW" : "未知");
 }
+
+float queryContentScale(O5MWindow* window, vk::Extent2D extent) {
+    if (window != nullptr) {
+        float sx = 1.0f, sy = 1.0f;
+        glfwGetWindowContentScale(window->getNativeWindow(), &sx, &sy);
+        return sx > 0.0f ? sx : 1.0f;
+    }
+    // 离屏模式没有系统窗口：>= 1400 宽（例如 1664x928）按 Retina 2 倍缩放，方便截图核对清晰度
+    return extent.width >= 1400 ? 2.0f : 1.0f;
+}
+
+// 给 HUD 用的滚动窗口数据（最近 2 秒帧间隔、最近 10 秒缓冲深度、最近 64 帧五段延迟）。
+struct LiveTelemetry {
+    std::deque<float> recentFrameMs;
+    std::deque<float> recentDepth;
+    std::deque<int64_t> recentNeuralTimesNs;
+    std::deque<double> recentGenMs;
+    std::deque<double> recentEncodeMs;
+    std::deque<double> recentNetMs;
+    std::deque<double> recentBufferMs;
+    std::deque<double> recentDisplayMs;
+    int64_t nextDepthSampleNs = 0;
+
+    bool hasShownFrame = false;
+    uint32_t currentChunk = 0;
+    uint16_t currentIdx = 0;
+    uint64_t currentProtoFrameId = 0;
+
+    // 连续缓冲给 ImGui::PlotLines
+    std::vector<float> frameMsPlot;
+    std::vector<float> depthPlot;
+
+    void recordFrameInterval(double ms) {
+        pushCapped(recentFrameMs, static_cast<float>(ms), 120);
+    }
+
+    void maybeSampleDepth(int64_t now, size_t depth) {
+        if (now >= nextDepthSampleNs) {
+            pushCapped(recentDepth, static_cast<float>(depth), 100);
+            nextDepthSampleNs = std::max(nextDepthSampleNs + kDepthSampleNs, now);
+        }
+    }
+
+    void recordNeuralShown(const VideoFrame& frame, int64_t tDequeueNs, int64_t tSubmitNs,
+                           bool hasOffset, int64_t offsetNs) {
+        hasShownFrame = true;
+        currentChunk = frame.chunk;
+        currentIdx = frame.idx;
+        currentProtoFrameId = static_cast<uint64_t>(frame.chunk) * frame.stride + frame.idx;
+
+        recentNeuralTimesNs.push_back(tSubmitNs);
+        while (recentNeuralTimesNs.size() > 2 &&
+               tSubmitNs - recentNeuralTimesNs.front() > 2 * kNsPerSecond) {
+            recentNeuralTimesNs.pop_front();
+        }
+
+        constexpr size_t kLatWindow = 64;
+        pushCapped(recentGenMs, static_cast<double>(frame.tReadySrvNs - frame.tGenStartSrvNs) / kNsPerMs, kLatWindow);
+        pushCapped(recentEncodeMs, static_cast<double>(frame.tSendSrvNs - frame.tReadySrvNs) / kNsPerMs, kLatWindow);
+        if (hasOffset) {
+            // offset = server - client，所以云端发送时刻换算到客户端时钟是 tSendSrvNs - offsetNs
+            const int64_t sendClientNs = frame.tSendSrvNs - offsetNs;
+            pushCapped(recentNetMs, static_cast<double>(frame.tRecvNs - sendClientNs) / kNsPerMs, kLatWindow);
+        }
+        pushCapped(recentBufferMs, static_cast<double>(tDequeueNs - frame.tRecvNs) / kNsPerMs, kLatWindow);
+        pushCapped(recentDisplayMs, static_cast<double>(tSubmitNs - tDequeueNs) / kNsPerMs, kLatWindow);
+    }
+
+    HudData buildHudData(const Args& args, const wire::Hello& hello, const std::string& deviceName,
+                         double streamFps, bool paused, const Pacer& pacer, size_t bufferDepth,
+                         const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy) {
+        HudData d;
+        d.source = args.source;
+        d.scene = hello.scene;
+        d.width = hello.width;
+        d.height = hello.height;
+        d.codec = codecName(hello.codec);
+        d.streamFps = streamFps;
+        d.deviceName = deviceName;
+        d.validationEnabled = args.validate;
+        d.paused = paused;
+
+        frameMsPlot.assign(recentFrameMs.begin(), recentFrameMs.end());
+        if (!recentFrameMs.empty()) {
+            std::vector<double> sorted(recentFrameMs.begin(), recentFrameMs.end());
+            const double sum = std::accumulate(sorted.begin(), sorted.end(), 0.0);
+            const double mean = sum / static_cast<double>(sorted.size());
+            std::sort(sorted.begin(), sorted.end());
+            d.renderFps = mean > 0.0 ? 1000.0 / mean : 0.0;
+            d.frameMsP50 = percentile(sorted, 50.0);
+            d.frameMsP95 = percentile(sorted, 95.0);
+            d.frameMsP99 = percentile(sorted, 99.0);
+            d.frameMsHistory = frameMsPlot.data();
+            d.frameMsHistoryCount = static_cast<int>(frameMsPlot.size());
+        }
+
+        if (recentNeuralTimesNs.size() >= 2) {
+            const double spanS = static_cast<double>(recentNeuralTimesNs.back() - recentNeuralTimesNs.front()) /
+                                 static_cast<double>(kNsPerSecond);
+            if (spanS > 0.05) {
+                d.neuralFps = static_cast<double>(recentNeuralTimesNs.size() - 1) / spanS;
+            }
+        }
+        d.hasFrame = hasShownFrame;
+        d.currentChunk = currentChunk;
+        d.currentIdx = currentIdx;
+        d.currentFrameId = currentProtoFrameId;
+        d.bufferDepth = bufferDepth;
+        d.bufferTarget = pacer.config().targetFrames;
+        depthPlot.assign(recentDepth.begin(), recentDepth.end());
+        if (!depthPlot.empty()) {
+            d.depthHistory = depthPlot.data();
+            d.depthHistoryCount = static_cast<int>(depthPlot.size());
+        }
+        d.pacerState = pacer.state();
+        d.underruns = pacer.stats().underruns;
+        d.repeats = pacer.stats().repeats;
+        d.clientDropped = pacer.stats().dropped;
+        if (snap.latestStats.has_value()) {
+            d.serverDroppedChunks = snap.latestStats->droppedChunks;
+        }
+
+        if (!recentGenMs.empty()) {
+            d.hasLatency = true;
+            d.genMsP50 = medianOf(recentGenMs);
+            d.encodeMsP50 = medianOf(recentEncodeMs);
+            d.netMsP50 = recentNetMs.empty() ? 0.0 : medianOf(recentNetMs);
+            d.bufferMsP50 = medianOf(recentBufferMs);
+            d.displayMsP50 = medianOf(recentDisplayMs);
+        }
+        if (snap.bestRttNs.has_value()) {
+            d.hasOffset = true;
+            d.rttMsMin = static_cast<double>(*snap.bestRttNs) / kNsPerMs;
+            d.rttMsP50 = snap.recentRttMs.empty() ? d.rttMsMin : medianOf(snap.recentRttMs);
+            d.clockOffsetMs = static_cast<double>(snap.offsetNs) / kNsPerMs;
+        }
+
+        d.latestStats = snap.latestStats;
+        if (!snap.recentChunkSec.empty()) {
+            d.chunkSecHistory = snap.recentChunkSec.data();
+            d.chunkSecHistoryCount = static_cast<int>(snap.recentChunkSec.size());
+        }
+        d.latestAck = snap.latestAck;
+        d.heldKeys = heldKeys;
+        d.mouseDx = dx;
+        d.mouseDy = dy;
+        return d;
+    }
+};
 
 int run(const Args& args) {
     // 1. 网络这一边先连上、等 HELLO：连不上直接报错，不白开窗口。
@@ -167,17 +348,20 @@ int run(const Args& args) {
         surface.emplace(window->createSurface(instance.getInstance()));
     }
     O5MDevice device = surface ? instance.createDevice(*surface) : instance.createDevice();
-    printf("设备：%s\n", device.getPhysicalDevice().getProperties().deviceName.data());
+    const std::string deviceName = device.getPhysicalDevice().getProperties().deviceName.data();
+    printf("设备：%s\n", deviceName.c_str());
 
     std::unique_ptr<O5MSwapchain> swapchain;
     std::unique_ptr<OffscreenTarget> offscreen;
     vk::Format targetFormat = vk::Format::eB8G8R8A8Srgb;
+    uint32_t targetImageCount = kFramesInFlight;
     if (window) {
         const auto [fbWidth, fbHeight] = window->getFramebufferSize();
         swapchain = std::make_unique<O5MSwapchain>(device, *surface, vk::Extent2D{ fbWidth, fbHeight });
         targetFormat = swapchain->getFormat();
+        targetImageCount = swapchain->getImageCount();
         printf("交换链：%u x %u，%u 张图，%s\n", swapchain->getExtent().width, swapchain->getExtent().height,
-               swapchain->getImageCount(), vk::to_string(targetFormat).c_str());
+               targetImageCount, vk::to_string(targetFormat).c_str());
     } else {
         offscreen = std::make_unique<OffscreenTarget>(
             device, vk::Extent2D{ args.windowWidth, args.windowHeight }, targetFormat, kFramesInFlight);
@@ -193,8 +377,6 @@ int run(const Args& args) {
     for (uint32_t i = 0; i < kFramesInFlight; ++i) {
         frames.push_back(makeFrameSync(device.getDevice(), commandPool));
     }
-    // 呈现要等的信号量，每张交换链图像一个。只增不减：重建交换链以后接着用，
-    // 不去销毁可能还有呈现操作在等的信号量。
     std::vector<vk::raii::Semaphore> renderFinished;
     const auto ensureRenderFinished = [&]() {
         if (!swapchain) {
@@ -208,6 +390,16 @@ int run(const Args& args) {
 
     TextureRing ring(device, hello.width, hello.height);
     Composer composer(device, targetFormat, ring.setLayout());
+    Hud hud(Hud::Init{
+        .instance = *instance.getInstance(),
+        .physicalDevice = *device.getPhysicalDevice(),
+        .device = *device.getDevice(),
+        .queueFamily = device.getQueueFamilyIndex(),
+        .queue = *device.getQueue(),
+        .colorFormat = targetFormat,
+        .minImageCount = std::max(2u, kFramesInFlight),
+        .imageCount = std::max(2u, targetImageCount),
+    });
     DeviceIdleGuard idleGuard{ device };
 
     // 3. 本地按键和鼠标位移。
@@ -217,6 +409,8 @@ int run(const Args& args) {
     bool quitRequested = false;
     float mouseDx = 0.0f;
     float mouseDy = 0.0f;
+    float overlayMouseDx = 0.0f;
+    float overlayMouseDy = 0.0f;
     if (window) {
         window->getEventBus().addEvent<O5MMouseMovedEvent>([&](const O5MEvent& base) {
             const auto& e = static_cast<const O5MMouseMovedEvent&>(base);
@@ -254,6 +448,9 @@ int run(const Args& args) {
     const int64_t startNs = nowNs();
     pacer.reset(startNs);
 
+    LiveTelemetry telemetry;
+    telemetry.nextDepthSampleNs = startNs;
+
     std::vector<double> frameMs;
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
@@ -266,8 +463,10 @@ int run(const Args& args) {
     int64_t previousPresentNs = 0;
     bool previousPresented = false;
     bool rebuildRequested = false;
+    uint16_t lastHeldKeys = 0;
 
     std::optional<VideoFrame> pendingFrame;
+    int64_t pendingDequeueNs = 0;
     std::optional<size_t> activeSlot;
 
     while (!quitRequested && (!window || !window->shouldClose())) {
@@ -283,7 +482,7 @@ int run(const Args& args) {
             break;
         }
 
-        // 解码线程看到帧号倒退（云端重开）：清空已经处理了，这边把节拍器也回到起步
+        // 解码线程看到帧号倒退（云端重开）：把节拍器也回到起步
         const uint64_t restarts = decodeLoop->restarts();
         if (restarts != seenRestarts) {
             seenRestarts = restarts;
@@ -301,21 +500,28 @@ int run(const Args& args) {
         if (dueId.has_value()) {
             if (auto frame = frameBuffer->take(*dueId)) {
                 pendingFrame = std::move(*frame);
+                pendingDequeueNs = nowNs();
             }
         }
 
         // 每拍发一条 CONTROL，每秒 5 次 PING
         const FrameBuffer::View view = frameBuffer->look(FrameBuffer::kNoFrame);
+        telemetry.maybeSampleDepth(now, view.count);
+        const uint16_t heldKeys = window ? readControlKeys(*window) : 0;
+        lastHeldKeys = heldKeys;
         wire::Control control;
         control.seq = ++controlSeq;
         control.tClient = now;
-        control.keys = window ? readControlKeys(*window) : 0;
+        control.keys = heldKeys;
         control.bufferDepth = static_cast<uint16_t>(std::min<size_t>(view.count, 65535));
         control.dx = mouseDx;
         control.dy = mouseDy;
         control.flags = (paused ? wire::ctrl::kPause : 0) |
                         (resetRequested ? wire::ctrl::kReset : 0) |
                         (quitRequested ? wire::ctrl::kQuit : 0);
+        // 输入叠层的鼠标小点带一点阻尼，不然单帧瞬移看不清
+        overlayMouseDx = overlayMouseDx * 0.7f + mouseDx;
+        overlayMouseDy = overlayMouseDy * 0.7f + mouseDy;
         mouseDx = 0.0f;
         mouseDy = 0.0f;
         resetRequested = false;
@@ -341,10 +547,10 @@ int run(const Args& args) {
                 if (width > 0 && height > 0) {
                     swapchain->rebuild(vk::Extent2D{ width, height });
                     ensureRenderFinished();
+                    hud.setMinImageCount(swapchain->getImageCount());
                     rebuildRequested = false;
                 }
             }
-            // 窗口被完全挡住时不出帧，原因见 platform/WindowVisibility.h。
             if (!windowHasVisiblePart(window->getNativeWindow()) ||
                 swapchain->getExtent().width == 0 || swapchain->getExtent().height == 0) {
                 ++hiddenTicks;
@@ -369,12 +575,12 @@ int run(const Args& args) {
         if (swapchain) {
             const O5MSwapchain::AcquireResult acquired = swapchain->acquire(frame.imageAvailable);
             if (acquired.needsRebuild) {
-                // fence 还没 reset，下一次进来不会卡死。换掉信号量免得对已发信号的再发一次。
                 rebuildRequested = true;
                 const auto [width, height] = window->getFramebufferSize();
                 if (width > 0 && height > 0) {
                     swapchain->rebuild(vk::Extent2D{ width, height });
                     ensureRenderFinished();
+                    hud.setMinImageCount(swapchain->getImageCount());
                     rebuildRequested = false;
                 }
                 frame.imageAvailable = vk::raii::Semaphore(device.getDevice(), vk::SemaphoreCreateInfo());
@@ -396,25 +602,41 @@ int run(const Args& args) {
             target = offscreen->target(frameSlot);
         }
 
-        // 等完 fence 并且拿到了目标之后才写上传缓冲和 reset fence。
-        bool upload = false;
-        if (pendingFrame.has_value()) {
-            activeSlot = ring.stage(*pendingFrame);
-            upload = true;
-            pendingFrame.reset();
-            ++neuralShown;
-        }
-
+        const Bridge::Snapshot snap = bridge.snapshot();
         const int64_t submitNs = nowNs();
+        float deltaSeconds = 1.0f / 60.0f;
         if (previousPresented) {
-            frameMs.push_back(static_cast<double>(submitNs - previousPresentNs) / kNsPerMs);
+            const double dtMs = static_cast<double>(submitNs - previousPresentNs) / kNsPerMs;
+            frameMs.push_back(dtMs);
+            telemetry.recordFrameInterval(dtMs);
+            deltaSeconds = static_cast<float>(dtMs / 1000.0);
         }
         previousPresentNs = submitNs;
         previousPresented = true;
 
+        bool upload = false;
+        if (pendingFrame.has_value()) {
+            activeSlot = ring.stage(*pendingFrame);
+            upload = true;
+            telemetry.recordNeuralShown(*pendingFrame, pendingDequeueNs, submitNs,
+                                        snap.bestRttNs.has_value(), snap.offsetNs);
+            pendingFrame.reset();
+            ++neuralShown;
+        }
+
+        Composer::Overlay overlay;
+        if (hudVisible) {
+            const HudData hudData = telemetry.buildHudData(
+                args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
+                heldKeys, overlayMouseDx, overlayMouseDy);
+            hud.build(target.extent, queryContentScale(window.get(), target.extent),
+                      deltaSeconds, hudData, true, true);
+            overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
+        }
+
         device.getDevice().resetFences(*frame.fence);
         frame.command.reset();
-        composer.draw(ring, activeSlot, upload, target, {},
+        composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, nullptr);
 
         if (swapchain) {
@@ -429,7 +651,7 @@ int run(const Args& args) {
         ++presented;
     }
 
-    // 5. 离屏截图：带读回通道再画一帧当前的画面，等它完成再存 PNG。
+    // 5. 离屏截图：带读回通道再画一帧当前画面（含 HUD），等它完成再存 PNG。
     if (!args.screenshotPath.empty() && offscreen) {
         const size_t frameSlot = presented % kFramesInFlight;
         FrameSync& frame = frames[frameSlot];
@@ -442,10 +664,21 @@ int run(const Args& args) {
             upload = true;
             pendingFrame.reset();
         }
+        Composer::Overlay overlay;
+        if (hudVisible) {
+            const Bridge::Snapshot snap = bridge.snapshot();
+            const size_t depth = frameBuffer->look(FrameBuffer::kNoFrame).count;
+            const HudData hudData = telemetry.buildHudData(
+                args, hello, deviceName, streamFps, paused, pacer, depth, snap,
+                lastHeldKeys, overlayMouseDx, overlayMouseDy);
+            hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
+                      1.0f / 60.0f, hudData, true, true);
+            overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
+        }
         device.getDevice().resetFences(*frame.fence);
         frame.command.reset();
         const Composer::Readback readback = offscreen->readback();
-        composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), {},
+        composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
                       frame.command, &frame.fence, nullptr, nullptr, &readback);
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
@@ -493,7 +726,6 @@ int run(const Args& args) {
                static_cast<double>(*snap.bestRttNs) / kNsPerMs, snap.offsetSamples,
                static_cast<double>(snap.offsetNs) / kNsPerMs);
     }
-    (void)hudVisible;
     return 0;
 }
 

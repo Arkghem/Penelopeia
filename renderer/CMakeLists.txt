@@ -12,8 +12,9 @@ endif()
 
 # 渲染器是构建根。o-5M 作为子目录加进来，它自己的回归测试默认不构建；
 # 要跑那 7 个测试，按 AGENTS.md 里的命令单独构建 third_party/o-5M。
-# SYSTEM：引擎的头文件按系统头文件对待，它的警告不算在渲染器头上。
+# SYSTEM：引擎和 ImGui 的头文件按系统头文件对待，它们的警告不算在渲染器头上。
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/o-5M o5m SYSTEM)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/imgui imgui SYSTEM)
 
 # GLFW：o5m_core 私有地链接它。渲染器要用窗口的原生句柄（判断窗口有没有被挡住），
 # 所以自己也要找到它。
@@ -65,10 +66,11 @@ add_executable(penelopeia_renderer
     src/video/TextureRing.cpp
     src/render/Composer.cpp
     src/render/Screenshot.cpp
+    src/hud/Hud.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb glfw penelopeia_video)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 

@@ -1,0 +1,462 @@
+#include "hud/Hud.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+
+#include "imgui.h"
+#include "imgui_impl_vulkan.h"
+
+namespace {
+
+void checkVkResult(VkResult err) {
+    if (err != VK_SUCCESS) {
+        fprintf(stderr, "ImGui Vulkan 调用返回 %d\n", static_cast<int>(err));
+    }
+}
+
+float srgbChannelToLinear(float s) {
+    return s <= 0.04045f ? (s / 12.92f) : std::pow((s + 0.055f) / 1.055f, 2.4f);
+}
+
+std::array<uint8_t, 256> makeSrgbLut(void) {
+    std::array<uint8_t, 256> lut{};
+    for (int i = 0; i < 256; ++i) {
+        const float lin = srgbChannelToLinear(static_cast<float>(i) / 255.0f);
+        lut[static_cast<size_t>(i)] = static_cast<uint8_t>(std::clamp(std::lround(lin * 255.0f), 0l, 255l));
+    }
+    return lut;
+}
+
+bool fileExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+
+// 绘制居中的双向条（-1..+1）：负值往左，正值往右，直观展示 ACK 的六根相机轴。
+void drawAxisBar(const char* label, float value, float width) {
+    const float clamped = std::clamp(value, -1.0f, 1.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float height = 13.0f;
+    const ImVec2 end(pos.x + width, pos.y + height);
+
+    dl->AddRectFilled(pos, end, IM_COL32(28, 34, 42, 220), 2.0f);
+    const float midX = pos.x + width * 0.5f;
+    dl->AddLine(ImVec2(midX, pos.y + 1.0f), ImVec2(midX, end.y - 1.0f), IM_COL32(95, 105, 120, 180));
+
+    if (std::fabs(clamped) > 0.005f) {
+        const float x0 = clamped > 0.0f ? midX : midX + clamped * (width * 0.5f);
+        const float x1 = clamped > 0.0f ? midX + clamped * (width * 0.5f) : midX;
+        const ImU32 fill = clamped > 0.0f ? IM_COL32(72, 196, 255, 220) : IM_COL32(255, 168, 72, 220);
+        dl->AddRectFilled(ImVec2(x0, pos.y + 1.5f), ImVec2(x1, end.y - 1.5f), fill, 1.5f);
+    }
+    dl->AddRect(pos, end, IM_COL32(75, 85, 100, 160), 2.0f);
+
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%s %+.2f", label, value);
+    const ImVec2 ts = ImGui::CalcTextSize(buf);
+    dl->AddText(ImVec2(pos.x + 4.0f, pos.y + (height - ts.y) * 0.5f), IM_COL32(235, 240, 248, 240), buf);
+    ImGui::Dummy(ImVec2(width, height));
+}
+
+// 底部输入叠层的单个键帽。
+void drawKeyCap(ImDrawList* dl, ImVec2 pos, ImVec2 size, const char* label, bool down) {
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const ImU32 bg = down ? IM_COL32(68, 200, 255, 230) : IM_COL32(18, 22, 28, 175);
+    const ImU32 border = down ? IM_COL32(190, 242, 255, 255) : IM_COL32(125, 138, 155, 180);
+    const ImU32 fg = down ? IM_COL32(10, 16, 24, 255) : IM_COL32(225, 232, 240, 230);
+    dl->AddRectFilled(pos, end, bg, 3.0f);
+    dl->AddRect(pos, end, border, 3.0f, 0, down ? 1.5f : 1.0f);
+    const ImVec2 textSize = ImGui::CalcTextSize(label);
+    const ImVec2 textPos(pos.x + (size.x - textSize.x) * 0.5f, pos.y + (size.y - textSize.y) * 0.5f);
+    dl->AddText(textPos, fg, label);
+}
+
+void drawSectionLabel(const char* text) {
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.54f, 0.80f, 1.0f, 1.0f), "%s", text);
+}
+
+} // namespace
+
+Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
+    IMGUI_CHECKVERSION();
+    m_context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(m_context);
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;   // 不在工作目录写 imgui.ini
+    io.LogFilename = nullptr;
+
+    // 字体：macOS 上用等宽 SFNSMono 配中文字体合并，Retina 上由 v1.93 的动态字图按缩放光栅化；
+    // 找不到系统字体时回退到内置字体。
+    constexpr float kFontPx = 11.5f;
+    if (fileExists("/System/Library/Fonts/SFNSMono.ttf")) {
+        io.Fonts->AddFontFromFileTTF("/System/Library/Fonts/SFNSMono.ttf", kFontPx);
+    } else {
+        io.Fonts->AddFontDefault();
+    }
+    const char* cjkCandidates[] = {
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    };
+    for (const char* path : cjkCandidates) {
+        if (fileExists(path)) {
+            ImFontConfig cfg;
+            cfg.MergeMode = true;
+            cfg.PixelSnapH = true;
+            if (io.Fonts->AddFontFromFileTTF(path, kFontPx + 0.5f, &cfg) != nullptr) {
+                m_hasCjkFont = true;
+                break;
+            }
+        }
+    }
+
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowPadding = ImVec2(7.0f, 5.0f);
+    style.FramePadding = ImVec2(4.0f, 1.5f);
+    style.ItemSpacing = ImVec2(5.0f, 2.0f);
+    style.WindowRounding = 4.0f;
+    style.FrameRounding = 2.0f;
+    style.WindowBorderSize = 1.0f;
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.08f, 0.11f, 0.78f);
+    style.Colors[ImGuiCol_Border] = ImVec4(0.32f, 0.40f, 0.52f, 0.55f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.11f, 0.14f, 0.19f, 0.85f);
+    style.Colors[ImGuiCol_PlotLines] = ImVec4(0.36f, 0.82f, 1.00f, 1.00f);
+    style.Colors[ImGuiCol_Separator] = ImVec4(0.35f, 0.44f, 0.56f, 0.45f);
+
+    VkFormat colorFormat = static_cast<VkFormat>(init.colorFormat);
+    ImGui_ImplVulkan_InitInfo vkInfo{};
+    vkInfo.ApiVersion = VK_API_VERSION_1_3;
+    vkInfo.Instance = init.instance;
+    vkInfo.PhysicalDevice = init.physicalDevice;
+    vkInfo.Device = init.device;
+    vkInfo.QueueFamily = init.queueFamily;
+    vkInfo.Queue = init.queue;
+    vkInfo.DescriptorPoolSize = 32;
+    vkInfo.MinImageCount = std::max(2u, init.minImageCount);
+    vkInfo.ImageCount = std::max(vkInfo.MinImageCount, init.imageCount);
+    vkInfo.UseDynamicRendering = true;
+    vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR;
+    vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &colorFormat;
+    vkInfo.CheckVkResultFn = checkVkResult;
+
+    if (!ImGui_ImplVulkan_Init(&vkInfo)) {
+        ImGui::DestroyContext(m_context);
+        m_context = nullptr;
+        throw std::runtime_error("Dear ImGui Vulkan 后端初始化失败");
+    }
+}
+
+Hud::~Hud() {
+    if (m_context != nullptr) {
+        ImGui::SetCurrentContext(m_context);
+        ImGui_ImplVulkan_Shutdown();
+        ImGui::DestroyContext(m_context);
+        m_context = nullptr;
+    }
+}
+
+void Hud::setMinImageCount(uint32_t count) {
+    if (m_context != nullptr) {
+        ImGui::SetCurrentContext(m_context);
+        ImGui_ImplVulkan_SetMinImageCount(std::max(2u, count));
+    }
+}
+
+void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaSeconds,
+                const HudData& data, bool showPanels, bool showInputOverlay) {
+    m_hasDrawData = false;
+    if (m_context == nullptr || framebufferExtent.width == 0 || framebufferExtent.height == 0) {
+        return;
+    }
+    if (!showPanels && !showInputOverlay) {
+        return;
+    }
+
+    ImGui::SetCurrentContext(m_context);
+    ImGuiIO& io = ImGui::GetIO();
+    const float scale = std::clamp(contentScale, 1.0f, 4.0f);
+    const float displayW = static_cast<float>(framebufferExtent.width) / scale;
+    const float displayH = static_cast<float>(framebufferExtent.height) / scale;
+    io.DisplaySize = ImVec2(displayW, displayH);
+    io.DisplayFramebufferScale = ImVec2(scale, scale);
+    io.DeltaTime = deltaSeconds > 1e-4f ? std::min(deltaSeconds, 0.25f) : (1.0f / 60.0f);
+
+    ImGui_ImplVulkan_NewFrame();
+    ImGui::NewFrame();
+
+    if (showPanels) {
+        drawMainPanel(data, std::max(120.0f, displayH - 16.0f));
+    }
+    if (showInputOverlay) {
+        drawInputOverlay(data, displayW, displayH);
+    }
+
+    ImGui::Render();
+    linearizeColors();
+    m_hasDrawData = true;
+}
+
+void Hud::record(vk::raii::CommandBuffer& command) {
+    if (!m_hasDrawData || m_context == nullptr) {
+        return;
+    }
+    ImGui::SetCurrentContext(m_context);
+    ImDrawData* drawData = ImGui::GetDrawData();
+    if (drawData != nullptr && drawData->CmdListsCount > 0) {
+        ImGui_ImplVulkan_RenderDrawData(drawData, *command);
+    }
+}
+
+void Hud::drawMainPanel(const HudData& data, float maxHeight) {
+    constexpr float kPanelWidth = 312.0f;
+    ImGui::SetNextWindowPos(ImVec2(8.0f, 8.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(kPanelWidth, 0.0f), ImVec2(kPanelWidth, maxHeight));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (!ImGui::Begin("##PenelopeiaHUD", nullptr, flags)) {
+        ImGui::End();
+        return;
+    }
+
+    // 1. 标题
+    const char* scene = data.scene.empty() ? "-" : data.scene.c_str();
+    ImGui::Text("Penelopeia  %s / %s", data.source.c_str(), scene);
+    if (data.paused) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "[%s]", m_hasCjkFont ? "暂停" : "PAUSED");
+    }
+    if (data.pacerState == Pacer::State::Starved) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.28f, 1.0f), "[%s]", m_hasCjkFont ? "欠载" : "UNDERRUN");
+    }
+    ImGui::Text("%ux%u %s %.0ffps | %s%s", data.width, data.height, data.codec.c_str(), data.streamFps,
+                data.deviceName.c_str(),
+                data.validationEnabled ? (m_hasCjkFont ? " [验证]" : " [VAL]") : "");
+
+    // 2. 渲染
+    drawSectionLabel(m_hasCjkFont ? "渲染" : "Render");
+    ImGui::Text("%4.1f fps | p50 %.1f  p95 %.1f  p99 %.1f ms",
+                data.renderFps, data.frameMsP50, data.frameMsP95, data.frameMsP99);
+    if (data.frameMsHistory != nullptr && data.frameMsHistoryCount > 1) {
+        ImGui::PlotLines("##frameMs", data.frameMsHistory, data.frameMsHistoryCount, 0, nullptr,
+                         0.0f, 35.0f, ImVec2(-1.0f, 18.0f));
+    }
+
+    // 3. 播放
+    drawSectionLabel(m_hasCjkFont ? "播放" : "Playback");
+    if (data.hasFrame) {
+        ImGui::Text("%4.1f fps | #%llu (c%u f%u) | %s %zu/%u",
+                    data.neuralFps, static_cast<unsigned long long>(data.currentFrameId),
+                    data.currentChunk, unsigned(data.currentIdx),
+                    m_hasCjkFont ? "缓冲" : "buf", data.bufferDepth, data.bufferTarget);
+    } else {
+        ImGui::Text("--.- fps | %s | %s %zu/%u",
+                    m_hasCjkFont ? "等待首帧" : "waiting",
+                    m_hasCjkFont ? "缓冲" : "buf", data.bufferDepth, data.bufferTarget);
+    }
+    if (data.depthHistory != nullptr && data.depthHistoryCount > 1) {
+        const float maxDepth = std::max(16.0f, static_cast<float>(data.bufferTarget) * 2.0f);
+        ImGui::PlotLines("##depth", data.depthHistory, data.depthHistoryCount, 0, nullptr,
+                         0.0f, maxDepth, ImVec2(-1.0f, 18.0f));
+    }
+    if (data.pacerState == Pacer::State::Starved) {
+        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.32f, 1.0f),
+                           m_hasCjkFont ? "欠载 %llu  重复 %llu  客丢 %llu  云丢 %u"
+                                        : "underrun %llu  rep %llu  drop %llu/%u",
+                           static_cast<unsigned long long>(data.underruns),
+                           static_cast<unsigned long long>(data.repeats),
+                           static_cast<unsigned long long>(data.clientDropped),
+                           data.serverDroppedChunks);
+    } else {
+        ImGui::Text(m_hasCjkFont ? "欠载 %llu  重复 %llu  客丢 %llu  云丢 %u"
+                                 : "underrun %llu  rep %llu  drop %llu/%u",
+                    static_cast<unsigned long long>(data.underruns),
+                    static_cast<unsigned long long>(data.repeats),
+                    static_cast<unsigned long long>(data.clientDropped),
+                    data.serverDroppedChunks);
+    }
+
+    // 4. 延迟分段
+    drawSectionLabel(m_hasCjkFont ? "延迟分段 (p50 ms)" : "Latency (p50 ms)");
+    if (data.hasLatency) {
+        const double total = data.genMsP50 + data.encodeMsP50 + data.netMsP50 +
+                             data.bufferMsP50 + data.displayMsP50;
+        ImGui::Text(m_hasCjkFont ? "生 %.0f 编 %.1f 网 %.1f 缓 %.0f 显 %.1f = %.0f"
+                                 : "gen %.0f enc %.1f net %.1f buf %.0f dsp %.1f = %.0f",
+                    data.genMsP50, data.encodeMsP50, data.netMsP50,
+                    data.bufferMsP50, data.displayMsP50, total);
+    } else {
+        ImGui::Text("%s", m_hasCjkFont ? "等待首帧和时钟样本..." : "waiting for samples...");
+    }
+    if (data.hasOffset) {
+        if (std::fabs(data.clockOffsetMs) >= 10000.0) {
+            ImGui::Text(m_hasCjkFont ? "RTT %.2f/%.2f ms (p50/min) | 偏移 %.1fs"
+                                     : "RTT %.2f/%.2f ms | off %.1fs",
+                        data.rttMsP50, data.rttMsMin, data.clockOffsetMs / 1000.0);
+        } else {
+            ImGui::Text(m_hasCjkFont ? "RTT %.2f/%.2f ms (p50/min) | 偏移 %+.1fms"
+                                     : "RTT %.2f/%.2f ms | off %+.1fms",
+                        data.rttMsP50, data.rttMsMin, data.clockOffsetMs);
+        }
+    } else {
+        ImGui::Text("RTT -- | %s --", m_hasCjkFont ? "偏移" : "off");
+    }
+
+    // 5. 引擎（STATS）
+    drawSectionLabel(m_hasCjkFont ? "引擎 (STATS)" : "Engine (STATS)");
+    if (data.latestStats.has_value()) {
+        const wire::Stats& s = *data.latestStats;
+        const double ditMs = static_cast<double>(s.tDitEnd - s.tGenStart) / 1e6;
+        const double decMs = static_cast<double>(s.tDecodeEnd - s.tDitEnd) / 1e6;
+        char spcBuf[24];
+        if (std::isfinite(s.sPerChunk)) {
+            std::snprintf(spcBuf, sizeof(spcBuf), "%.2f s/c", s.sPerChunk);
+        } else {
+            std::snprintf(spcBuf, sizeof(spcBuf), "-- s/c");
+        }
+        ImGui::Text("c%u %s | DiT %.0f Dec %.0f ms", s.chunk, spcBuf, ditMs, decMs);
+        if (s.vramTotalMb > 0) {
+            ImGui::Text(m_hasCjkFont ? "队列 %u | 显存 %.1f/%.1f GB" : "queue %u | VRAM %.1f/%.1f GB",
+                        s.queueChunks, static_cast<double>(s.vramUsedMb) / 1024.0,
+                        static_cast<double>(s.vramTotalMb) / 1024.0);
+        } else {
+            ImGui::Text(m_hasCjkFont ? "队列 %u | 显存 --" : "queue %u | VRAM --", s.queueChunks);
+        }
+        if (data.chunkSecHistory != nullptr && data.chunkSecHistoryCount > 1) {
+            ImGui::PlotLines("##chunkSec", data.chunkSecHistory, data.chunkSecHistoryCount, 0, nullptr,
+                             0.0f, 2.0f, ImVec2(-1.0f, 18.0f));
+        }
+    } else {
+        ImGui::Text("%s", m_hasCjkFont ? "等待 STATS..." : "waiting for STATS...");
+    }
+
+    // 6. 输入（ACK）
+    drawSectionLabel(m_hasCjkFont ? "输入 (ACK)" : "Input (ACK)");
+    if (data.latestAck.has_value()) {
+        const wire::Ack& a = *data.latestAck;
+        char seqBuf[24], slotBuf[16];
+        if (a.onsetSeq != wire::kNoneU32) {
+            std::snprintf(seqBuf, sizeof(seqBuf), "%u", a.onsetSeq);
+        } else {
+            std::snprintf(seqBuf, sizeof(seqBuf), "-");
+        }
+        if (a.onsetSlot.has_value()) {
+            std::snprintf(slotBuf, sizeof(slotBuf), "%u", unsigned(*a.onsetSlot));
+        } else {
+            std::snprintf(slotBuf, sizeof(slotBuf), "-");
+        }
+        ImGui::Text("c%u  seq %s  slot %s", a.chunk, seqBuf, slotBuf);
+        const float barW = (ImGui::GetContentRegionAvail().x - 10.0f) / 3.0f;
+        drawAxisBar("Fwd", a.axes[0], barW); ImGui::SameLine();
+        drawAxisBar("Str", a.axes[1], barW); ImGui::SameLine();
+        drawAxisBar("Ver", a.axes[2], barW);
+        drawAxisBar("Pit", a.axes[3], barW); ImGui::SameLine();
+        drawAxisBar("Yaw", a.axes[4], barW); ImGui::SameLine();
+        drawAxisBar("Rol", a.axes[5], barW);
+    } else {
+        ImGui::Text("%s", m_hasCjkFont ? "等待 ACK..." : "waiting for ACK...");
+    }
+
+    // 7. 帮助
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f),
+                       m_hasCjkFont ? "H HUD  Space 暂停  R 重开  Esc 退出"
+                                    : "H HUD  Space Pause  R Reset  Esc Quit");
+
+    ImGui::End();
+}
+
+void Hud::drawInputOverlay(const HudData& data, float displayWidth, float displayHeight) {
+    // 放在右下角，避免和 832x464 窗口里的左上 HUD 栏重叠
+    constexpr float kKey = 20.0f;
+    constexpr float kGap = 3.0f;
+    constexpr float kShiftW = 38.0f;
+    constexpr float kMouseBox = 43.0f;
+    const float totalW = kShiftW + kGap + (kKey * 3 + kGap * 2) + 8.0f +
+                         (kKey * 3 + kGap * 2) + 8.0f + kMouseBox;
+    const float totalH = kKey * 2 + kGap;
+
+    ImGui::SetNextWindowPos(ImVec2(displayWidth - 8.0f, displayHeight - 8.0f),
+                            ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (ImGui::Begin("##InputOverlay", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 base = ImGui::GetCursorScreenPos();
+        const uint16_t k = data.heldKeys;
+
+        // Shift
+        drawKeyCap(dl, ImVec2(base.x, base.y + kKey + kGap), ImVec2(kShiftW, kKey),
+                   "Shift", (k & wire::keys::kShift) != 0);
+
+        // Q W E / A S D
+        const float wasdX = base.x + kShiftW + kGap;
+        drawKeyCap(dl, ImVec2(wasdX + 0 * (kKey + kGap), base.y), ImVec2(kKey, kKey), "Q", (k & wire::keys::kQ) != 0);
+        drawKeyCap(dl, ImVec2(wasdX + 1 * (kKey + kGap), base.y), ImVec2(kKey, kKey), "W", (k & wire::keys::kW) != 0);
+        drawKeyCap(dl, ImVec2(wasdX + 2 * (kKey + kGap), base.y), ImVec2(kKey, kKey), "E", (k & wire::keys::kE) != 0);
+        drawKeyCap(dl, ImVec2(wasdX + 0 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), "A", (k & wire::keys::kA) != 0);
+        drawKeyCap(dl, ImVec2(wasdX + 1 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), "S", (k & wire::keys::kS) != 0);
+        drawKeyCap(dl, ImVec2(wasdX + 2 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), "D", (k & wire::keys::kD) != 0);
+
+        // 方向键
+        const float arrX = wasdX + (kKey * 3 + kGap * 2) + 8.0f;
+        drawKeyCap(dl, ImVec2(arrX + 1 * (kKey + kGap), base.y), ImVec2(kKey, kKey), "^", (k & wire::keys::kUp) != 0);
+        drawKeyCap(dl, ImVec2(arrX + 0 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), "<", (k & wire::keys::kLeft) != 0);
+        drawKeyCap(dl, ImVec2(arrX + 1 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), "v", (k & wire::keys::kDown) != 0);
+        drawKeyCap(dl, ImVec2(arrX + 2 * (kKey + kGap), base.y + kKey + kGap), ImVec2(kKey, kKey), ">", (k & wire::keys::kRight) != 0);
+
+        // 鼠标位移小框
+        const float mouseX = arrX + (kKey * 3 + kGap * 2) + 8.0f;
+        const ImVec2 m0(mouseX, base.y);
+        const ImVec2 m1(mouseX + kMouseBox, base.y + kMouseBox);
+        const ImVec2 mc(mouseX + kMouseBox * 0.5f, base.y + kMouseBox * 0.5f);
+        dl->AddRectFilled(m0, m1, IM_COL32(18, 22, 28, 175), 3.0f);
+        dl->AddRect(m0, m1, IM_COL32(125, 138, 155, 180), 3.0f);
+        dl->AddLine(ImVec2(mc.x, m0.y + 4.0f), ImVec2(mc.x, m1.y - 4.0f), IM_COL32(85, 95, 110, 120));
+        dl->AddLine(ImVec2(m0.x + 4.0f, mc.y), ImVec2(m1.x - 4.0f, mc.y), IM_COL32(85, 95, 110, 120));
+        const float half = kMouseBox * 0.5f - 4.0f;
+        const float ox = std::clamp(data.mouseDx / 30.0f, -1.0f, 1.0f) * half;
+        const float oy = std::clamp(data.mouseDy / 30.0f, -1.0f, 1.0f) * half;
+        const bool moved = std::fabs(data.mouseDx) > 0.1f || std::fabs(data.mouseDy) > 0.1f;
+        dl->AddCircleFilled(ImVec2(mc.x + ox, mc.y + oy), moved ? 3.5f : 2.5f,
+                            moved ? IM_COL32(68, 200, 255, 255) : IM_COL32(180, 195, 210, 200));
+
+        ImGui::Dummy(ImVec2(totalW, totalH));
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+}
+
+void Hud::linearizeColors(void) {
+    ImDrawData* drawData = ImGui::GetDrawData();
+    if (drawData == nullptr) {
+        return;
+    }
+    for (int n = 0; n < drawData->CmdListsCount; ++n) {
+        ImDrawList* list = drawData->CmdLists[n];
+        for (int i = 0; i < list->VtxBuffer.Size; ++i) {
+            ImU32& col = list->VtxBuffer[i].col;
+            const uint32_t r = m_srgbToLinear[(col >> IM_COL32_R_SHIFT) & 0xFF];
+            const uint32_t g = m_srgbToLinear[(col >> IM_COL32_G_SHIFT) & 0xFF];
+            const uint32_t b = m_srgbToLinear[(col >> IM_COL32_B_SHIFT) & 0xFF];
+            const uint32_t a = (col >> IM_COL32_A_SHIFT) & 0xFF;
+            col = (r << IM_COL32_R_SHIFT) | (g << IM_COL32_G_SHIFT) |
+                  (b << IM_COL32_B_SHIFT) | (a << IM_COL32_A_SHIFT);
+        }
+    }
+}

@@ -1,0 +1,119 @@
+#pragma once
+
+// Dear ImGui 的初始化、sRGB 顶点色线性化、左上信息面板和底部输入叠层。
+// 不使用 GLFW 后端：显示尺寸、缩放和帧间隔由主循环直接喂给 ImGuiIO。
+// 后台缓冲是 sRGB 格式，所以每帧提交绘制前把 ImGui 顶点色经查表从显示空间转到线性空间。
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include <vulkan/vulkan.hpp>
+#include <vulkan/vulkan_raii.hpp>
+
+#include "net/Wire.h"
+#include "video/Pacer.h"
+
+struct ImGuiContext;
+
+struct HudData {
+    // 1. 标题
+    std::string source = "mock";
+    std::string scene;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::string codec;
+    double streamFps = 16.0;
+    std::string deviceName;
+    bool validationEnabled = false;
+    bool paused = false;
+
+    // 2. 渲染
+    double renderFps = 0.0;
+    double frameMsP50 = 0.0;
+    double frameMsP95 = 0.0;
+    double frameMsP99 = 0.0;
+    const float* frameMsHistory = nullptr;
+    int frameMsHistoryCount = 0;
+
+    // 3. 播放
+    double neuralFps = 0.0;
+    bool hasFrame = false;
+    uint32_t currentChunk = 0;
+    uint16_t currentIdx = 0;
+    uint64_t currentFrameId = 0;    // chunk * stride + idx
+    size_t bufferDepth = 0;
+    uint32_t bufferTarget = 8;
+    const float* depthHistory = nullptr;
+    int depthHistoryCount = 0;
+    Pacer::State pacerState = Pacer::State::Waiting;
+    uint64_t underruns = 0;
+    uint64_t repeats = 0;
+    uint64_t clientDropped = 0;
+    uint32_t serverDroppedChunks = 0;
+
+    // 4. 延迟分段（最近若干帧的中位数，单位毫秒）
+    bool hasLatency = false;
+    double genMsP50 = 0.0;
+    double encodeMsP50 = 0.0;
+    double netMsP50 = 0.0;
+    double bufferMsP50 = 0.0;
+    double displayMsP50 = 0.0;
+    bool hasOffset = false;
+    double rttMsP50 = 0.0;
+    double rttMsMin = 0.0;
+    double clockOffsetMs = 0.0;
+
+    // 5. 引擎（来自 STATS）
+    std::optional<wire::Stats> latestStats;
+    const float* chunkSecHistory = nullptr;
+    int chunkSecHistoryCount = 0;
+
+    // 6. 输入（来自 ACK，外加本地按下的键和鼠标位移给底部输入叠层）
+    std::optional<wire::Ack> latestAck;
+    uint16_t heldKeys = 0;
+    float mouseDx = 0.0f;
+    float mouseDy = 0.0f;
+};
+
+class Hud {
+public:
+    struct Init {
+        vk::Instance instance = nullptr;
+        vk::PhysicalDevice physicalDevice = nullptr;
+        vk::Device device = nullptr;
+        uint32_t queueFamily = 0;
+        vk::Queue queue = nullptr;
+        vk::Format colorFormat = vk::Format::eUndefined;
+        uint32_t minImageCount = 2;
+        uint32_t imageCount = 2;
+    };
+
+    explicit Hud(const Init& init);
+    ~Hud();
+
+    Hud(const Hud&) = delete;
+    Hud& operator=(const Hud&) = delete;
+
+    // 交换链图像数变化时通知 ImGui Vulkan 后端。
+    void setMinImageCount(uint32_t count);
+
+    // 组一帧的 ImGui 绘制数据（CPU 侧，不录命令）。
+    // framebufferExtent 是像素大小，contentScale 是 Retina 缩放（例如 2.0）。
+    void build(vk::Extent2D framebufferExtent, float contentScale, float deltaSeconds,
+               const HudData& data, bool showPanels, bool showInputOverlay);
+
+    // 把上一回 build() 产生的绘制数据录进正在进行的 dynamic rendering。
+    void record(vk::raii::CommandBuffer& command);
+
+private:
+    void drawMainPanel(const HudData& data, float maxHeight);
+    void drawInputOverlay(const HudData& data, float displayWidth, float displayHeight);
+    void linearizeColors(void);
+
+    ImGuiContext* m_context = nullptr;
+    std::array<uint8_t, 256> m_srgbToLinear{};
+    bool m_hasDrawData = false;
+    bool m_hasCjkFont = false;
+};
