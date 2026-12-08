@@ -185,11 +185,13 @@ void NetClient::receiveLoop(void) {
             if (received == 0) {
                 break;
             }
+            const int64_t recvNs = nowNs();
             reader.feed(chunk.data(), static_cast<size_t>(received), [&](const uint8_t* payload, size_t size) {
                 wire::Message message = wire::decode(payload, size);
                 if (const auto* p = std::get_if<wire::Hello>(&message)) {
                     m_events->onHello(*p);
                 } else if (auto* p = std::get_if<wire::Frame>(&message)) {
+                    p->tRecvNs = recvNs;
                     m_events->onFrame(std::move(*p));
                 } else if (const auto* p = std::get_if<wire::Stats>(&message)) {
                     m_events->onStats(*p);

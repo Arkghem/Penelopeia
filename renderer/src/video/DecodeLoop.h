@@ -46,7 +46,10 @@ private:
     std::deque<wire::Frame> m_queue;
     bool m_stop = false;
     size_t m_queueDropped = 0;
-    uint64_t m_lastFrameId = FrameBuffer::kNoFrame;
+    bool m_hasLast = false;
+    uint32_t m_lastChunk = 0;
+    uint16_t m_lastIdx = 0;
+    uint64_t m_lastPlaySeq = 0;
 
     std::atomic<uint64_t> m_decoded{ 0 };
     std::atomic<uint64_t> m_failed{ 0 };

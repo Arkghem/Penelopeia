@@ -29,7 +29,8 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
             return std::nullopt;
         }
         // 从最旧的那一帧放起，深度最多是目标
-        m_k0 = all.newest - std::min<size_t>(all.count, m_config.targetFrames) + 1;
+        const size_t span = std::min<size_t>(all.count, m_config.targetFrames) - 1;
+        m_k0 = all.newest >= span ? all.newest - span : 0;
         m_t0 = nowNs;
         m_state = State::Running;
     }

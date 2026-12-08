@@ -5,10 +5,12 @@
 //   3. take() 取走指定的帧，比它旧的一并丢掉；取不到时没有值
 //   4. clear() 清空并报出丢了几帧
 //   5. 两个线程：一个放、一个取，最后帧数对得上，取走的帧号各不相同
+//   6. DecodeLoop 的播放序号：首个 13 帧 chunk 后不留空洞，跳 chunk 留空，重开清零
 //
 // 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -17,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "video/DecodeLoop.h"
 #include "video/FrameBuffer.h"
 
 namespace {
@@ -146,6 +149,51 @@ int main() {
         }
         CHECK(sum == kTotal, "取走的 + 剩下的 + 溢出的 = 放进去的");
         CHECK(buffer.look(kNoFrame).empty, "生产者停下之后消费者把剩下的都取走了");
+    }
+
+    // ---- 6. DecodeLoop 的播放序号：13 帧首 chunk、跳 chunk、重开 ----
+    {
+        FrameBuffer buffer(64);
+        auto wireRaw = [](uint32_t chunk, uint16_t idx) {
+            wire::Frame f;
+            f.chunk = chunk;
+            f.idx = idx;
+            f.stride = 16;
+            f.width = 4;
+            f.height = 4;
+            f.codec = wire::kRaw;
+            f.data.assign(4 * 4 * 3, static_cast<uint8_t>(idx));
+            return f;
+        };
+        {
+            DecodeLoop loop(4, 4, FrameCodec::Raw, buffer);
+            for (uint16_t i = 0; i < 13; ++i) loop.submit(wireRaw(0, i));
+            for (uint16_t i = 0; i < 4; ++i) loop.submit(wireRaw(1, i));
+            loop.submit(wireRaw(3, 0)); // 跳过了 chunk 2
+            while (loop.decoded() < 18) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            CHECK(buffer.look(kNoFrame).count == 18, "18 帧全部进了缓冲");
+            for (uint64_t expected = 0; expected < 17; ++expected) {
+                const auto got = buffer.take(expected);
+                CHECK(got.has_value() && got->frameId == expected,
+                      "13 帧的 chunk 0 紧接 chunk 1，播放序号 0..16 连续不留空洞");
+            }
+            const auto afterGap = buffer.take(33);
+            CHECK(afterGap.has_value() && afterGap->chunk == 3 && afterGap->idx == 0,
+                  "跳过一整个 16 帧的 chunk 2，播放序号空出 16 帧到 33");
+
+            // 帧号倒退：重开，清掉之前还没取的，序号从 0 重新开始
+            loop.submit(wireRaw(3, 1));
+            loop.submit(wireRaw(0, 0));
+            while (loop.decoded() < 20) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            CHECK(loop.restarts() == 1, "chunk 倒退记作一次重开");
+            const FrameBuffer::View view = buffer.look(kNoFrame);
+            CHECK(view.count == 1 && view.oldest == 0 && view.newest == 0,
+                  "重开清掉了旧帧，新帧的播放序号回到 0");
+        }
     }
 
     if (g_failures == 0) {

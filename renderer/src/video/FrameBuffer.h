@@ -11,7 +11,7 @@
 #include <vector>
 
 struct VideoFrame {
-    uint64_t frameId = 0;         // chunk × stride + idx
+    uint64_t frameId = 0;         // 播放序号：同一轮内连续递增（首个 13 帧 chunk 后不留空洞；跳 chunk 时才留空）
     uint32_t chunk = 0;
     uint16_t idx = 0;
     uint16_t stride = 0;

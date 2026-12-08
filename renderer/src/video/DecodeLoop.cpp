@@ -43,7 +43,6 @@ void DecodeLoop::run(void) {
         }
 
         VideoFrame out;
-        out.frameId = frame.frameId();
         out.chunk = frame.chunk;
         out.idx = frame.idx;
         out.stride = frame.stride;
@@ -53,12 +52,29 @@ void DecodeLoop::run(void) {
         out.tSendSrvNs = frame.tSend;
         out.firstOfChunk = frame.firstOfChunk();
 
-        // 帧号倒退：云端重开了，缓冲里剩的都是上一轮的画面，清掉
-        if (m_lastFrameId != FrameBuffer::kNoFrame && out.frameId < m_lastFrameId) {
+        // chunk 编号倒退或同 chunk 内序号倒退：云端重开了，缓冲里剩的都是上一轮的画面，清掉。
+        // 播放序号（frameId）按连续帧号递增，而不是 chunk * stride + idx：一轮生成的第一个 chunk
+        // 只有 13 帧（0..12），下一个 chunk 从 (chunk+1, 0) 开始，中间并没有缺帧；只有真正跳过
+        // 整个 chunk（chunk 差值 > 1）时才把缺掉的帧数空出来。
+        const bool regressed = m_hasLast &&
+            (frame.chunk < m_lastChunk || (frame.chunk == m_lastChunk && frame.idx <= m_lastIdx));
+        if (regressed) {
             m_buffer.clear();
             ++m_restarts;
+            m_hasLast = false;
         }
-        m_lastFrameId = out.frameId;
+        if (!m_hasLast) {
+            out.frameId = 0;
+        } else if (frame.chunk == m_lastChunk) {
+            out.frameId = m_lastPlaySeq + static_cast<uint64_t>(frame.idx - m_lastIdx);
+        } else {
+            const uint64_t skippedChunks = static_cast<uint64_t>(frame.chunk - m_lastChunk - 1);
+            out.frameId = m_lastPlaySeq + 1 + skippedChunks * frame.stride + frame.idx;
+        }
+        m_hasLast = true;
+        m_lastChunk = frame.chunk;
+        m_lastIdx = frame.idx;
+        m_lastPlaySeq = out.frameId;
 
         out.rgba.resize(m_decoder.imageBytes());
         try {

@@ -61,10 +61,14 @@ target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
+    src/net/Bridge.cpp
+    src/video/TextureRing.cpp
+    src/render/Composer.cpp
+    src/render/Screenshot.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
-# penelopeia_video 自己带着 penelopeia_net
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw penelopeia_video)
+# penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb glfw penelopeia_video)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
