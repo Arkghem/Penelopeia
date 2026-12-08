@@ -54,6 +54,7 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | 稳态测试卡 2 秒内出现 1 次假欠载和 6 帧跳过 | A4 端到端实测 | AI 助手 | 查明首 chunk 仅 13 帧（0..12），按 `chunk * stride + idx` 会在 chunk 0/1 间造出 3 帧假空洞；`DecodeLoop` 改为按 chunk 连续性分配播放序号并补回归测试 |
 | `g1_lake` 真帧回放在默认 500 ms 缓冲下每 chunk 欠载 | A4 30 秒端到端实测 | AI 助手 | 分析 `chunks.jsonl` 发现真模型 16 帧在 300 ms 突发到达后有约 644 ms DiT 静默，锯齿振幅约 11.2 帧高于默认上限 10 帧；验证 `--buffer-ms 750` 后 30 秒 0 欠载，留作 B3 细策略依据 |
 | 后台缓冲重建分支在 `acquire` 之前 `resetFences` 的潜在死锁与首个屏障阶段不匹配 | 代码复查与验证层测试 | AI 助手 | 改为仅在 `acquire` 成功后 `resetFences`；修改 `O5MRendergraph::compile()` 使 `Present` 后台缓冲首屏障从 `COLOR_ATTACHMENT_OUTPUT` 起算 |
+| G1 实测 RTX 5090 显存两档交替（19 GB ↔ 29 GB）并在重开时冲到 32020 MiB（98.2%） | G1 200 ms 显存曲线分析 | AI 助手诊断，本人批准上 pod 实测 | 写 `bridge/probe_vram.py` 经 `chunk_gate` 逐 chunk 记录 `allocated/reserved`：证实活张量峰值恒定 14983 MiB、无泄漏，尖峰系每轮新建 `vae_stream` 引起的 CUDA 缓存分配器碎片；在 `chunk_gate(0)` 调 `torch.cuda.empty_cache()`（耗时 25–32 ms）将整卡峰值压至 20154 MiB（61.8%） |
 
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
@@ -77,4 +78,5 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 - 按本人的决定改 o-5M：新增 `O5MInstance`，把实例、物理设备和逻辑设备的建立收进 `core`，由 AI 助手设计；`O5MPipeline` 加颜色混合状态，形状由本人选（枚举，每个颜色附件一个）；`O5MDevice` 多一个构造参数和两个访问器。新增两个测试 `instance_verify` 和 `blend_verify`，都在两个 Vulkan 运行时上通过。本人同意。
 - 交换链和每帧资源分配按决定不改；`readwrite` 等用到再改。
 - 完成 A4 渲染器骨架全部 9 步：协议 C++ 编解码与对拍、收发与解码线程、抖动缓冲、节拍器、4 槽纹理环、全屏合成与离屏截图、Dear ImGui v1.93.1 引入与 Retina HUD/输入叠层、三份 CSV 指标。补充 o-5M 两处小改动（`getNativeWindow`、`Present` 首屏障阶段）。跑完 5 个 30 秒离屏场景（含 `--validate` 零告警与 KosmicKrisp 对照），数据记入 `data/metrics/2026-12-08_A4/RESULTS.md`。按本人要求不抢占窗口焦点，可见窗口帧率验收留给本人运行。
+- 经本人同意在 pod 上完成连续 5 分钟显存与 `empty_cache()` 对照测试（`bridge/probe_vram.py`，数据在 `data/metrics/2026-12-08_G1b_vram/`），查明 32 GB 尖峰根因并验证 25–32 ms 的 `empty_cache()` 钩子可将整卡峰值从 32004 MiB 降至 20154 MiB。
 - 建本记录和报告草稿 `docs/报告草稿.md`。
