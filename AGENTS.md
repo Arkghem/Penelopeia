@@ -25,7 +25,7 @@ python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试�
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
 /opt/homebrew/bin/cmake -S third_party/o-5M -B third_party/o-5M/build -G Ninja -DCMAKE_BUILD_TYPE=Release   # 渲染器的基础库 o5m_core
-/opt/homebrew/bin/ctest --test-dir third_party/o-5M/build --output-on-failure   # 它的 5 个回归测试，要显卡，目前只在 MoltenVK 上全过
+/opt/homebrew/bin/ctest --test-dir third_party/o-5M/build --output-on-failure   # 它的 7 个回归测试，要显卡；MoltenVK 上全过，KosmicKrisp 上 3 个过
 ```
 
 录制脚本的接线检查需要引擎源码，以及本机 Python 3.12 里已有的 torch、numpy、Pillow：
@@ -81,7 +81,7 @@ bash bridge/pod_job.sh log <名字>
 - 运行时二选一：KosmicKrisp（Khronos 对 Apple Silicon 的推荐，要求 macOS 26 以上）或 MoltenVK（已被 Khronos 弃用，社区维护）。用 `vulkaninfo` 确认当前装的是哪个。
 - 特性集定在 Vulkan 1.3，保证两个运行时都能跑。
 - 调试：KosmicKrisp 设 `MESA_KK_GPU_CAPTURE=1` 抓 Metal 捕获，MoltenVK 用 Xcode。
-- 设备扩展要按设备支持的来启用。MoltenVK 需要 `VK_KHR_portability_subset`，KosmicKrisp 没有它，无条件启用会在建设备时报 `ErrorExtensionNotPresent`。`o5m_core` 在两个运行时上都能跑（12 月 7 日实测），它的测试程序目前只在 MoltenVK 上全过，原因就是这一条。
+- 设备扩展要按设备支持的来启用。MoltenVK 需要 `VK_KHR_portability_subset`，KosmicKrisp 没有它，无条件启用会在建设备时报 `ErrorExtensionNotPresent`。`o5m_core` 在两个运行时上都能跑（12 月 7 日和 8 日实测）。经 `O5MInstance` 建设备的程序两个运行时都能用；四个旧测试自己建设备、无条件启用这个扩展，所以只在 MoltenVK 上全过。
 - 这台 Mac 是 Apple M5、24 GB 内存、macOS 26.6。两个运行时都装了：MoltenVK 1.4.1（Vulkan 1.4.334）和 KosmicKrisp（Mesa 26.2.0-devel，Vulkan 1.3.350）。默认枚举顺序里 MoltenVK 在前，用 `VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/<清单>` 可以单独指定一个。
 - 构建工具已齐：cmake、ninja、glfw、glm 用 Homebrew 装好了（`cmake` 在 PATH 上先碰到的是 pip 装的 3.31，`/opt/homebrew/bin/cmake` 是 4.4.3）；Vulkan SDK 1.4.350.1 在 `~/VulkanSDK/`，头文件、加载器和 shaderc 也装到了 `/usr/local`。
 

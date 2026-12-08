@@ -2,6 +2,34 @@
 
 每日站会记录，每天 10 分钟。周六的评审和回顾也记在这里。
 
+## 12 月 8 日，周二（冲刺 1，第 2 天）
+
+### 今天的三件事
+
+| 谁 | 事项 | 状态 |
+|---|---|---|
+| 我们 | o-5M 的引导封装和混合状态，A4 的前置 | 完成 |
+| 我 | A4 渲染器骨架 | 未开始，下一步出方案 |
+| 我们 | pod 上的显存测试；pod 开着还是先释放 | 等用户定 |
+
+### 今天完成了什么（第一次会话）
+
+用户定了四件事：引导收进 `core`，用 `O5M` 的命名，由我来设计；混合状态照渲染图的枚举风格，每个颜色附件一个；交换链和每帧资源分配由我来定；`readwrite` 是计算通道用的，用到再改。
+
+- **`O5MInstance`**（RHI 模块的新文件）：实例、物理设备的选择、逻辑设备和队列的建立，原来每个程序各写一段。`VK_KHR_portability_enumeration` 只在加载器列出它时才请求，`VK_KHR_portability_subset` 只在物理设备列出它时才启用，所以两个运行时上都能跑。要了验证层而它没装时抛异常。`O5MDevice` 多了 `getQueueFamilyIndex()` 和 `getEnabledExtensions()`，原来的构造函数不变。
+- **颜色混合状态。** `ColorBlend { Off, Alpha, Premultiplied, Additive }` 加 `fromBlendToAttachmentState`；`O5MPipelineSpec` 多了和 `colorFormats` 平行的 `colorBlends`，留空就是不混合，已有管线的行为不变。
+- **验证。** 单独构建零警告。MoltenVK 上 ctest 7 个全过。KosmicKrisp 上 `resmgr_cycle`、`instance_verify`、`blend_verify` 过；四个旧测试自己建设备，无条件启用 `VK_KHR_portability_subset`，按决定没改，仍停在那里。仓库外一个从不显示的窗口走完实例、surface、设备、交换链，三帧带混合的三角形画到后台缓冲并呈现，两个运行时上带不带验证层共四遍都通过，验证层没有任何输出。`blend_verify` 的读回值和手算的期望一致：Alpha 和 Premultiplied 得到同一个结果，只差 alpha 通道 1，是 8 位定点混合的舍入。
+- **决定不改的。** 交换链保持 FIFO 和颜色附件的用途，渲染器直接画到后台缓冲。每个资源单独分配显存、渲染图每帧重建也不改：神经帧的纹理长期存在，每帧用 `importTexture` 导入。
+
+### 阻塞和风险
+
+- **pod 还开着，按小时计费。** 引擎和权重在容器盘上，重启或释放就没了，重装约 50 分钟。是现在跑连续 5 分钟的显存测试、一直开到 G2，还是先释放，等用户定。
+- 其余的风险同 12 月 7 日。
+
+### 下一步
+
+- A4 渲染器骨架：出方案给用户过目。窗口、实例和设备用 `O5MWindow` 和 `O5MInstance`，神经帧的纹理长期存在、每帧 `importTexture` 导入，HUD 的混合用 `ColorBlend::Alpha`。对着假桥接和真帧回放开发。
+
 ## 12 月 7 日，周一（冲刺 1，第 1 天）
 
 ### 今天的三件事
