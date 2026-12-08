@@ -37,25 +37,38 @@ if(GIT_FOUND)
     endif()
 endif()
 
+# 协议和连接：渲染器和不开窗口的测试程序共用。
+add_library(penelopeia_net STATIC
+    src/net/Wire.cpp
+    src/net/NetClient.cpp
+)
+target_include_directories(penelopeia_net PUBLIC src)
+target_compile_options(penelopeia_net PRIVATE -Wall -Wextra)
+
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
-    src/net/Wire.cpp
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core glfw penelopeia_net)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
+# 两个测试程序由 mock/ 里的 Python 测试驱动，不开窗口。
 # 协议的对拍：C++ 这边解码 wire.py 编的消息，wire.py 解码 C++ 编的消息。
-# 测试本体是 mock/test_wire_cpp.py，这个程序是它调用的。
-add_executable(penelopeia_wire_test test/wire_test.cpp src/net/Wire.cpp)
-target_include_directories(penelopeia_wire_test PRIVATE src)
+add_executable(penelopeia_wire_test test/wire_test.cpp)
+target_link_libraries(penelopeia_wire_test PRIVATE penelopeia_net)
 target_compile_options(penelopeia_wire_test PRIVATE -Wall -Wextra)
+# 连接：对着假桥接连上、收发、退出。
+add_executable(penelopeia_net_test test/net_test.cpp)
+target_link_libraries(penelopeia_net_test PRIVATE penelopeia_net)
+target_compile_options(penelopeia_net_test PRIVATE -Wall -Wextra)
 
 enable_testing()
-add_test(NAME wire_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_wire_cpp.py)
-set_tests_properties(wire_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
+foreach(name wire net)
+    add_test(NAME ${name}_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_${name}_cpp.py)
+    set_tests_properties(${name}_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
+endforeach()
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)
