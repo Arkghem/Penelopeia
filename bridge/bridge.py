@@ -241,12 +241,21 @@ class BridgeServer:
         `summary` is what InputState.sample() appended to control.consumed: the six axes as
         top-level keys, `onset` None or {seq, slot, slot_vis, idx, idx_vis}. Queues the ACK."""
         self.stats["acks"] += 1
-        if summary["first"]:
+        # the first chunk of a rollout says so, except after the warm-up: its rollout's first chunk was
+        # never streamed, so the first ACK seen starts rollout 0
+        if summary["first"] or self.rollout == 0:
             self.rollout += 1
         self.acks[chunk] = (self.rollout - 1, summary)
         for k in list(self.acks)[:-4]:
             del self.acks[k]
         on = summary["onset"]
+        if on or any(summary[a] for a in wire.AXES) or summary["reset"]:
+            # what the model was given, once per chunk while there is input: to line up with the
+            # renderer's log of the key presses
+            log.info("ACK chunk=%d seq=%s forward=%+.2f strafe=%+.2f yaw=%+.2f onset=%s%s", chunk,
+                     on["seq"] if on else None, summary["forward"], summary["strafe"], summary["yaw"],
+                     f"slot {on['slot']}, frame {on['idx']}" if on else "none",
+                     " RESET" if summary["reset"] else "")
         flags = (wire.ACK_RESET if summary["reset"] else 0) | (wire.ACK_FIRST if summary["first"] else 0)
         return self._put_ctl(wire.encode_ack(
             chunk, on["seq"] if on else None, flags, t_sample_ns, summary["slot_ms"],

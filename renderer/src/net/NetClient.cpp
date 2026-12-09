@@ -256,7 +256,13 @@ void NetClient::disconnect(const std::string& reason) {
         ::shutdown(m_fd, SHUT_RDWR);
     }
     m_wake.notify_all();
-    if (wasConnected) {
+    bool stopping = false;
+    {
+        // 发了退出标志以后，桥接会先一步关掉连接：这是预料之中的，不算断线
+        const std::lock_guard lock(m_mutex);
+        stopping = m_stopping;
+    }
+    if (wasConnected && !stopping) {
         fprintf(stderr, "和 %s 的连接断了：%s\n", m_where.c_str(), reason.c_str());
         m_events->onDisconnected();
     }

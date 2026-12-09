@@ -347,7 +347,8 @@ class BridgeCase(unittest.TestCase):
         c.until(lambda: len(c.of(wire.T_ACK)) >= 2)
         self.assertEqual((c.of(wire.T_ACK)[1]["flags"], c.of(wire.T_ACK)[1]["onset"]),
                          (wire.ACK_RESET | wire.ACK_FIRST, None))
-        self.assertEqual((srv.rollout, srv.stats["acks"]), (1, 2))
+        self.assertEqual((srv.rollout, srv.stats["acks"]), (2, 2))   # two rollouts started, two samples
+        self.assertEqual((srv.acks[7][0], srv.acks[8][0]), (0, 1))    # the first ACK seen starts rollout 0
 
     def test_jpeg(self):
         try:
