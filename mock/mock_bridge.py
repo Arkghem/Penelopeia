@@ -14,6 +14,12 @@ Timing follows the engine (lingbot/play/live.py and control.py): a chunk takes `
 frames leave in groups of four (the first group about half way through the chunk), and input is
 sampled once per chunk start in the engine's default `history` mode, which costs every key one
 chunk period of lag.
+
+Camera poses are handled the way the engine's pipeline does: the newest CONTROL that carries four
+relative poses (the renderer's `--poses`) is used by the chunk that starts next and echoed in its
+ACK, and the card scrolls by those poses instead of by the keys. A reset, or `--rollout-frames`
+frames into a rollout, starts a new rollout: its first chunk has 13 frames, as the engine's has,
+and the stream's chunk number goes on.
 """
 from __future__ import annotations
 
@@ -68,6 +74,8 @@ class Config:
     include_warm: bool = False        # replay warm-up chunks too
     scene: str = "mock"
     prompt: str = ""
+    rollout_frames: int = 0          # end a rollout after this many frames and start a new one, as the
+                                     # engine does after --frame_num (361: about 22 s). 0: never
     seed: int = 1
 
     @property
@@ -143,6 +151,23 @@ class HistoryInput:
         self._t_sample = self._t_last
         self._reset = False
         self.seq = 0
+        self.pose_control: dict | None = None   # the latest CONTROL that carries poses, for the chunk that starts next
+        self._bad_poses = False
+
+    def take_poses(self):
+        """The poses the chunk that starts now is generated with, read the way the engine's pipeline
+        reads them: the newest CONTROL that carries poses, used once. (t_client, poses), or None when
+        the client only sends keys or sent a number of poses a chunk cannot use."""
+        m, self.pose_control = self.pose_control, None
+        if m is None:
+            return None
+        if m["n_poses"] != self.slots:
+            if not self._bad_poses:
+                self._bad_poses = True
+                log.warning("a CONTROL came with %d poses, not %d: that chunk is driven by the keys",
+                            m["n_poses"], self.slots)
+            return None
+        return m["t_client"], m["poses"]
 
     def update(self, keys, dx: float = 0.0, dy: float = 0.0, seq: int | None = None, reset: bool = False):
         now = self._clock()
@@ -323,7 +348,7 @@ class MockServer:
             cfg.codec = "jpeg" if s.get("codec") == "jpeg" else "raw"
             cfg.scene, cfg.prompt = s.get("scene", "replay"), s.get("prompt", "")
         self.stats = dict(clients=0, controls=0, frames_sent=0, chunks_sent=0, chunks_dropped=0,
-                          stalls=0, pings=0)
+                          stalls=0, pings=0, resets=0, pose_chunks=0)
         self.last_control: dict | None = None
         self.acks = collections.deque(maxlen=256)
         self._server = None
@@ -406,7 +431,11 @@ class MockServer:
                 task.cancel()
             results = await asyncio.gather(gen, rx, return_exceptions=True)
             for task, res in zip((gen, rx), results):
-                if isinstance(res, BaseException) and not isinstance(res, asyncio.CancelledError):
+                if isinstance(res, asyncio.CancelledError):
+                    continue
+                if isinstance(res, (ConnectionResetError, BrokenPipeError)):
+                    continue    # the peer went away; the other task can see it before its cancel() lands
+                if isinstance(res, BaseException):
                     log.error("%s failed for %s", task.get_name(), peer, exc_info=res)
             writer.close()
             try:
@@ -430,6 +459,8 @@ class MockServer:
                         self.last_control = m
                         inp.update(wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], seq=m["seq"],
                                    reset=bool(m["flags"] & wire.CTRL_RESET))
+                        if m["flags"] & wire.CTRL_POSES:
+                            inp.pose_control = m
                         if m["flags"] & wire.CTRL_QUIT:
                             stop.set()
                     elif t == wire.T_PING:
@@ -455,8 +486,12 @@ class MockServer:
         prev_start = None
         offset = 0.0
         t_stream = time.monotonic()
-        chunk = 0
+        chunk = 0                # the stream's chunk number: it goes on across rollouts, as the engine's does
+        rollout_chunk = 0        # the chunk's place in its rollout; 0 is the first, with the 1+4+4+4 layout
+        rollout_frames = 0
         while not stop.is_set() and (cfg.duration_s <= 0 or time.monotonic() - t_stream < cfg.duration_s):
+            if cfg.rollout_frames and rollout_frames >= cfg.rollout_frames:
+                rollout_chunk = 0        # the engine starts a new rollout after --frame_num frames
             plan = plan_chunk(rng, cfg.gen, cfg.jitter_ms, chunk, cfg.drop_every, cfg.stall_every,
                               cfg.stall_ms)
             if plan.stall_s > 0:
@@ -465,14 +500,30 @@ class MockServer:
                 if stop.is_set():
                     break
             t_start = time.monotonic()
-            axes, summary = inp.sample(chunk)  # the engine samples the input as the chunk starts
-            self._send_ack(writer, summary, t_start)
+            axes, summary = inp.sample(rollout_chunk)  # the engine samples the input as the chunk starts
+            summary["chunk"] = chunk                   # ...but the stream numbers chunks across rollouts
+            if summary["reset"] and rollout_chunk != 0:
+                rollout_chunk = 0        # R ends the rollout: this chunk is the first of the next one
+                self.stats["resets"] += 1
+            first = rollout_chunk == 0
+            summary["first"] = first
+            if first:
+                offset = 0.0             # a new rollout begins at its first frame, and so does the card
+                rollout_frames = 0
+            applied = inp.take_poses()   # (t_client, poses) when the client sent them, else None
+            if applied is not None:
+                if first:
+                    applied = (applied[0], [wire.IDENTITY_POSE] * cfg.latents)   # the anchor latent stands still
+                axes = [wire.pose_axes(p) for p in applied[1]]     # the card moves by the poses, not by the keys
+                summary["axes"] = {a: sum(x[a] for x in axes) / len(axes) for a in wire.AXES}
+                self.stats["pose_chunks"] += 1
+            self._send_ack(writer, summary, t_start, applied)
             idx, t_ready = 0, t_start
             if plan.drop:
                 self.stats["chunks_dropped"] += 1
                 await self._sleep(plan.gen_s, stop)
             else:
-                groups = chunk_groups(chunk, cfg.latents)
+                groups = chunk_groups(rollout_chunk, cfg.latents)
                 for j, n in enumerate(groups):
                     ready = t_start + plan.gen_s * (
                         cfg.first_frame_share + (1.0 - cfg.first_frame_share) * (j + 1) / len(groups))
@@ -491,6 +542,7 @@ class MockServer:
                     await writer.drain()
                 self.stats["frames_sent"] += idx
                 self.stats["chunks_sent"] += 1
+                rollout_frames += idx
             s_per_chunk = math.nan if prev_start is None else t_start - prev_start
             writer.write(wire.encode_stats(chunk, _ns(t_start), _ns(t_start + plan.gen_s * DIT_SHARE),
                                            _ns(t_ready), s_per_chunk, idx,
@@ -498,6 +550,7 @@ class MockServer:
             await writer.drain()
             prev_start = t_start
             chunk += 1
+            rollout_chunk += 1
         if not stop.is_set():
             writer.write(wire.encode_log("stream ended: duration reached"))
 
@@ -548,14 +601,17 @@ class MockServer:
             self.stats["frames_sent"] += len(payload)
             self.stats["chunks_sent"] += 1
 
-    def _send_ack(self, writer, summary: dict, t_sample: float):
+    def _send_ack(self, writer, summary: dict, t_sample: float, applied=None):
+        """`applied` is (t_client, poses) when the chunk was generated with the poses of a client's
+        CONTROL: the ACK echoes them."""
         on = summary["onset"]
         flags = (wire.ACK_RESET if summary["reset"] else 0) | (wire.ACK_FIRST if summary["first"] else 0)
+        echo = {} if applied is None else dict(applied_t_client=applied[0], poses=applied[1])
         writer.write(wire.encode_ack(summary["chunk"], on["seq"] if on else None, flags, _ns(t_sample),
                                      summary["slot_ms"], [summary["axes"][a] for a in wire.AXES],
                                      onset_slot=on["slot"] if on else None,
-                                     onset_idx=on["idx"] if on else None))
-        self.acks.append(summary)
+                                     onset_idx=on["idx"] if on else None, **echo))
+        self.acks.append(dict(summary, applied=applied))
 
     @staticmethod
     async def _sleep(seconds: float, stop: asyncio.Event):
@@ -595,6 +651,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--include-warm", action="store_true", default=Config.include_warm)
     p.add_argument("--scene", default=Config.scene)
     p.add_argument("--prompt", default=Config.prompt)
+    p.add_argument("--rollout-frames", type=int, default=Config.rollout_frames,
+                   help="end a rollout after this many frames and start a new one, as the engine does "
+                        "with its --frame_num (361 is about 22 s)")
     p.add_argument("--seed", type=int, default=Config.seed)
     p.add_argument("-v", "--verbose", action="store_true", help="log a status line every second")
     return p

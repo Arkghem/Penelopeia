@@ -6,6 +6,7 @@ when the two disagree, this file wins and PROTOCOL.md gets fixed.
 """
 from __future__ import annotations
 
+import math
 import struct
 import time
 
@@ -40,6 +41,11 @@ NONE_U16 = 0xFFFF
 NONE_U32 = 0xFFFFFFFF
 
 AXES = ("forward", "strafe", "vertical", "pitch", "yaw", "roll")
+
+# A latent at full rate turns 11.25 degrees (ROTATION_DEG_PER_S * SLOT_SECONDS of the engine's
+# CameraMotionPlanner) and moves 1: both sides of the bridge turn an applied pose back into axes with this.
+DEG_PER_LATENT = 11.25
+IDENTITY_POSE = [float(i // 4 == i % 4) for i in range(16)]   # row-major: the anchor latent of a rollout
 
 # Key names are the KeyboardEvent.code names the engine's InputState.KEY_AXES expects.
 # Both Shift keys share one bit.
@@ -221,6 +227,25 @@ def _flatten16(pose):
     if len(out) != 16:
         raise ProtocolError(f"a pose needs 16 numbers, got {len(out)}")
     return out
+
+
+def pose_axes(pose) -> dict:
+    """The six axes of one applied relative pose (16 numbers, row-major), in the engine's units: the
+    translation is (strafe, -vertical, forward) with 1 the full speed of a latent, and a full-rate
+    latent turns DEG_PER_LATENT. The rotation is read the way the engine builds it,
+    Rz(roll) @ Ry(yaw) @ Rx(-pitch). Values stay within -1 .. 1."""
+    m = [float(v) for v in _flatten16(pose)]
+
+    def unit(radians: float) -> float:
+        return max(-1.0, min(1.0, math.degrees(radians) / DEG_PER_LATENT))
+
+    def clip(v: float) -> float:
+        return max(-1.0, min(1.0, v))
+
+    return {"forward": clip(m[11]), "strafe": clip(m[3]), "vertical": clip(-m[7]),
+            "pitch": unit(math.atan2(m[9], m[10])),
+            "yaw": unit(math.atan2(-m[8], math.hypot(m[0], m[4]))),
+            "roll": unit(math.atan2(m[4], m[0]))}
 
 
 def decode(payload: bytes) -> dict:

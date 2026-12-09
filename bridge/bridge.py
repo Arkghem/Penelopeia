@@ -23,14 +23,17 @@ through its hooks:
   pose_provider  wrapped. The engine samples the input here at each chunk start. The wrapper stamps
                  t_sample and turns what the sample left in control.consumed into the ACK. It never
                  calls sample() itself: sample() consumes keys and mouse, so a second call would
-                 take the model's input away from it
+                 take the model's input away from it. When the newest CONTROL carries four poses
+                 (the renderer's --poses), the poses it returns are the client's instead of the
+                 engine's, and the ACK echoes them, so the client knows which window of camera
+                 motion the chunk was made from
   chunk_gate     wrapped: torch.cuda.empty_cache() at chunk 0 of every rollout
                  (data/metrics/2026-12-08_G1b_vram: 25 to 32 ms, and the card stays under 21 GB)
   throttle       not set in v0, as with the engine's default --surplus rate (B1)
 
 v0 sends frames as the engine produces them: no pacing, no throttle by the client's buffer depth,
-poses and pause are not handled. Frames from before the warm-up are dropped, as the engine's own
-play loop does.
+pause is not handled. Frames from before the warm-up are dropped, as the engine's own play loop
+does.
 
 Written against kaarelkaarelson/lingbot-world-v2-realtime at commit 89e8b7f.
 """
@@ -144,6 +147,7 @@ class BridgeServer:
         self.on_control = None       # callable(message): keys and mouse reach the engine's InputState here
         self.on_disconnect = None    # callable(): release the keys when a client goes away
         self.last_control = None     # the latest CONTROL, keys or not
+        self._pose_control = None    # the latest CONTROL that carries poses, for the chunk that starts next
         self.acks: dict[int, tuple] = {}   # chunk -> (rollout, summary) of the latest samples
         self.rollout = 0             # rollouts whose first chunk has been sampled so far
         self.dropped_chunks = 0      # whole chunks dropped from the send queue
@@ -161,7 +165,7 @@ class BridgeServer:
         self._frames = collections.deque()   # (chunk, is_frame, message): FRAME, then the chunk's STATS
         self._per_chunk = collections.Counter()   # frames of each chunk waiting in _frames, oldest first
         self._stop = threading.Event()
-        self._pause_warned = self._poses_warned = False
+        self._pause_warned = self._bad_poses_warned = False
 
     # --- lifecycle ---------------------------------------------------------
     @property
@@ -240,34 +244,58 @@ class BridgeServer:
             log.warning("send queue over %d frames: dropped chunk %d (%d frames)", self.queue_frames, old, dropped)
         return True
 
-    def note_ack(self, chunk: int, summary: dict, t_sample_ns: int) -> bool:
+    def take_pose_control(self, n_latents: int):
+        """The poses for the chunk that starts now, read the way the engine's pipeline reads them:
+        the newest CONTROL that carries poses, used once. None when the client only sends keys, or
+        sent a number of poses this chunk cannot use: the engine's own poses are used then."""
+        with self._cv:
+            m, self._pose_control = self._pose_control, None
+        if m is None:
+            return None
+        if len(m["poses"]) != n_latents:
+            if not self._bad_poses_warned:
+                self._bad_poses_warned = True
+                self.log(f"a CONTROL carried {len(m['poses'])} poses, not {n_latents}: that chunk was "
+                         "driven by the keys", LOG_WARN)
+            return None
+        return m
+
+    def note_ack(self, chunk: int, summary: dict, t_sample_ns: int, applied=None) -> bool:
         """Called on the engine's generation thread right after it sampled the input for `chunk`.
         `summary` is what InputState.sample() appended to control.consumed: the six axes as
-        top-level keys, `onset` None or {seq, slot, slot_vis, idx, idx_vis}. Queues the ACK."""
+        top-level keys, `onset` None or {seq, slot, slot_vis, idx, idx_vis}. `applied` is
+        (t_client, poses) when the chunk was generated with the poses of a client's CONTROL: the ACK
+        echoes them and its six axes come from them. Queues the ACK."""
         self.stats["acks"] += 1
         # the first chunk of a rollout says so, except after the warm-up: its rollout's first chunk was
         # never streamed, so the first ACK seen starts rollout 0
         if summary["first"] or self.rollout == 0:
             self.rollout += 1
-        self.acks[chunk] = (self.rollout - 1, summary)
+        axes = {a: summary[a] for a in wire.AXES}
+        echo = {}
+        if applied is not None:
+            each = [wire.pose_axes(p) for p in applied[1]]
+            axes = {a: sum(x[a] for x in each) / len(each) for a in wire.AXES}
+            echo = dict(applied_t_client=applied[0], poses=applied[1])
+        self.acks[chunk] = (self.rollout - 1, dict(summary, applied=applied, **axes))
         for k in list(self.acks)[:-4]:
             del self.acks[k]
         on = summary["onset"]
-        if on or any(summary[a] for a in wire.AXES) or summary["reset"]:
+        if on or any(axes.values()) or summary["reset"]:
             # what the model was given, once per chunk while there is input: to line up with the
             # renderer's log of the key presses
-            log.info("ACK chunk=%d seq=%s forward=%+.2f strafe=%+.2f yaw=%+.2f onset=%s%s", chunk,
-                     on["seq"] if on else None, summary["forward"], summary["strafe"], summary["yaw"],
+            log.info("ACK chunk=%d seq=%s forward=%+.2f strafe=%+.2f yaw=%+.2f onset=%s%s%s", chunk,
+                     on["seq"] if on else None, axes["forward"], axes["strafe"], axes["yaw"],
                      f"slot {on['slot']}, frame {on['idx']}" if on else "none",
-                     " RESET" if summary["reset"] else "")
+                     " RESET" if summary["reset"] else "", " poses" if applied is not None else "")
         flags = (wire.ACK_RESET if summary["reset"] else 0) | (wire.ACK_FIRST if summary["first"] else 0)
         return self._put_ctl(wire.encode_ack(
             chunk, on["seq"] if on else None, flags, t_sample_ns, summary["slot_ms"],
-            [summary[a] for a in wire.AXES],
+            [axes[a] for a in wire.AXES],
             onset_slot=on["slot"] if on else None, onset_idx=on["idx"] if on else None,
             onset_slot_vis=on.get("slot_vis") if on else None,
             onset_idx_vis=on.get("idx_vis") if on else None,
-            time_scale=summary.get("time_scale", 1.0)))
+            time_scale=summary.get("time_scale", 1.0), **echo))
 
     def _put_ctl(self, msg: bytes) -> bool:
         with self._cv:
@@ -409,9 +437,11 @@ class BridgeServer:
             if flags & wire.CTRL_PAUSE and not self._pause_warned:
                 self._pause_warned = True
                 self.log("pause is not handled by bridge v0: the picture freezes on your side only", LOG_WARN)
-            if m["poses"] and not self._poses_warned:
-                self._poses_warned = True
-                self.log("poses are not handled by bridge v0", LOG_WARN)
+            if flags & wire.CTRL_POSES:
+                # swapped out under the same lock by take_pose_control() on the engine's thread, so a
+                # CONTROL that arrives while that runs is kept for the next chunk, not lost
+                with self._cv:
+                    self._pose_control = m
         elif t == wire.T_LOG:
             log.info("client says: %s", m["text"])
 
@@ -500,7 +530,8 @@ class BridgeServer:
                 on = s["onset"]
                 rec["ack"] = dict(forward=round(s["forward"], 3), strafe=round(s["strafe"], 3),
                                   yaw=round(s["yaw"], 3), seq=s["seq"], reset=s["reset"],
-                                  onset=None if on is None else {k: on[k] for k in ("seq", "slot", "idx")})
+                                  onset=None if on is None else {k: on[k] for k in ("seq", "slot", "idx")},
+                                  poses=s["applied"] is not None)
             chunks_f.write(json.dumps(rec) + "\n")
         if self.stats["chunks"] % self.log_every == 0 or 0 < c["frames"] < c["produced"]:
             kb = f"{c['bytes'] / 1024.0 / c['frames']:.1f}" if c["frames"] else "-"
@@ -533,7 +564,8 @@ def build_source(args, out_dir):
     os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", os.path.join(cli.REPO, ".inductor_cache"))
     os.environ["PATH"] = "/usr/local/cuda/bin:" + os.environ.get("PATH", "")
     scene_dir = os.path.join(cli.REPO, cli.SCENES[args.scene])
-    prompt = args.prompt or open(os.path.join(scene_dir, "prompt.txt"), encoding="utf-8").read().strip()
+    with contextlib.closing(open(os.path.join(scene_dir, "prompt.txt"), encoding="utf-8")) as f:
+        prompt = args.prompt or f.read().strip()
 
     import torch
     from lingbot.play.control import InputState
@@ -568,6 +600,7 @@ def build_source(args, out_dir):
 def install_hooks(args, server: BridgeServer, src, control, torch):
     """Wrap the two hooks LiveSource left on the pipe. Both wrappers run on the engine's generation
     thread and only queue messages, never do I/O."""
+    import numpy as np
     pipe = src.pipe
     gate, provider = pipe.chunk_gate, pipe.pose_provider
 
@@ -583,13 +616,24 @@ def install_hooks(args, server: BridgeServer, src, control, torch):
 
     def pose_provider(chunk_id, n_latents):
         t_sample = wire.now_ns()
+        applied = None          # (t_client, poses) when this chunk is made with the poses of a client's CONTROL
         try:
-            return provider(chunk_id, n_latents)
+            rel = provider(chunk_id, n_latents)     # the engine samples the input here, or raises RolloutReset
+            ctl = server.take_pose_control(n_latents)
+            if ctl is not None:
+                poses = ctl["poses"]
+                if chunk_id == 0:
+                    # the first chunk of a rollout is the anchor. The engine only forces its first pose
+                    # to identity; the rest are replaced too, so both sides start from the same place.
+                    poses = [wire.IDENTITY_POSE] * n_latents
+                rel = np.asarray(poses, dtype=np.float32).reshape(n_latents, 4, 4)
+                applied = (ctl["t_client"], poses)
+            return rel
         finally:
             # the sample is logged whether or not this raised RolloutReset (a reset by the player);
             # chunks before the warm-up are not streamed, so they get no ACK either
             if control.consumed and control.consumed[-1][0] >= src.warm_chunks:
-                server.note_ack(*control.consumed[-1], t_sample_ns=t_sample)
+                server.note_ack(*control.consumed[-1], t_sample_ns=t_sample, applied=applied)
 
     pipe.chunk_gate, pipe.pose_provider = chunk_gate, pose_provider
 

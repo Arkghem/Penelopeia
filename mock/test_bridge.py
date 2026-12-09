@@ -12,6 +12,7 @@ import os
 import queue
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -234,16 +235,21 @@ class BridgeCase(unittest.TestCase):
         self.assertEqual(srv.last_control["seq"], 5)
         pong = c.of(wire.T_PONG)[0]      # decodes the very bytes that went out, so t_send matches
         self.assertEqual((pong["id"], pong["t_echo"]), (42, wire.decode(raw[4:])["t_send"]))
-        # pause and poses are not handled in v0: said once each, then left alone
+        # pause is not handled in v0: said once, then left alone. A CONTROL with one pose is kept for the
+        # chunk that starts next, which finds it is not four: said once too, and that chunk is on keys.
         eye = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]
         for _ in range(3):
             c.send(wire.encode_control(5, flags=wire.CTRL_PAUSE))
             c.send(wire.encode_control(5, poses=[eye]))
+        c.until(lambda: len(c.of(wire.T_LOG)) >= 1)
+        self.until(lambda: srv.last_control is not None and len(srv.last_control["poses"]) == 1)
+        self.assertIsNone(srv.take_pose_control(4))
         c.until(lambda: len(c.of(wire.T_LOG)) >= 2)
         time.sleep(0.1)
         texts = [m["text"] for m in c.of(wire.T_LOG)]
         self.assertEqual(len(texts), 2, texts)
         self.assertTrue(any("pause" in t for t in texts) and any("poses" in t for t in texts), texts)
+        self.assertIsNone(srv.take_pose_control(4))      # the three CONTROLs were one waiting pose at a time
 
     def test_disconnect_and_reconnect(self):
         srv = self.start()
@@ -350,6 +356,38 @@ class BridgeCase(unittest.TestCase):
         self.assertEqual((srv.rollout, srv.stats["acks"]), (2, 2))   # two rollouts started, two samples
         self.assertEqual((srv.acks[7][0], srv.acks[8][0]), (0, 1))    # the first ACK seen starts rollout 0
 
+    def test_ack_echoes_poses(self):
+        # The chunk takes the newest CONTROL that carries poses, once. Its ACK echoes that CONTROL's
+        # t_client and the poses, and its six axes come from the poses, not from the keys.
+        srv = self.start()
+        src = self.src
+        c, _ = self.connect()
+        summary = dict(forward=0.5, strafe=0.0, vertical=0.0, pitch=0.0, yaw=0.25, roll=0.0, seq=3, reset=False,
+                       first=False, slot_ms=250.0, time_scale=1.0, onset=None)
+        turn = [0.9807852804032304, 0.0, 0.19509032201612825, 0.0, 0.0, 1.0, 0.0, 0.0,
+                -0.19509032201612825, 0.0, 0.9807852804032304, 0.5, 0.0, 0.0, 0.0, 1.0]   # 11.25 degrees right, half speed
+        ahead = list(wire.IDENTITY_POSE)
+        ahead[11] = 0.25
+        poses = [list(wire.IDENTITY_POSE), ahead, turn, list(wire.IDENTITY_POSE)]
+        f32 = lambda v: struct.unpack("<f", struct.pack("<f", v))[0]
+        flat_poses = [[f32(v) for v in p] for p in poses]       # what the wire carries
+        for t_client in (111, 222):
+            c.send(wire.encode_control(6, poses=poses, t_client=t_client))
+        self.until(lambda: srv.last_control is not None and srv.last_control["t_client"] == 222)
+        taken = srv.take_pose_control(4)
+        self.assertEqual((taken["seq"], taken["t_client"], taken["poses"]), (6, 222, flat_poses))
+        self.assertIsNone(srv.take_pose_control(4))             # used once
+        srv.note_ack(7, summary, 123_456, applied=(taken["t_client"], taken["poses"]))
+        src.chunk(7)
+        c.until(lambda: len(c.of(wire.T_STATS)) >= 1)
+        a = c.of(wire.T_ACK)[0]
+        self.assertEqual((a["chunk"], a["applied_t_client"], a["poses"], a["onset_seq"]),
+                         (7, 222, flat_poses, wire.NONE_U32))
+        self.assertAlmostEqual(a["forward"], (0.0 + 0.25 + 0.5 + 0.0) / 4, places=6)   # from the poses, not 0.5 from the keys
+        self.assertAlmostEqual(a["yaw"], 0.25, places=6)
+        self.assertEqual((a["pitch"], a["roll"], a["slot_ms"]), (0.0, 0.0, 250.0))
+        self.assertEqual((srv.acks[7][1]["applied"], srv.stats["acks"]), ((222, flat_poses), 1))
+
     def test_jpeg(self):
         try:
             import PIL  # noqa: F401
@@ -374,10 +412,73 @@ class BridgeCase(unittest.TestCase):
             bridge.Encoder(64, 36, "h264")
 
 
+class StandInTests(unittest.TestCase):
+    def test_hooks_pass_the_client_poses_to_the_engine(self):
+        """install_hooks on the CPU stand-in, in this process: what the engine's pipeline gets back from
+        pipe.pose_provider is the client's poses while its newest CONTROL carries four, identity for the
+        first chunk of a rollout, and the ACK that follows echoes exactly what was handed over."""
+        if not (ENGINE / "lingbot" / "play" / "live.py").exists() or importlib.util.find_spec("torch") is None:
+            self.skipTest("needs the engine source and torch: the CPU stand-in of lingbot play")
+        if str(ENGINE) not in sys.path:
+            sys.path.insert(0, str(ENGINE))
+        import numpy as np
+        args = bridge.build_parser().parse_args(["--dry", "--dry-chunk-seconds", "0.05"])
+        src, control, torch = bridge.build_source(args, None)
+        server = bridge.BridgeServer(dict(width=832, height=464, fps=16, frames_per_chunk=16, scene="dry", prompt=""),
+                                     "127.0.0.1", 0, codec="raw", log_every=1000)
+        bridge.install_hooks(args, server, src, control, torch)
+        calls, acks = [], []
+
+        hook = src.pipe.pose_provider
+
+        def spy(chunk_id, n_latents):          # what the pipeline is handed, per chunk
+            rel = hook(chunk_id, n_latents)
+            calls.append((chunk_id, n_latents, rel.copy()))
+            return rel
+
+        real_note = server.note_ack
+
+        def note(chunk, summary, t_sample_ns, applied=None):
+            acks.append((chunk, summary["first"], applied))
+            return real_note(chunk, summary, t_sample_ns, applied=applied)
+
+        src.pipe.pose_provider = spy
+        server.note_ack = note
+        ahead = list(wire.IDENTITY_POSE)
+        ahead[11] = 0.25                                           # what the client asks for: a quarter speed
+        poses, sent = [ahead] * 4, {}
+        try:
+            deadline = time.monotonic() + 30
+            for f in src.frames():
+                if server._pose_control is None and src.ready.is_set():   # keep one waiting, as the renderer does
+                    t_client = wire.now_ns()
+                    sent[t_client] = poses
+                    server._handle(None, wire.decode(wire.encode_control(1, poses=poses, t_client=t_client)[4:]))
+                if len(acks) >= 7 or src.error is not None or time.monotonic() > deadline:   # into a second rollout
+                    break
+        finally:
+            src.close()
+            server.stop()
+        self.assertIsNone(src.error)
+        self.assertGreaterEqual(len(acks), 7, f"{len(calls)} chunks, {len(acks)} ACKs in 30 s")
+        self.assertEqual({c[1] for c in calls}, {4})                     # the pipeline asks for a chunk's four poses
+        want = np.asarray(poses, dtype=np.float32).reshape(4, 4, 4)
+        eye = np.repeat(np.eye(4, dtype=np.float32)[None], 4, axis=0)     # the anchor chunk: four identities
+        first = next(i for i, c in enumerate(calls) if np.array_equal(c[2], want))
+        for chunk_id, _, rel in calls[first:]:                           # from then on a CONTROL is always waiting
+            np.testing.assert_array_equal(rel, eye if chunk_id == 0 else want)
+        used = [(chunk, is_first, applied) for chunk, is_first, applied in acks if applied is not None]
+        self.assertGreaterEqual(len(used), 6)                            # at most the first streamed chunk had none
+        for chunk, is_first, applied in used:
+            self.assertIn(applied[0], sent)
+            self.assertEqual(applied[1], [wire.IDENTITY_POSE] * 4 if is_first else poses)
+        self.assertTrue(any(is_first for _, is_first, _ in used) and any(not is_first for _, is_first, _ in used))
+
+
 class DryRunTests(unittest.TestCase):
     def test_end_to_end_on_the_cpu_stand_in(self):
         """The whole bridge as a process: build_source, the hooks, ACKs from the real InputState,
-        the output files, both key modes, and a clean stop."""
+        the output files, both key modes, client poses on top of the keys, and a clean stop."""
         if not (ENGINE / "lingbot" / "play" / "live.py").exists() or importlib.util.find_spec("torch") is None:
             self.skipTest("needs the engine source and torch: the CPU stand-in of lingbot play")
         env = dict(os.environ)
@@ -415,9 +516,24 @@ class DryRunTests(unittest.TestCase):
                 time.sleep(0.02)
             c.until(lambda: len(c.of(wire.T_ACK)) >= n + 8, timeout=20)
             steered = c.of(wire.T_ACK)[n:]
+            n = len(c.of(wire.T_ACK))
+            # the same keys with poses on the CONTROL: the chunk is made from the poses, and the ACK
+            # says which CONTROL it took them from
+            slow = list(wire.IDENTITY_POSE)
+            slow[11] = 0.25                                           # a quarter speed, where the keys say run
+            sent = {}
+            end = time.monotonic() + 1.2
+            while time.monotonic() < end:
+                t_client = wire.now_ns()
+                sent[t_client] = [slow] * 4
+                c.send(wire.encode_control(1, wire.KEY_BITS["KeyW"] | wire.SHIFT_BIT, poses=[slow] * 4,
+                                           t_client=t_client))
+                time.sleep(0.02)
+            c.until(lambda: len(c.of(wire.T_ACK)) >= n + 8, timeout=20)
+            posed = c.of(wire.T_ACK)[n:]
             n = switch("script")
             c.until(lambda: len(c.of(wire.T_ACK)) >= n + 8, timeout=20)
-            return scripted, steered, c.of(wire.T_ACK)[n:]
+            return scripted, steered, posed, sent, c.of(wire.T_ACK)[n:]
 
         port, out = free_port(), tempfile.TemporaryDirectory()
         p = subprocess.Popen(
@@ -426,7 +542,7 @@ class DryRunTests(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             c = connect_when_up(port)
-            scripted, steered, back = drive(p, c)
+            scripted, steered, posed, sent, back = drive(p, c)
             c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
             stdout, stderr = p.communicate(timeout=30)
             c.close()
@@ -457,3 +573,24 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(all(a["flags"] & ~3 == 0 for a in acks))   # only RESET and FIRST are used
             chunks = [a["chunk"] for a in acks]
             self.assertEqual(chunks, sorted(set(chunks)))              # one per chunk, never going back
+        self.assertTrue(all(a["applied_t_client"] is None for a in steered), steered[:2])   # keys alone: no echo
+        slow = list(wire.IDENTITY_POSE)
+        slow[11] = 0.25
+
+        # with poses on the CONTROL they are what the chunk is made from (0.25, not the 1.0 the keys say),
+        # and each ACK names the CONTROL: one of ours, the newest when the chunk started
+        echoed = [a for a in posed if a["applied_t_client"] is not None]
+        self.assertGreaterEqual(len(echoed), 3, [(a["chunk"], a["forward"], a["applied_t_client"]) for a in posed])
+        for a in echoed:
+            self.assertIn(a["applied_t_client"], sent)
+            if a["flags"] & wire.ACK_FIRST:                            # a rollout's first chunk is the anchor
+                self.assertEqual((a["poses"], a["forward"]), ([wire.IDENTITY_POSE] * 4, 0.0))
+            else:
+                self.assertEqual((a["poses"], a["forward"]), ([slow] * 4, 0.25))
+        self.assertTrue(any(not (a["flags"] & wire.ACK_FIRST) for a in echoed))
+        # the chunks that started before the first CONTROL with poses arrived, and after the last one
+        # was used (each is used once): the keys alone, running
+        for a in posed:
+            if a["applied_t_client"] is None:
+                self.assertEqual(a["forward"], 1.0, a)
+        self.assertTrue(any(r["ack"]["poses"] for r in rows), "bridge_chunks.jsonl does not say which chunks used poses")

@@ -249,6 +249,12 @@ class PatternTests(unittest.TestCase):
         self.assertIn(rgb((240, 240, 240)) * 2, held)
 
 
+def pose(yaw_deg: float = 0.0, dz: float = 0.0) -> list[float]:
+    """A level camera's relative pose for one latent: a turn of yaw_deg about y and dz ahead."""
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    return [c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, dz, 0.0, 0.0, 0.0, 1.0]
+
+
 class Client:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
@@ -381,6 +387,111 @@ class StreamTests(ServerCase):
         self.assertGreater(ack["forward"], 0.0)
         self.assertEqual(ack["onset"]["idx"] % 4, 0)
         self.assertEqual(ack["onset"]["slot"], ack["onset"]["idx"] // 4)
+
+    async def send_poses(self, c: Client, poses, seconds: float) -> dict:
+        """CONTROLs with poses at 50 Hz, as the renderer sends them with --poses. Returns {t_client: poses}."""
+        sent = {}
+        loop = asyncio.get_running_loop()
+        end = loop.time() + seconds
+        while loop.time() < end:
+            t_client = wire.now_ns()
+            sent[t_client] = poses
+            c.writer.write(wire.encode_control(1, poses=poses, t_client=t_client))
+            await c.writer.drain()
+            await asyncio.sleep(0.02)
+        return sent
+
+    def stripe_step(self, frames, chunk: int, total: int) -> int | None:
+        """How far the card's stripes moved between frames 5 and 6 of `chunk`, in pixels. The offset the
+        card was drawn at is found by trying every multiple of the scroll speed."""
+        p = mock.SyntheticPattern(64, 36)
+        a = next(f for f in frames if (f["chunk"], f["idx"]) == (chunk, 5))
+        b = next(f for f in frames if (f["chunk"], f["idx"]) == (chunk, 6))
+        for o in range(0, p.period, 4):
+            if p.frame(chunk, 5, total, 0, float(o)) == a["data"]:
+                return next((step for step in (4, 8, 12)
+                             if p.frame(chunk, 6, total, 0, float(o + step)) == b["data"]), None)
+        return None
+
+    async def test_poses_drive_the_card_and_are_echoed(self):
+        # The newest CONTROL that carries four poses is what the chunk that starts next is made from:
+        # the ACK echoes it and the card scrolls by the poses, though no key is held.
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=160)
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 4)
+        await asyncio.sleep(0.08)                                  # into chunk 4: the next one to start is 5
+        ahead = list(wire.IDENTITY_POSE)
+        ahead[11] = 0.5                                             # half speed ahead, no turn
+        poses = [ahead] * 4
+        sent = await self.send_poses(c, poses, 1.0)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 7)        # chunks 5 and 6 are out
+        acks = {a["chunk"]: a for a in c.of(wire.T_ACK)}
+        for chunk in (5, 6):
+            a = acks[chunk]
+            self.assertIn(a["applied_t_client"], sent)            # the CONTROL that was the newest when it started
+            self.assertEqual(a["poses"], poses)                   # echoed as they were applied
+            self.assertAlmostEqual(a["forward"], 0.5, places=6)   # the six axes come from the poses
+            self.assertEqual(a["yaw"], 0.0)
+        self.assertEqual(self.srv.last_control["keys"], 0)
+        self.assertGreaterEqual(self.srv.stats["pose_chunks"], 2)
+        frames = c.of(wire.T_FRAME)
+        self.assertEqual(self.stripe_step(frames, 1, 16), 4)      # keys alone, nothing held: the card crawls
+        for chunk in (5, 6):
+            self.assertEqual(self.stripe_step(frames, chunk, 16), 8)   # half speed ahead is twice that
+
+    async def test_reset_starts_a_new_rollout(self):
+        # R ends the rollout. The chunk that follows is the first of a new one: 13 frames, ACK with
+        # RESET and FIRST, identity poses whatever the CONTROL asked for, and the card back at its
+        # first frame. The stream's chunk number goes on.
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=80)
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+        ahead = list(wire.IDENTITY_POSE)
+        ahead[11] = 0.5
+        c.writer.write(wire.encode_control(1, flags=wire.CTRL_RESET, poses=[ahead] * 4, t_client=777))
+        await c.writer.drain()
+        await c.until(lambda: any(a["flags"] & wire.ACK_RESET for a in c.of(wire.T_ACK)))
+        acks = c.of(wire.T_ACK)
+        i = next(i for i, a in enumerate(acks) if a["flags"] & wire.ACK_RESET)
+        a = acks[i]
+        k = a["chunk"]
+        self.assertIn(k, (3, 4))                                   # the chunk that started after R reached the server
+        self.assertEqual(a["flags"], wire.ACK_RESET | wire.ACK_FIRST)
+        self.assertEqual((a["applied_t_client"], a["poses"], a["forward"]), (777, [wire.IDENTITY_POSE] * 4, 0.0))
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= k + 2)    # the chunk after the new rollout's first
+        frames = c.of(wire.T_FRAME)
+        self.assertEqual([f["idx"] for f in frames if f["chunk"] == k], list(range(13)))   # 1+4+4+4
+        self.assertEqual([s["frames"] for s in c.of(wire.T_STATS) if s["chunk"] == k], [13])
+        self.assertEqual(len([f for f in frames if f["chunk"] == k + 1]), 16)
+        after = next(x for x in c.of(wire.T_ACK) if x["chunk"] == k + 1)
+        self.assertEqual((after["flags"] & wire.ACK_FIRST, after["applied_t_client"]), (0, None))   # poses were used once
+        p = mock.SyntheticPattern(64, 36)
+        first = next(f for f in frames if (f["chunk"], f["idx"]) == (k, 1))
+        self.assertEqual(first["data"], p.frame(k, 1, 13, 0, 8.0))  # one base step per frame from where the stream began
+        self.assertEqual((self.srv.stats["resets"], self.srv.stats["pose_chunks"]), (1, 1))
+
+    async def test_rollout_ends_after_rollout_frames(self):
+        # Like the engine after --frame_num: 13 + 16 frames is past 20, so every second chunk starts a rollout
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=20, rollout_frames=20)
+        c = await self.connect(port)
+        await c.until(lambda: len(c.of(wire.T_STATS)) >= 5)
+        stats, acks = c.of(wire.T_STATS), c.of(wire.T_ACK)
+        self.assertEqual([s["frames"] for s in stats[:5]], [13, 16, 13, 16, 13])
+        self.assertEqual([s["chunk"] for s in stats[:5]], [0, 1, 2, 3, 4])          # the number goes on
+        self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in acks[:5]], [True, False, True, False, True])
+        self.assertEqual(self.srv.stats["resets"], 0)                              # nobody pressed R
+
+    async def test_poses_with_the_wrong_count_are_not_used(self):
+        port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=60)
+        c = await self.connect(port)
+        c.writer.write(wire.encode_control(1, poses=[wire.IDENTITY_POSE] * 2, t_client=5))
+        await c.writer.drain()
+        with self.assertLogs(mock.log, level="WARNING") as logs:       # said once
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 4)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("2 poses", logs.output[0])
+        self.assertTrue(all(a["applied_t_client"] is None for a in c.of(wire.T_ACK)))   # that chunk was on keys
+        self.assertEqual(self.srv.stats["pose_chunks"], 0)
 
     async def test_drop_every(self):
         port = await self.start(width=64, height=36, fps=100, frames_per_chunk=16, gen_ms=160, drop_every=3)
