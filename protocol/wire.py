@@ -91,6 +91,7 @@ _HELLO = struct.Struct("<HHHfHBBqqHH")   # fps is a float: the stream may play a
 _FRAME = struct.Struct("<IHHHHBBqqqI")
 _STATS = struct.Struct("<IqqqqfIIIII")
 _ACK = struct.Struct("<IIBBBBBqf6ff")
+_ACK_ECHO = struct.Struct("<qB")   # the echo after the fixed part: applied_t_client, n_poses; then n_poses poses
 _CONTROL = struct.Struct("<IqHHffBBH")
 _POSE = struct.Struct("<16f")
 _PING = struct.Struct("<qI")
@@ -153,15 +154,30 @@ def encode_stats(chunk: int, t_gen_start: int, t_dit_end: int, t_decode_end: int
 def encode_ack(chunk: int, onset_seq: int | None, flags: int, t_sample: int, slot_ms: float,
                axes, onset_slot: int | None = None, onset_idx: int | None = None,
                onset_slot_vis: int | None = None, onset_idx_vis: int | None = None,
-               time_scale: float = 1.0) -> bytes:
-    return _msg(T_ACK, _ACK.pack(
+               time_scale: float = 1.0, applied_t_client: int | None = None, poses=None) -> bytes:
+    """poses: the relative poses this chunk was generated with, when they came from the client's
+    CONTROL. applied_t_client is the t_client of that CONTROL: the client's next window of camera
+    motion starts where this one ended. Without poses the ACK is the fixed 53 bytes and has no echo,
+    which is what the receiver expects when the client only sends keys."""
+    body = _ACK.pack(
         chunk,
         NONE_U32 if onset_seq is None else onset_seq, flags,
         NONE_U8 if onset_slot is None else onset_slot,
         NONE_U8 if onset_slot_vis is None else onset_slot_vis,
         NONE_U8 if onset_idx is None else onset_idx,
         NONE_U8 if onset_idx_vis is None else onset_idx_vis,
-        t_sample, slot_ms, *[float(a) for a in axes], time_scale))
+        t_sample, slot_ms, *[float(a) for a in axes], time_scale)
+    flat = []
+    n = 0
+    for pose in poses or ():
+        flat.extend(float(v) for v in _flatten16(pose))
+        n += 1
+    if n:
+        if applied_t_client is None:
+            raise ProtocolError("an ACK that echoes poses needs applied_t_client, the t_client of the "
+                                "CONTROL the poses came from")
+        body += _ACK_ECHO.pack(int(applied_t_client), n) + struct.pack("<%df" % (16 * n), *flat)
+    return _msg(T_ACK, body)
 
 
 def encode_control(seq: int, keys: int = 0, dx: float = 0.0, dy: float = 0.0, flags: int = 0,
@@ -236,6 +252,18 @@ def decode(payload: bytes) -> dict:
             m["onset"] = {k[6:]: (None if m[k] == NONE_U8 else m[k])
                           for k in ("onset_slot", "onset_idx", "onset_slot_vis", "onset_idx_vis")}
             m["onset"]["seq"] = m["onset_seq"]
+        # Bytes after the fixed part are the echo: this chunk was generated with the poses of a
+        # client CONTROL. Decided by length, so an ACK from a server that only knows keys is 53 bytes.
+        o = _ACK.size
+        m["applied_t_client"], m["n_poses"], m["poses"] = None, 0, []
+        if len(body) >= o + _ACK_ECHO.size:
+            applied, n = _ACK_ECHO.unpack_from(body, o)
+            o += _ACK_ECHO.size
+            poses = []
+            for _ in range(n):
+                poses.append(list(_POSE.unpack_from(body, o)))
+                o += _POSE.size
+            m["applied_t_client"], m["n_poses"], m["poses"] = applied, n, poses
     elif mtype == T_CONTROL:
         m.update(zip(_CONTROL_F, _CONTROL.unpack_from(body, 0)))
         poses = []

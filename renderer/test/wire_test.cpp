@@ -131,6 +131,14 @@ void fields(const wire::Ack& m, Line& line) {
         line.field(axes[i], m.axes[static_cast<size_t>(i)]);
     }
     line.field("time_scale", m.timeScale);
+    // 回显：位姿像 CONTROL 一样印成平的；没有回显时 applied_t_client 是 null、poses 是空数组
+    line.raw("applied_t_client", m.appliedTClient ? std::to_string(*m.appliedTClient) : "null");
+    std::string poses = "[";
+    for (size_t i = 0; i < m.poses.size(); ++i) {
+        if (i) poses += ",";
+        poses += jsonFloat(m.poses[i]);
+    }
+    line.field("n_poses", static_cast<unsigned long long>(m.poses.size() / 16)).raw("poses", poses + "]");
 }
 
 void fields(const wire::Control& m, Line& line) {

@@ -22,7 +22,7 @@
 在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，41 条，约 20 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，42 条，约 20 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded

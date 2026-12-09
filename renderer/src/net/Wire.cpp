@@ -59,6 +59,9 @@ public:
         return out;
     }
 
+    // 固定部分后面还剩多少字节
+    size_t left(void) const { return m_left; }
+
 private:
     const uint8_t* m_p;
     size_t m_left;
@@ -172,6 +175,16 @@ Message decode(const uint8_t* payload, size_t size) {
                 m.onsetSlotVis = orNone(slotVis);
                 m.onsetIdx = orNone(idx);
                 m.onsetIdxVis = orNone(idxVis);
+            }
+            // 固定部分后面还有字节就是回显：这个 chunk 用的是客户端 CONTROL 里的位姿。
+            // 有没有按长度判断，和 wire.decode 一样。
+            if (c.left() > 0) {
+                m.appliedTClient = c.take<int64_t>();
+                const uint8_t nPoses = c.take<uint8_t>();
+                m.poses.resize(static_cast<size_t>(nPoses) * 16);
+                for (float& value : m.poses) {
+                    value = c.take<float>();
+                }
             }
             return m;
         }

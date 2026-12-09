@@ -9,6 +9,7 @@ import json
 import math
 import random
 import statistics
+import struct
 import sys
 import tempfile
 import unittest
@@ -69,6 +70,31 @@ class WireTests(unittest.TestCase):
         none = wire.decode(body(wire.encode_ack(5, None, 0, 200, 250.0, [0] * 6)))
         self.assertIsNone(none["onset"])
         self.assertEqual(none["onset_seq"], wire.NONE_U32)
+
+    def test_ack_echo(self):
+        # A chunk generated with the poses of a client CONTROL echoes them and that CONTROL's t_client,
+        # so the client knows where its next window of camera motion starts. A server that only knows
+        # keys sends the fixed 53 bytes; whether there is an echo is read off the length.
+        eye = [[float(i == j) for j in range(4)] for i in range(4)]
+        poses = [[float(i + 16 * k) / 8 for i in range(16)] for k in range(4)]   # multiples of 1/8 are exact in float32
+        m = wire.decode(body(wire.encode_ack(10, 77, wire.ACK_FIRST, 100, 250.0, [0.5, 0, 0, 0, 0, 0],
+                                             applied_t_client=-98_765_432_109, poses=poses)))
+        self.assertEqual(m["applied_t_client"], -98_765_432_109)
+        self.assertEqual((m["n_poses"], m["poses"]), (4, poses))
+        self.assertEqual((m["forward"], m["onset"]["seq"], m["flags"]), (0.5, 77, wire.ACK_FIRST))   # the fixed part is where it was
+        fixed = lambda **kw: body(wire.encode_ack(10, 77, 0, 100, 250.0, [0] * 6, **kw))[wire._HEAD.size:]   # without the common header
+        self.assertEqual(len(fixed(applied_t_client=5, poses=poses)), 53 + 9 + 4 * 64)
+        self.assertEqual(len(fixed()), 53)                                   # no echo for a keys-only server
+        single = wire.decode(body(wire.encode_ack(6, None, 0, 200, 250.0, [0] * 6, applied_t_client=1, poses=[eye])))
+        eye_flat = [v for row in eye for v in row]
+        self.assertEqual((single["n_poses"], single["poses"]), (1, [eye_flat]))   # each pose is flat, like CONTROL's
+        plain = wire.decode(body(wire.encode_ack(5, None, 0, 200, 250.0, [0] * 6)))
+        self.assertEqual((plain["applied_t_client"], plain["n_poses"], plain["poses"]), (None, 0, []))
+        # an echo with fewer bytes than its poses says so; poses without the CONTROL they came from are a bug
+        with self.assertRaises(struct.error):
+            wire.decode(wire._HEAD.pack(wire.VERSION, wire.T_ACK, 0) + fixed() + wire._ACK_ECHO.pack(5, 4) + bytes(64))
+        with self.assertRaises(wire.ProtocolError):
+            wire.encode_ack(5, None, 0, 200, 250.0, [0] * 6, poses=poses)
 
     def test_control_roundtrip_with_poses(self):
         eye = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]

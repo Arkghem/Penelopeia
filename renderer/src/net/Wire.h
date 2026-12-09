@@ -127,6 +127,9 @@ struct Ack {
     float slotMs = 0.0f;
     std::array<float, 6> axes{};   // forward、strafe、vertical、pitch、yaw、roll
     float timeScale = 1.0f;
+    // 回显：这个 chunk 用的是客户端 CONTROL 里的位姿时才有，客户端只发按键时是空的。
+    std::optional<int64_t> appliedTClient;   // 那条 CONTROL 的 t_client，客户端时钟
+    std::vector<float> poses;                // 引擎实际用的相对位姿，每个 latent 16 个数，和 Control 一样是平的
 };
 
 struct Control {

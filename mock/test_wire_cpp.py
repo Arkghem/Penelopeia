@@ -50,6 +50,8 @@ def as_cpp(m: dict) -> dict:
         for key in ("onset_slot", "onset_slot_vis", "onset_idx", "onset_idx_vis"):
             if out[key] is None:
                 out[key] = wire.NONE_U8
+        out["n_poses"] = len(out["poses"])
+        out["poses"] = [f32(v) for pose in out["poses"] for v in pose]     # the echo's poses, flat like CONTROL's
     elif m["type"] == wire.T_CONTROL:
         out["poses"] = [f32(v) for pose in out["poses"] for v in pose]     # the C++ stores them flat
     elif "raw" in out:
@@ -123,6 +125,8 @@ class CppWireTests(unittest.TestCase):
             wire.encode_ack(9, None, 0, 42, 62.5, axes),
             wire.encode_ack(9, 77, wire.ACK_RESET | wire.ACK_FIRST, 42, 62.5, axes, onset_slot=2,
                             onset_idx=5, onset_slot_vis=1, onset_idx_vis=9, time_scale=0.9),
+            wire.encode_ack(10, 77, wire.ACK_FIRST, 42, 62.5, axes, applied_t_client=-98_765_432_109,
+                            poses=[[i * 0.25 - 3.0 for i in range(16)], [float(i == j) for i in range(4) for j in range(4)]]),
             wire.encode_control(5, keys=keys, dx=1.5, dy=-2.25, flags=wire.CTRL_RESET, buffer_depth=8,
                                 t_client=123456789),
             wire.encode_control(6, poses=[list(range(16)), [i * 0.5 for i in range(16)]], t_client=1),
@@ -167,6 +171,10 @@ class CppWireTests(unittest.TestCase):
             "wrong version": wire._LEN.pack(3) + b"\x02\x01\x00",
             "shorter than the header": wire._LEN.pack(2) + b"\x01\x02",
             "shorter than its fields": wire._msg(wire.T_PONG, b"\x00" * 10),
+            # the ACK echo says four poses but carries one
+            "ack echo shorter than its poses": wire._msg(
+                wire.T_ACK, body(wire.encode_ack(3, None, 0, 1, 250.0, [0] * 6))[wire._HEAD.size:]
+                + wire._ACK_ECHO.pack(5, 4) + bytes(64)),
             "over the payload limit": wire._LEN.pack(wire.MAX_PAYLOAD + 1),
         }
         for name, stream in cases.items():
