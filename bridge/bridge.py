@@ -435,6 +435,7 @@ class BridgeServer:
                     continue
                 if t_serve is None:
                     t_serve = time.monotonic()
+                    log.warning("warm-up done at chunk %d: streaming from now on", f.chunk)
                     self.log("warm-up done: streaming now")
                 if cur is None or f.chunk != cur["chunk"]:
                     if cur is not None:
@@ -675,7 +676,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keys", choices=("script", "client"), default="script",
                    help="script: W for 0.4 s every 2.5 s, the headless schedule of lingbot play; "
                         "client: the keys and mouse the renderer sends. SIGUSR1 switches between "
-                        "them while the bridge runs (pkill -USR1 -f bridge.py)")
+                        "them while the bridge runs (pkill -USR1 -f \"[b]ridge.py\")")
     p.add_argument("--codec", choices=("raw", "jpeg"), default="jpeg")
     p.add_argument("--jpeg-quality", type=int, default=75)
     p.add_argument("--jpeg-subsampling", choices=tuple(SUBSAMPLING), default="4:2:0")
