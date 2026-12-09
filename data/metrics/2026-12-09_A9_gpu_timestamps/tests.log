@@ -1,0 +1,26 @@
+=== 2026-12-09 18:41:49 ctest（提交 3803f2a 的代码）===
+    Start 2: net_cpp
+2/8 Test #2: net_cpp ..........................   Passed    1.51 sec
+    Start 3: camera_cpp
+3/8 Test #3: camera_cpp .......................   Passed    0.11 sec
+    Start 4: pacer
+4/8 Test #4: pacer ............................   Passed    0.00 sec
+    Start 5: camera
+5/8 Test #5: camera ...........................   Passed    0.01 sec
+    Start 6: framebuffer
+6/8 Test #6: framebuffer ......................   Passed    0.04 sec
+    Start 7: decoder
+7/8 Test #7: decoder ..........................   Passed    0.08 sec
+    Start 8: gpu_timer
+8/8 Test #8: gpu_timer ........................   Passed    1.77 sec
+
+100% tests passed out of 8
+
+Total Test time (real) =   3.73 sec
+
+=== python3 -m unittest discover -s mock ===
+..................................
+----------------------------------------------------------------------
+Ran 48 tests in 35.578s
+
+OK

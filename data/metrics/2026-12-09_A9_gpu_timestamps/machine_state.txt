@@ -21,3 +21,12 @@ Now drawing from 'Battery Power'
 自旋 3 秒：最大间隔 2.196 毫秒；超过 1 毫秒的间隔 2 次，合计 3.6 毫秒
 --- 只做 sleep_until 的 60 Hz 空循环
 sleep_until           ：235 拍，p50 0.00 p95 105.55 p99 114.45 最大 115.55 毫秒
+
+== 2026-12-09 18:41:34 跑端到端这一组时的负载 ==
+ -InternalBattery-0 (id=7143523)	60%; discharging; 2:25 remaining present: true
+  PID  %CPU COMM
+ 8541  46.1 /Users/cuishiyue/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app/Contents/MacOS/Slay the Spire 2
+  167  41.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 1109  31.0 /Library/Input Methods/BaiduIM.app/Contents/MacOS/BaiduIM
+17374  15.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+55083   7.8 nvim
