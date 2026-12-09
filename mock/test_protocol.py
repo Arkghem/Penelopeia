@@ -124,9 +124,25 @@ class WireTests(unittest.TestCase):
     def test_key_bits(self):
         self.assertEqual(wire.keys_to_bits(["KeyW", "ShiftRight"]),
                          wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"])
-        self.assertEqual(wire.bits_to_keys(wire.KEY_BITS["ShiftRight"]), {"Shift"})
+        # both Shift names are one bit on the wire, and that bit names both of them: the engine's
+        # InputState only knows ShiftLeft and ShiftRight, so a bare "Shift" would never make it run
+        self.assertEqual(wire.keys_to_bits(["ShiftLeft", "ShiftRight"]), 1 << 10)
+        self.assertEqual(wire.bits_to_keys(wire.KEY_BITS["ShiftRight"]), {"ShiftLeft", "ShiftRight"})
         self.assertEqual(wire.bits_to_keys(wire.keys_to_bits(["KeyA", "ArrowUp", "not-a-key"])),
                          {"KeyA", "ArrowUp"})
+
+    def test_shift_runs(self):
+        # the engine scales walking by 0.5 and running by 1.0 (WALK_SCALE); Shift selects the run.
+        # InputState averages over the time a key was held, so each key is held for a whole chunk.
+        for shift, expected in (("ShiftLeft", 1.0), ("ShiftRight", 1.0), (None, 0.5)):
+            t = [100.0]
+            inp = mock.HistoryInput(4, clock=lambda: t[0])
+            keys = {"KeyW"} | ({shift} if shift else set())
+            for _ in range(4):
+                inp.update(keys)
+                t[0] += 0.25
+            slots, summary = inp.sample(0)
+            self.assertAlmostEqual(summary["axes"]["forward"], expected, msg=str(shift))
 
 
 class PlannerAndInputTests(unittest.TestCase):

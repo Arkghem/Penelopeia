@@ -278,7 +278,7 @@ class SyntheticPattern:
         slot = (self.w - 16) / len(self.KEY_ORDER)
         bw = max(2, int(slot) - 6)
         for i, name in enumerate(self.KEY_ORDER):
-            bit = wire.KEY_BITS["ShiftLeft"] if name == "Shift" else wire.KEY_BITS[name]
+            bit = wire.SHIFT_BIT if name == "Shift" else wire.KEY_BITS[name]
             if keys_bits & bit:
                 x0 = min(8 + int(i * slot) + 3, self.w - bw)
                 ba[3 * x0:3 * (x0 + bw)] = bytes(self.KEY_COLOUR[name]) * bw

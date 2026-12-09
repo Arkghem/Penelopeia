@@ -49,8 +49,8 @@ KEY_BITS = {
     "ArrowUp": 1 << 6, "ArrowDown": 1 << 7, "ArrowLeft": 1 << 8, "ArrowRight": 1 << 9,
     "ShiftLeft": 1 << 10, "ShiftRight": 1 << 10,
 }
-KEY_NAMES = {(1 << 10): "Shift"}
-KEY_NAMES.update({bit: name for name, bit in KEY_BITS.items() if bit != (1 << 10)})
+SHIFT_BIT = 1 << 10
+KEY_NAMES = {bit: name for name, bit in KEY_BITS.items() if bit != SHIFT_BIT}
 
 AXIS_OF_KEY = {
     "KeyW": ("forward", 1.0), "KeyS": ("forward", -1.0),
@@ -70,11 +70,19 @@ def now_ns() -> int:
 
 
 def keys_to_bits(keys) -> int:
-    return sum(KEY_BITS[k] for k in keys if k in KEY_BITS)
+    bits = 0
+    for k in keys:
+        bits |= KEY_BITS.get(k, 0)
+    return bits
 
 
 def bits_to_keys(bits: int) -> set[str]:
-    return {name for bit, name in KEY_NAMES.items() if bits & bit}
+    keys = {name for bit, name in KEY_NAMES.items() if bits & bit}
+    if bits & SHIFT_BIT:
+        # InputState only knows ShiftLeft and ShiftRight (there is no KeyboardEvent.code "Shift"), so
+        # the shared bit names both and a consumer takes their maximum.
+        keys.update(("ShiftLeft", "ShiftRight"))
+    return keys
 
 
 _LEN = struct.Struct("<I")
