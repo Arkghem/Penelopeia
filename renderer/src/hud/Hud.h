@@ -75,6 +75,15 @@ struct HudData {
     uint16_t heldKeys = 0;
     float mouseDx = 0.0f;
     float mouseDy = 0.0f;
+
+    // 7. 相机：玩家此刻的朝向，和上屏的这一帧生成时的朝向（来自 ACK 的回显，未知时 hasFramePose 为 false）
+    bool posesEnabled = false;
+    double camYawDeg = 0.0;
+    double camPitchDeg = 0.0;
+    bool hasFramePose = false;
+    double frameYawDeg = 0.0;
+    double framePitchDeg = 0.0;
+    double poseDeltaDeg = 0.0;
 };
 
 class Hud {

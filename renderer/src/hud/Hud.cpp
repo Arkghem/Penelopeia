@@ -368,7 +368,28 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
         ImGui::Text("%s", m_hasCjkFont ? "等待 ACK..." : "waiting for ACK...");
     }
 
-    // 7. 帮助
+    // 7. 相机：玩家此刻的朝向，和上屏的这一帧生成时的朝向。两者之差是重投影要盖住的角度。
+    //    面板宽 312 点，放不下一行，分两行。
+    drawSectionLabel(m_hasCjkFont ? "相机" : "Camera");
+    {
+        const char* deg = m_hasCjkFont ? "\xc2\xb0" : "";     // 度的符号；默认字体里没有
+        char line[160];
+        std::snprintf(line, sizeof(line), m_hasCjkFont ? "玩家 Y%+7.1f%s P%+6.1f%s" : "player Y%+7.1f%s P%+6.1f%s",
+                      data.camYawDeg, deg, data.camPitchDeg, deg);
+        ImGui::Text("%s", line);
+        if (data.hasFramePose) {
+            std::snprintf(line, sizeof(line),
+                          m_hasCjkFont ? "帧   Y%+7.1f%s P%+6.1f%s | 差 %5.1f%s"
+                                       : "frame  Y%+7.1f%s P%+6.1f%s | gap %5.1f%s",
+                          data.frameYawDeg, deg, data.framePitchDeg, deg, data.poseDeltaDeg, deg);
+        } else {
+            std::snprintf(line, sizeof(line),
+                          m_hasCjkFont ? "帧的位姿要开 --poses" : "frame poses need --poses");
+        }
+        ImGui::Text("%s", line);
+    }
+
+    // 8. 帮助
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f),
                        m_hasCjkFont ? "H HUD  Space 暂停  R 重开  Esc 退出"

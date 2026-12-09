@@ -69,7 +69,15 @@ public:
     void update(int64_t nowNs, uint16_t keys, float dx, float dy);
 
     // 回到锚点位姿（一轮生成从这里开始），历史也从这一刻重新开始。
-    void reset(int64_t nowNs);
+    // rollout 是新一轮的编号，和 EngineTrack 的数法一样。它和相机现在所在的基准不同时，归零前的
+    // 位姿记下来：poseInBase 靠它把相机换算回之前各轮的基准里。
+    void reset(int64_t nowNs, uint32_t rollout = 0);
+
+    // 此刻的相机在第 rollout 轮的基准里的位姿。一轮生成的第一个 chunk 的 ACK 比画面回到首帧早
+    // 一秒多，这期间上屏的还是上一轮的帧；拿相机和那种帧比，要先换回上一轮的基准。
+    glm::dmat4 poseInBase(uint32_t rollout) const;
+
+    uint32_t rollout(void) const { return m_rollout; }
 
     glm::dmat4 pose(void) const { return m_pose; }        // 此刻的 c2w
     glm::dvec3 position(void) const { return glm::dvec3(m_pose[3]); }
@@ -94,7 +102,13 @@ private:
         glm::dmat4 pose;
     };
 
+    struct Base {
+        uint32_t rollout;          // 进入的是第几轮
+        glm::dmat4 poseBefore;     // 进入之前相机的位姿，在上一轮的基准里
+    };
+
     static constexpr size_t kMaxSamples = 4096;
+    static constexpr size_t kMaxBases = 8;
     static constexpr int64_t kHistoryNs = 8 * kNsPerSecond;
 
     void step(int64_t nowNs, double dt, uint16_t keys, float dx, float dy);
@@ -106,6 +120,8 @@ private:
     glm::dvec3 m_springX{ 0.0 };                      // 平移三个轴：当前值
     glm::dvec3 m_springV{ 0.0 };                      // 和它的速度
     glm::dvec2 m_turnRate{ 0.0 };                     // 每秒多少度：yaw、pitch，给 axes() 用
+    uint32_t m_rollout = 0;                          // 相机现在在第几轮的基准里
+    std::deque<Base> m_bases;
     int64_t m_lastNs = 0;
     bool m_started = false;
     std::deque<Sample> m_history;

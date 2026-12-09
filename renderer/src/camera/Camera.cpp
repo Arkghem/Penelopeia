@@ -80,7 +80,16 @@ glm::dmat4 deltaFromAxes(const Axes& axes, double seconds) {
 
 ClientCamera::ClientCamera(const Config& config) : m_config(config) {}
 
-void ClientCamera::reset(int64_t nowNs) {
+void ClientCamera::reset(int64_t nowNs, uint32_t rollout) {
+    if (rollout != m_rollout) {
+        if (m_started) {
+            while (m_bases.size() >= kMaxBases) {
+                m_bases.pop_front();
+            }
+            m_bases.push_back(Base{ rollout, m_pose });
+        }
+        m_rollout = rollout;
+    }
     m_pose = glm::dmat4(1.0);
     m_yawDeg = 0.0;
     m_pitchDeg = 0.0;
@@ -91,6 +100,18 @@ void ClientCamera::reset(int64_t nowNs) {
     m_history.push_back(Sample{ nowNs, m_pose });
     m_lastNs = nowNs;
     m_started = true;
+}
+
+glm::dmat4 ClientCamera::poseInBase(uint32_t rollout) const {
+    glm::dmat4 out = m_pose;
+    // 从最近的一次归零往回走，走到要的那一轮为止：每一轮记的位姿把坐标系换回上一轮
+    for (auto it = m_bases.rbegin(); it != m_bases.rend(); ++it) {
+        if (it->rollout <= rollout) {
+            break;
+        }
+        out = it->poseBefore * out;
+    }
+    return out;
 }
 
 void ClientCamera::update(int64_t nowNs, uint16_t keys, float dx, float dy) {

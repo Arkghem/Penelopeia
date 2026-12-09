@@ -17,6 +17,8 @@ struct Args {
     std::string source = "mock";     // 写进 client_session.csv 的 source：mock 或 engine
     std::string sessionName = "A4";
     std::string metricsDir;          // 空：不写指标
+    bool poses = false;              // 发客户端相机算出的 4 个相对位姿；连上后先发一次重开。默认不发
+    bool scriptKeys = false;         // 没有窗口时照 lingbot play 的脚本点按 W
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

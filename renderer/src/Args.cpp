@@ -24,6 +24,8 @@ const char* kUsage =
     "  --source mock|engine 指标里记的帧来源，默认 mock\n"
     "  --session 名字       指标里的会话名，默认 A4\n"
     "  --metrics-dir 目录   把三份 CSV 写到这里，默认不写\n"
+    "  --poses              发客户端相机算出的位姿（连上后先发一次重开）；默认不发，位姿由云端算\n"
+    "  --script-keys        没有窗口时照 lingbot play 的脚本点按 W：从第一个神经帧起，每 2.5 秒按 0.4 秒\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n";
@@ -104,6 +106,10 @@ Args parseArgs(int argc, char** argv) {
             args.sessionName = std::string(*v);
         } else if (const auto v = valueOf(arg, "metrics-dir", i, argc, argv)) {
             args.metricsDir = std::string(*v);
+        } else if (arg == "--poses") {
+            args.poses = true;
+        } else if (arg == "--script-keys") {
+            args.scriptKeys = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }

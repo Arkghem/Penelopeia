@@ -1,0 +1,17 @@
+16:11:53 WARNING bridge listening on 127.0.0.1:9013 (832x464, jpeg, keys from client); model built in 1.4 s, warming up
+16:11:56 INFO warm-up done at chunk 1 (1.1 s since first chunk)
+16:11:56 WARNING warm-up done at chunk 1: streaming from now on
+16:11:56 INFO client 127.0.0.1 connected
+16:11:57 INFO rollout 1 done; looping (seed 43)
+16:11:57 INFO ACK chunk=3 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET poses
+16:11:58 INFO ACK chunk=4 seq=53 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+16:11:59 INFO ACK chunk=5 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+16:12:00 INFO rollout 2 done; looping (seed 44)
+16:12:00 INFO ACK chunk=6 seq=204 forward=+0.00 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 1 poses
+16:12:02 INFO ACK chunk=8 seq=353 forward=+0.04 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+16:12:03 INFO rollout 3 done; looping (seed 45)
+16:12:05 INFO ACK chunk=11 seq=503 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+16:12:05 INFO CHUNK chunk=10 rollout=3 frames=16/16 kb=226.8 enc_ms=1.66 s_per_chunk=1.054 queue=1 dropped=0 ack_forward=+0.00
+16:12:06 INFO the client asked to quit
+16:12:06 INFO client 127.0.0.1 disconnected; 135 frames and 29.9 MB sent so far
+BRIDGE chunks=10 frames=135 sent=29.9MB enc_ms_p50=1.7880001105368137 kb_p50=226.734375 s_per_chunk_median=1.0662115409504622 dropped_engine=0 dropped_bridge=0 rollouts=4 warm_dropped=13 clients=1 served=10.7s error=None

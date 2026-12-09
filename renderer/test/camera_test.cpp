@@ -9,6 +9,9 @@
 //      俯仰到 ±45° 停住；方向和引擎的映射一致
 //   4. 窗口：4 个位姿的乘积等于首尾两点的相对变换；静止时是单位矩阵；窗口比历史长时只取有的那段；
 //      转得太快和平移太大时被限到引擎的界；reset 之后从单位矩阵重新开始
+//   5. 引擎相机的记录：ACK 的回显按 chunk 累乘，一轮的第一个 chunk 从单位矩阵起算，帧号对到隐帧；
+//      没带回显的 chunk 之后位姿未知；重开中止的 chunk 不算。相机归零时记下归零前的位姿，
+//      和上一轮的帧比的时候把相机换回那一轮的基准
 //
 // 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 //
@@ -23,11 +26,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "Clock.h"
 #include "camera/Camera.h"
+#include "camera/EngineTrack.h"
 #include "net/Wire.h"
 
 namespace {
@@ -558,6 +563,158 @@ int main(int argc, char** argv) {
         const glm::dmat4 beforeHistory = product(longWalk.camera.windowPoses(kStartNs, longWalk.endNs));
         CHECK(near(beforeHistory[3].z, 4.0, 1e-6),
               "窗口比历史长：每段平移被限到 1，8 秒的四等分是 4 段，乘起来是 4 个单位");
+    }
+
+    // ---- 5. 引擎相机的记录 ----
+    {
+        CHECK(cam::slotOfFrame(0, true) == 0, "一轮的第一个 chunk：锚点那个隐帧只解出第 0 帧");
+        CHECK(cam::slotOfFrame(1, true) == 1 && cam::slotOfFrame(4, true) == 1, "第一个 chunk 的第 1 到 4 帧是第 1 个隐帧");
+        CHECK(cam::slotOfFrame(5, true) == 2 && cam::slotOfFrame(12, true) == 3 && cam::slotOfFrame(13, true) == -1,
+              "第一个 chunk 的第 5 到 12 帧是第 2、3 个隐帧，只有 13 帧");
+        CHECK(cam::slotOfFrame(0, false) == 0 && cam::slotOfFrame(3, false) == 0 && cam::slotOfFrame(4, false) == 1 &&
+              cam::slotOfFrame(15, false) == 3 && cam::slotOfFrame(16, false) == -1,
+              "其余的 chunk：4 帧一个隐帧，16 帧");
+
+        // 测试里的 ACK：4 个位姿，或者不带（没有回显）
+        const auto ack = [](uint32_t chunk, uint8_t flags, const std::vector<glm::dmat4>& poses) {
+            wire::Ack a;
+            a.chunk = chunk;
+            a.flags = flags;
+            if (!poses.empty()) {
+                check(poses.size() == static_cast<size_t>(cam::kSlots), "测试里每个 ACK 带 4 个位姿", __LINE__);
+                for (const glm::dmat4& pose : poses) {
+                    float flat[16];
+                    cam::toRowMajor(pose, flat);
+                    a.poses.insert(a.poses.end(), flat, flat + 16);
+                }
+            }
+            return a;
+        };
+        const glm::dmat4 eye(1.0);
+        const glm::dmat4 step = cam::deltaFromAxes(cam::Axes{ .forward = 0.5 }, 0.25);   // 沿 +z 走 0.5
+        const glm::dmat4 yaw = cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25);        // 右转 11.25°
+
+        cam::EngineTrack track;
+        CHECK(!track.poseOf(0, 0).has_value() && !track.rolloutOf(0).has_value(), "还没收到 ACK：位姿未知");
+
+        track.applyAck(ack(0, wire::ack::kFirst, { eye, eye, eye, eye }));      // 一轮的第一个 chunk
+        for (int idx = 0; idx <= 12; ++idx) {
+            CHECK(isIdentity(*track.poseOf(0, static_cast<uint16_t>(idx))), "第一个 chunk 的 13 帧都是锚点的位姿");
+        }
+        CHECK(!track.poseOf(0, 13).has_value(), "第一个 chunk 只有 13 帧");
+        CHECK(track.rollouts() == 1 && track.rolloutOf(0) == 0, "第一轮从 0 数");
+
+        track.applyAck(ack(1, 0, { step, yaw, step, eye }));
+        // 回显的位姿是 float32，和 double 的乘积差在 1e-7 上下
+        EXPECT_SAME(*track.poseOf(1, 0), step, 1e-6, "第 0 个隐帧之后：走了一步");
+        EXPECT_SAME(*track.poseOf(1, 3), step, 1e-6, "同一个隐帧解出的 4 帧位姿相同");
+        EXPECT_SAME(*track.poseOf(1, 4), step * yaw, 1e-6, "第 1 个隐帧之后：再右转 11.25°");
+        EXPECT_SAME(*track.poseOf(1, 8), step * yaw * step, 1e-6, "第 2 个隐帧之后：再走一步");
+        EXPECT_SAME(*track.poseOf(1, 15), step * yaw * step, 1e-6, "chunk 的最后一帧");
+        CHECK(!track.poseOf(1, 16).has_value(), "chunk 只有 16 帧");
+        CHECK(track.rolloutOf(1) == 0 && track.rollouts() == 1, "还是同一轮");
+        CHECK(near(cam::lookOf(*track.poseOf(1, 15)).yawDeg, 11.25, 1e-5), "末帧的朝向是右转了 11.25°");
+        CHECK(near((*track.poseOf(1, 15))[3].z, 0.5 + 0.5 * kC, 1e-6) && near((*track.poseOf(1, 15))[3].x, 0.5 * kS, 1e-6),
+              "末帧的位置：走了两步，第二步是转了以后走的");
+
+        track.applyAck(ack(2, wire::ack::kReset, {}));                          // R 中止了它：没有帧
+        CHECK(!track.poseOf(2, 0).has_value() && track.rollouts() == 1, "重开中止的 chunk 不算一轮，也没有位姿");
+        track.applyAck(ack(3, wire::ack::kReset | wire::ack::kFirst, { eye, eye, eye, eye }));
+        CHECK(track.rollouts() == 2 && track.rolloutOf(3) == 1, "下一个 chunk 是新一轮的第一个");
+        CHECK(isIdentity(*track.poseOf(3, 5)), "新一轮从单位矩阵重新开始");
+        track.applyAck(ack(4, 0, { yaw, eye, eye, eye }));
+        EXPECT_SAME(*track.poseOf(4, 0), yaw, 1e-6, "新一轮的第二个 chunk 在单位矩阵上累乘，不接上一轮的末尾");
+        CHECK(track.rolloutOf(4) == 1, "新一轮的第二个 chunk 还在第 1 轮");
+        CHECK(!track.poseOf(99, 0).has_value(), "没见过的 chunk：位姿未知");
+
+        // 没带回显的 chunk：连上来时一轮已经开始了，基准未知；中间断一次，后面就不知道了
+        cam::EngineTrack blind;
+        blind.applyAck(ack(6, 0, { step, step, step, step }));
+        CHECK(!blind.poseOf(6, 0).has_value() && blind.rollouts() == 0, "连上来时一轮已经开始了：基准未知");
+        blind.applyAck(ack(0, wire::ack::kFirst, { eye, eye, eye, eye }));
+        CHECK(isIdentity(*blind.poseOf(0, 3)) && blind.rollouts() == 1, "一轮的第一个 chunk 带回显：又知道了");
+        blind.applyAck(ack(1, 0, {}));
+        CHECK(!blind.poseOf(1, 0).has_value(), "这个 chunk 没带回显");
+        blind.applyAck(ack(2, 0, { step, step, step, step }));
+        CHECK(!blind.poseOf(2, 0).has_value(), "中间断了一次，后面的 chunk 位置就不知道了");
+        blind.applyAck(ack(3, wire::ack::kFirst, { eye, eye, eye, eye }));
+        CHECK(isIdentity(*blind.poseOf(3, 0)) && blind.rolloutOf(3) == 1, "下一轮从头开始，就又知道了");
+
+        cam::EngineTrack old;
+        old.applyAck(ack(9, wire::ack::kFirst, { eye, eye, eye, eye }));
+        for (uint32_t chunk = 10; chunk < 130; ++chunk) {
+            old.applyAck(ack(chunk, 0, { step, step, step, step }));
+        }
+        CHECK(!old.poseOf(10, 0).has_value(), "太早的 chunk 被清掉了");
+        CHECK(old.poseOf(129, 0).has_value(), "最近的还在");
+
+        // 相机的基准。一轮的第一个 chunk 的 ACK 比画面回到首帧早一秒多，这期间上屏的还是上一轮的帧，
+        // 所以相机归零时要记下归零前的位姿。
+        cam::EngineTrack t2;
+        cam::ClientCamera camera;
+        int64_t t = kStartNs;
+        camera.update(t, 0, 0, 0);
+        CHECK(camera.rollout() == 0, "相机一开始在第 0 轮的基准里");
+        t2.applyAck(ack(0, wire::ack::kFirst, { eye, eye, eye, eye }));
+        const glm::dmat4 left = cam::deltaFromAxes(cam::Axes{ .yaw = -1.0 }, 0.25);      // 左转 11.25°
+        for (uint32_t c = 1; c <= 2; ++c) {          // 右转两秒，90°：引擎的每个 chunk 拿到 45°
+            for (int i = 0; i < 60; ++i) {
+                t += kTickNs;
+                camera.update(t, keys::kRight, 0.0f, 0.0f);
+            }
+            t2.applyAck(ack(c, 0, { yaw, yaw, yaw, yaw }));
+        }
+        CHECK(near(camera.look().yawDeg, 90.0, kLoose), "相机右转了 90°");
+        EXPECT_SAME(camera.poseInBase(0), camera.pose(), 1e-12, "就在这一轮的基准里：不用换算");
+        const cam::PoseView inSync = cam::poseView(camera, t2, 2, 15);
+        CHECK(inSync.frame.has_value() && near(inSync.frame->yawDeg, 90.0, 1e-5),
+              "poseView：上一轮的末帧是转了 90° 以后生成的");
+        CHECK(near(inSync.deltaDeg, 0.0, 1e-5), "引擎跟上了相机：差 0");
+        CHECK(near(inSync.cameraPos.z, 0.0) && near(inSync.framePos.z, 0.0), "只转向不平移");
+
+        camera.reset(t, 1);                         // 新一轮的第一个 chunk 的 ACK 到了
+        CHECK(camera.rollout() == 1 && isIdentity(camera.pose()), "相机归零，进了第 1 轮的基准");
+        CHECK(near(cam::lookOf(camera.poseInBase(0)).yawDeg, 90.0, kLoose), "换回第 0 轮的基准：还在转向后的地方");
+        for (int i = 0; i < 60; ++i) {              // 新一轮里左转 45°
+            t += kTickNs;
+            camera.update(t, keys::kLeft, 0.0f, 0.0f);
+        }
+        CHECK(near(camera.look().yawDeg, -45.0, kLoose), "新一轮里转了 45°");
+        CHECK(near(cam::lookOf(camera.poseInBase(0)).yawDeg, 45.0, kLoose), "换回第 0 轮：90° 减 45°");
+        // 画面还没回到首帧，上屏的是上一轮的末帧（右转了 90°）。视线换回那一轮的基准是 45°，所以差 45°；
+        // 不换算的话是 90° 和 −45° 比，差 135°
+        const cam::PoseView oldFrame = cam::poseView(camera, t2, 2, 15);
+        CHECK(oldFrame.frame.has_value() && near(oldFrame.frame->yawDeg, 90.0, 1e-5) &&
+              near(oldFrame.camera.yawDeg, -45.0, kLoose),
+              "poseView：帧是上一轮的，相机在新一轮的基准里");
+        CHECK(near(oldFrame.deltaDeg, 45.0, 1e-4), "和上一轮的帧比：相机先换回那一轮的基准，差 45°");
+        t2.applyAck(ack(3, wire::ack::kFirst, { eye, eye, eye, eye }));
+        t2.applyAck(ack(4, 0, { left, left, left, left }));
+        const cam::PoseView same = cam::poseView(camera, t2, 4, 15);
+        CHECK(same.frame.has_value() && near(same.frame->yawDeg, -45.0, 1e-5) && near(same.deltaDeg, 0.0, 1e-4),
+              "同一轮的帧：直接比，差 0");
+
+        camera.reset(t, 2);                         // 又一轮
+        for (int i = 0; i < 60; ++i) {              // 在第 2 轮的基准里右转 45°
+            t += kTickNs;
+            camera.update(t, keys::kRight, 0.0f, 0.0f);
+        }
+        CHECK(near(camera.look().yawDeg, 45.0, kLoose), "第 2 轮的基准里转了 45°");
+        CHECK(near(cam::lookOf(camera.poseInBase(1)).yawDeg, 0.0, kLoose),
+              "换回第 1 轮：进这一轮之前是 −45°，加上 45°");
+        CHECK(near(cam::lookOf(camera.poseInBase(0)).yawDeg, 90.0, kLoose),
+              "连着两轮：每一轮记的位姿把坐标系换回上一轮");
+        camera.reset(t, 2);                         // 同一轮里再归零（按 R 以后它的 ACK 才到）：不记新的
+        CHECK(isIdentity(camera.pose()) && near(cam::lookOf(camera.poseInBase(1)).yawDeg, -45.0, kLoose) &&
+              near(cam::lookOf(camera.poseInBase(0)).yawDeg, 45.0, kLoose),
+              "同一轮里再归零不记新的基准：换算只用之前记下的两次");
+
+        cam::ClientCamera fresh;
+        fresh.reset(kStartNs, 3);
+        CHECK(fresh.rollout() == 3 && isIdentity(fresh.pose()), "还没开始的相机也能直接放进某一轮的基准");
+        EXPECT_SAME(fresh.poseInBase(0), fresh.pose(), 1e-12, "没有可记的归零前的位姿：换算等于不换算");
+        const cam::PoseView unknown = cam::poseView(fresh, t2, 99, 0);
+        CHECK(!unknown.frame.has_value() && unknown.deltaDeg == 0.0, "帧的位姿未知时 poseView 不给差值");
     }
 
     if (g_failures == 0) {

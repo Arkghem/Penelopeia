@@ -31,6 +31,23 @@ public:
         std::string clientBuild = "unknown";
     };
 
+    // 玩家此刻的相机，和上屏的这一帧生成时的相机（见 SCHEMA.md 的 client_frames.csv）。
+    // 帧的位姿来自 ACK 的回显：渲染器不开 --poses 时 hasFrame 为 false，那几列留空。
+    struct Pose {
+        double camYawDeg = 0.0;
+        double camPitchDeg = 0.0;
+        double camX = 0.0;
+        double camY = 0.0;
+        double camZ = 0.0;
+        bool hasFrame = false;
+        double frameYawDeg = 0.0;
+        double framePitchDeg = 0.0;
+        double frameX = 0.0;
+        double frameY = 0.0;
+        double frameZ = 0.0;
+        double deltaDeg = 0.0;
+    };
+
     Metrics(const Config& config, int64_t startNs);
 
     // 每次显示刷新提交时调用。
@@ -40,7 +57,7 @@ public:
                        bool isNewNeuralFrame, bool repeated,
                        const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                        bool hasOffset, int64_t offsetNs,
-                       std::optional<uint32_t> serverDroppedChunks);
+                       std::optional<uint32_t> serverDroppedChunks, const Pose& pose);
 
     void recordStats(const wire::Stats& stats);
     void recordRttNs(int64_t rttNs);
@@ -71,6 +88,7 @@ private:
         int64_t tSendSrvNs = 0;
         bool hasOffset = false;
         int64_t clockOffsetNs = 0;
+        Pose pose;
     };
 
     Config m_config;

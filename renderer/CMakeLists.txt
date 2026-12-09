@@ -61,9 +61,11 @@ target_include_directories(penelopeia_video PUBLIC src)
 target_link_libraries(penelopeia_video PUBLIC penelopeia_net libjpeg-turbo::turbojpeg)
 target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
 
-# 客户端相机：按键和鼠标变成相机轨迹，再切出每个 chunk 的 4 个相对位姿。纯数学，不开窗口。
+# 客户端相机：按键和鼠标变成相机轨迹，再切出每个 chunk 的 4 个相对位姿；引擎相机从 ACK 的回显
+# 记下来。纯数学，不开窗口。
 add_library(penelopeia_camera STATIC
     src/camera/Camera.cpp
+    src/camera/EngineTrack.cpp
 )
 target_include_directories(penelopeia_camera PUBLIC src)
 target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)
@@ -81,7 +83,7 @@ add_executable(penelopeia_renderer
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 

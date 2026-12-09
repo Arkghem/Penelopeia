@@ -112,9 +112,10 @@ void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t 
                             bool isNewNeuralFrame, bool repeated,
                             const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                             bool hasOffset, int64_t offsetNs,
-                            std::optional<uint32_t> serverDroppedChunks) {
+                            std::optional<uint32_t> serverDroppedChunks, const Pose& pose) {
     if (frame != nullptr) {
         FrameRow row;
+        row.pose = pose;
         row.frameId = static_cast<uint64_t>(frame->chunk) * frame->stride + frame->idx;
         row.chunk = frame->chunk;
         row.idx = frame->idx;
@@ -209,7 +210,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
         }
         out << "frame_id,chunk,idx,t_recv_ns,t_decoded_ns,t_enqueue_ns,t_dequeue_ns,t_submit_ns,"
                "buffer_depth_enqueue,buffer_depth_dequeue,repeated,warped,interpolated,"
-               "t_gen_start_srv_ns,t_ready_srv_ns,t_send_srv_ns,clock_offset_ns\n";
+               "t_gen_start_srv_ns,t_ready_srv_ns,t_send_srv_ns,clock_offset_ns,"
+               "cam_yaw_deg,cam_pitch_deg,cam_x,cam_y,cam_z,"
+               "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -229,6 +232,14 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                 << r.tSendSrvNs << ',';
             if (r.hasOffset) {
                 out << r.clockOffsetNs;
+            }
+            out << ',';
+            out << r.pose.camYawDeg << ',' << r.pose.camPitchDeg << ','
+                << r.pose.camX << ',' << r.pose.camY << ',' << r.pose.camZ;
+            if (r.pose.hasFrame) {
+                out << ',' << r.pose.frameYawDeg << ',' << r.pose.framePitchDeg << ','
+                    << r.pose.frameX << ',' << r.pose.frameY << ',' << r.pose.frameZ << ','
+                    << r.pose.deltaDeg;
             }
             out << '\n';
         }

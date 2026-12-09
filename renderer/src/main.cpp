@@ -14,6 +14,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -29,6 +30,8 @@
 
 #include "Args.h"
 #include "Clock.h"
+#include "camera/Camera.h"
+#include "camera/EngineTrack.h"
 #include "Events/O5MKeyboardEvent.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
@@ -208,7 +211,8 @@ struct LiveTelemetry {
 
     HudData buildHudData(const Args& args, const wire::Hello& hello, const std::string& deviceName,
                          double streamFps, bool paused, const Pacer& pacer, size_t bufferDepth,
-                         const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy) {
+                         const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy,
+                         const cam::PoseView& pose) {
         HudData d;
         d.source = args.source;
         d.scene = hello.scene;
@@ -284,9 +288,38 @@ struct LiveTelemetry {
         d.heldKeys = heldKeys;
         d.mouseDx = dx;
         d.mouseDy = dy;
+
+        d.posesEnabled = args.poses;
+        d.camYawDeg = pose.camera.yawDeg;
+        d.camPitchDeg = pose.camera.pitchDeg;
+        d.hasFramePose = pose.frame.has_value();
+        if (pose.frame.has_value()) {
+            d.frameYawDeg = pose.frame->yawDeg;
+            d.framePitchDeg = pose.frame->pitchDeg;
+            d.poseDeltaDeg = pose.deltaDeg;
+        }
         return d;
     }
 };
+
+Metrics::Pose metricsPose(const cam::PoseView& v) {
+    Metrics::Pose p;
+    p.camYawDeg = v.camera.yawDeg;
+    p.camPitchDeg = v.camera.pitchDeg;
+    p.camX = v.cameraPos.x;
+    p.camY = v.cameraPos.y;
+    p.camZ = v.cameraPos.z;
+    p.hasFrame = v.frame.has_value();
+    if (v.frame.has_value()) {
+        p.frameYawDeg = v.frame->yawDeg;
+        p.framePitchDeg = v.frame->pitchDeg;
+        p.frameX = v.framePos.x;
+        p.frameY = v.framePos.y;
+        p.frameZ = v.framePos.z;
+        p.deltaDeg = v.deltaDeg;
+    }
+    return p;
+}
 
 int run(const Args& args) {
     // 1. 网络这一边先连上、等 HELLO：连不上直接报错，不白开窗口。
@@ -443,6 +476,15 @@ int run(const Args& args) {
         });
     }
 
+    // 客户端相机和引擎相机的记录（B2）。--poses 时每条 CONTROL 带相机轨迹在一段窗口上的四等分：
+    // 窗口从上一个被引擎消费的窗口的末尾开始，末尾由 ACK 回显的 applied_t_client 告诉我们。
+    cam::ClientCamera camera;
+    cam::EngineTrack track;
+    int64_t appliedStartNs = 0;      // 0：还没有窗口被消费过，从相机历史的最开头算
+    bool sendReset = args.poses;     // --poses：连上后先发一次重开，让引擎相机回到起点
+    bool scriptStarted = false;
+    int64_t scriptStartNs = 0;
+
     // 4. 主循环。
     const double durationSeconds =
         (args.durationSeconds == 0.0 && !args.screenshotPath.empty()) ? 2.0 : args.durationSeconds;
@@ -464,6 +506,7 @@ int run(const Args& args) {
     telemetry.nextDepthSampleNs = startNs;
 
     std::vector<double> frameMs;
+    std::vector<double> poseDeltas;      // 每个上屏的神经帧：它的位姿到玩家相机的转角
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
     uint64_t neuralShown = 0;
@@ -509,6 +552,9 @@ int run(const Args& args) {
             frameBuffer->clear();
             pacer.reset(now);
             pendingFrame.reset();
+            // 玩家按了 R：相机现在就归零，进到下一轮的基准里。它的 ACK 过一会儿才到，到了不再归一次
+            camera.reset(now, track.rollouts());
+            appliedStartNs = 0;
         }
 
         // 节拍器决策：这一拍要不要换神经帧；顺带记下这一拍是不是欠载后的重复
@@ -533,8 +579,38 @@ int run(const Args& args) {
         // 每拍发一条 CONTROL，每秒 5 次 PING
         const FrameBuffer::View view = frameBuffer->look(FrameBuffer::kNoFrame);
         telemetry.maybeSampleDepth(now, view.count);
-        const uint16_t heldKeys = window ? readControlKeys(*window) : 0;
+        // ACK：引擎每个 chunk 实际用的位姿，和它消费的是哪一条 CONTROL
+        for (const wire::Ack& ack : bridge.takePendingAcks()) {
+            track.applyAck(ack);
+            if (ack.appliedTClient.has_value()) {
+                appliedStartNs = *ack.appliedTClient;
+            }
+            const bool first = (ack.flags & wire::ack::kFirst) != 0;
+            if (first && track.rollouts() - 1 != camera.rollout()) {
+                // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
+                // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
+                camera.reset(now, track.rollouts() - 1);
+            }
+        }
+
+        uint16_t heldKeys = window ? readControlKeys(*window) : 0;
+        if (args.scriptKeys && !window) {
+            // 照 lingbot play 的脚本（lingbot/play/window.py 的 ScriptedKeys）：从第一个神经帧起的
+            // 0.1 秒后开始，每 2.5 秒按 0.4 秒 W
+            if (neuralShown > 0 && !scriptStarted) {
+                scriptStarted = true;
+                scriptStartNs = now;
+            }
+            const double t = static_cast<double>(now - scriptStartNs) / static_cast<double>(kNsPerSecond);
+            const double phase = std::fmod(t - 0.1, 2.5);
+            if (scriptStarted && t >= 0.1 && phase < 0.4) {
+                heldKeys |= wire::keys::kW;
+            }
+        }
         lastHeldKeys = heldKeys;
+
+        // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
+        camera.update(now, heldKeys, mouseDx, mouseDy);
         wire::Control control;
         control.seq = ++controlSeq;
         control.tClient = now;
@@ -543,14 +619,25 @@ int run(const Args& args) {
         control.dx = mouseDx;
         control.dy = mouseDy;
         control.flags = (paused ? wire::ctrl::kPause : 0) |
-                        (resetRequested ? wire::ctrl::kReset : 0) |
+                        ((resetRequested || sendReset) ? wire::ctrl::kReset : 0) |
                         (quitRequested ? wire::ctrl::kQuit : 0);
+        if (args.poses) {
+            const bool anchor = (control.flags & wire::ctrl::kReset) != 0;   // 重开的那一条带单位矩阵
+            const std::array<glm::dmat4, cam::kSlots> poses = camera.windowPoses(appliedStartNs, now);
+            for (const glm::dmat4& p : poses) {
+                float flat[16];
+                cam::toRowMajor(anchor ? glm::dmat4(1.0) : p, flat);
+                control.poses.insert(control.poses.end(), flat, flat + 16);
+            }
+            control.flags |= wire::ctrl::kPoses;
+        }
         // 输入叠层的鼠标小点带一点阻尼，不然单帧瞬移看不清
         overlayMouseDx = overlayMouseDx * 0.7f + mouseDx;
         overlayMouseDy = overlayMouseDy * 0.7f + mouseDy;
         mouseDx = 0.0f;
         mouseDy = 0.0f;
         resetRequested = false;
+        sendReset = false;
         client->sendControl(control);
 
         if (now >= nextPingNs) {
@@ -658,16 +745,22 @@ int run(const Args& args) {
         const std::optional<uint32_t> serverDropped = snap.latestStats.has_value()
             ? std::optional<uint32_t>(snap.latestStats->droppedChunks)
             : std::nullopt;
+        // 玩家此刻的相机，和上屏的这一帧生成时的相机。只在上屏新的神经帧时量一次，重复的帧不算
+        const cam::PoseView pose = cam::poseView(
+            camera, track, activeFrameMeta ? activeFrameMeta->chunk : 0, activeFrameMeta ? activeFrameMeta->idx : 0);
+        if (upload && pose.frame.has_value()) {
+            poseDeltas.push_back(pose.deltaDeg);
+        }
         metrics.recordRefresh(submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
                               activeDequeueNs, activeDepthDequeue, view.count,
                               upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
-                              snap.bestRttNs.has_value(), snap.offsetNs, serverDropped);
+                              snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose));
 
         Composer::Overlay overlay;
         if (hudVisible) {
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
-                heldKeys, overlayMouseDx, overlayMouseDy);
+                heldKeys, overlayMouseDx, overlayMouseDy, pose);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -707,9 +800,11 @@ int run(const Args& args) {
         if (hudVisible) {
             const Bridge::Snapshot snap = bridge.snapshot();
             const size_t depth = frameBuffer->look(FrameBuffer::kNoFrame).count;
+            const cam::PoseView pose = cam::poseView(
+                camera, track, activeFrameMeta ? activeFrameMeta->chunk : 0, activeFrameMeta ? activeFrameMeta->idx : 0);
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
-                lastHeldKeys, overlayMouseDx, overlayMouseDy);
+                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -777,6 +872,13 @@ int run(const Args& args) {
            static_cast<unsigned long long>(ps.dropped),
            frameBuffer->overflowed(),
            static_cast<unsigned long long>(decodeLoop->restarts()));
+    std::sort(poseDeltas.begin(), poseDeltas.end());
+    if (poseDeltas.empty()) {
+        printf("相机：上屏的帧没有位姿（云端没有回显，渲染器要开 --poses）\n");
+    } else {
+        printf("相机：上屏的帧到玩家相机的转角 p50 %.2f 度，p95 %.2f，最大 %.2f（%zu 个神经帧）\n",
+               percentile(poseDeltas, 50), percentile(poseDeltas, 95), poseDeltas.back(), poseDeltas.size());
+    }
     if (snap.bestRttNs.has_value()) {
         printf("时钟：RTT 最小 %.2f 毫秒（%u 次），偏移 %.2f 毫秒\n",
                static_cast<double>(*snap.bestRttNs) / kNsPerMs, snap.offsetSamples,

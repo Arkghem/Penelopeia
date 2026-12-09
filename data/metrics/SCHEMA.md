@@ -23,6 +23,12 @@
 | `interpolated` | 1 表示这是插值出来的中间帧 |
 | `t_gen_start_srv_ns`、`t_ready_srv_ns`、`t_send_srv_ns` | 云端时间戳，原始值，未换算 |
 | `clock_offset_ns` | 当时采用的时钟偏移，云端时钟减 Mac 时钟 |
+| `cam_yaw_deg`、`cam_pitch_deg` | 玩家此刻的相机朝向，客户端相机算的。yaw 绕世界的竖直轴，正值向右；pitch 正值向下。B2 起有 |
+| `cam_x`、`cam_y`、`cam_z` | 玩家此刻的相机位置，在当前这一轮生成的基准里（一轮开始时是原点，y 向下）。单位是引擎的平移单位：全速走一个隐帧是 1，也就是每秒 4 |
+| `frame_yaw_deg`、`frame_pitch_deg`、`frame_x`、`frame_y`、`frame_z` | 上屏的这一帧生成时引擎相机的朝向和位置，来自 ACK 回显的位姿，在它所属那一轮的基准里。渲染器不开 `--poses` 时云端不回显，留空 |
+| `pose_delta_deg` | 上屏的这一帧的位姿到玩家此刻相机的转角，两者先放到同一套基准里再比。它就是重投影要盖住的角度。帧的位姿未知时留空 |
+
+B2（12 月 9 日）多出最后 11 列。旧文件没有这几列，读的时候按列名取。相机每拍都算，所以 `cam_*` 总有；`frame_*` 和 `pose_delta_deg` 要渲染器开 `--poses`。一轮生成的第一个 chunk 的 ACK 比画面回到首帧早一秒多，这期间上屏的还是上一轮的帧，`pose_delta_deg` 已经把相机换算回那一轮的基准。
 
 ## 2. `client_session.csv`：会话总结
 

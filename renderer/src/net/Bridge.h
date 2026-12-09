@@ -51,6 +51,8 @@ public:
     std::vector<wire::Stats> takePendingStats(void);
     // 取走新到的往返时间样本（纳秒），给写 client_session.csv 用。
     std::vector<int64_t> takePendingRttNs(void);
+    // 取走上次调用之后新到的 ACK，给引擎相机的记录用（camera/EngineTrack）。
+    std::vector<wire::Ack> takePendingAcks(void);
 
     void onHello(const wire::Hello& hello) override;
     void onFrame(wire::Frame&& frame) override;
@@ -64,6 +66,7 @@ private:
     static constexpr size_t kMaxChunkHistory = 120;
     static constexpr size_t kMaxRttHistory = 64;
     static constexpr size_t kMaxPendingPings = 32;
+    static constexpr size_t kMaxPendingAcks = 64;
     static constexpr size_t kMaxLogHistory = 8;
 
     mutable std::mutex m_mutex;
@@ -78,6 +81,7 @@ private:
     std::optional<wire::Stats> m_latestStats;
     std::optional<wire::Ack> m_latestAck;
     std::vector<wire::Stats> m_pendingStats;
+    std::deque<wire::Ack> m_pendingAcks;
     std::deque<float> m_recentChunkSec;
 
     std::deque<wire::Ping> m_pendingPings;

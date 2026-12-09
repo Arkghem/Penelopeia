@@ -75,6 +75,13 @@ std::vector<int64_t> Bridge::takePendingRttNs(void) {
     return out;
 }
 
+std::vector<wire::Ack> Bridge::takePendingAcks(void) {
+    const std::lock_guard lock(m_mutex);
+    std::vector<wire::Ack> out(m_pendingAcks.begin(), m_pendingAcks.end());
+    m_pendingAcks.clear();
+    return out;
+}
+
 void Bridge::onHello(const wire::Hello& hello) {
     {
         const std::lock_guard lock(m_mutex);
@@ -116,6 +123,11 @@ void Bridge::onAck(const wire::Ack& ack) {
     const std::lock_guard lock(m_mutex);
     m_latestAck = ack;
     ++m_acksReceived;
+    // 主循环每一拍都取走。它要是很久不来（窗口被挡住），只留最近的：引擎相机的记录只按顺序用
+    if (m_pendingAcks.size() >= kMaxPendingAcks) {
+        m_pendingAcks.pop_front();
+    }
+    m_pendingAcks.push_back(ack);
 }
 
 void Bridge::onLog(const wire::Log& log) {
