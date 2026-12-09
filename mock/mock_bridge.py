@@ -40,6 +40,7 @@ SLOT_SECONDS = 0.25                   # engine constant: TEMPORAL_STRIDE / FPS
 DIT_SHARE = 0.65                      # the DiT's share of a chunk (0.64 s of 0.98 s measured)
 MOUSE_PIXELS_PER_FULL_AXIS = 1200.0   # engine constants from lingbot/play/control.py
 WALK_SCALE = 0.5
+SUBSAMPLING = {"4:2:0": 2, "4:2:2": 1, "4:4:4": 0}   # the names libjpeg and Pillow use for these values
 
 
 @dataclass
@@ -58,6 +59,8 @@ class Config:
     stall_every: int = 0              # every Nth chunk starts late by stall_ms
     stall_ms: float = 0.0
     codec: str = "raw"                # raw | jpeg
+    jpeg_quality: int = 75            # the bridge's default, see data/metrics/2026-12-09_jpeg_quality
+    jpeg_subsampling: str = "4:2:0"
     speed: float = 4.0                # scroll speed of the test card, pixels per frame
     duration_s: float = 0.0           # 0: until the client disconnects
     replay: str | None = None
@@ -84,6 +87,10 @@ class Config:
     @property
     def codec_id(self) -> int:
         return wire.CODEC_JPEG if self.codec == "jpeg" else wire.CODEC_RAW
+
+    def __post_init__(self):
+        if not 1 <= self.jpeg_quality <= 100:
+            raise ValueError("jpeg quality must be between 1 and 100")
 
 
 def slot_first_frame(slot: int, first: bool, stride: int = FRAMES_PER_LATENT) -> int:
@@ -371,7 +378,8 @@ class MockServer:
             return rgb
         from PIL import Image  # only needed for --codec jpeg
         buf = io.BytesIO()
-        Image.frombytes("RGB", (self.cfg.width, self.cfg.height), rgb).save(buf, "JPEG", quality=90)
+        Image.frombytes("RGB", (self.cfg.width, self.cfg.height), rgb).save(
+            buf, "JPEG", quality=self.cfg.jpeg_quality, subsampling=SUBSAMPLING[self.cfg.jpeg_subsampling])
         return buf.getvalue()
 
     async def _on_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -577,6 +585,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stall-every", type=int, default=Config.stall_every)
     p.add_argument("--stall-ms", type=float, default=Config.stall_ms)
     p.add_argument("--codec", choices=("raw", "jpeg"), default=Config.codec)
+    p.add_argument("--jpeg-quality", type=int, default=Config.jpeg_quality,
+                   help="test card only: a recording is sent as it was captured")
+    p.add_argument("--jpeg-subsampling", choices=tuple(SUBSAMPLING), default=Config.jpeg_subsampling)
     p.add_argument("--speed", type=float, default=Config.speed)
     p.add_argument("--duration-s", type=float, default=Config.duration_s)
     p.add_argument("--replay", default=None, help="replay a recording directory instead of the test card")

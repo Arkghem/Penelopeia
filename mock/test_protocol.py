@@ -388,6 +388,31 @@ class StreamTests(ServerCase):
         await c.until(lambda: c.eof, timeout=3.0)                    # the server closed the connection
         self.assertTrue(any(m.get("text", "").startswith("stream ended") for m in c.messages))
 
+    async def test_jpeg_quality_sets_the_size(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed; the mock only needs it for --codec jpeg")
+
+        async def median_kb(**overrides) -> float:
+            port = await self.start(width=256, height=144, fps=100, frames_per_chunk=16, gen_ms=160,
+                                    codec="jpeg", **overrides)
+            c = await self.connect(port)
+            await c.until(lambda: len(c.of(wire.T_FRAME)) >= 13)
+            frames = c.of(wire.T_FRAME)
+            await c.close()
+            await self.srv.stop()
+            self.assertEqual({(f["codec"], f["width"], f["height"]) for f in frames},
+                             {(wire.CODEC_JPEG, 256, 144)})
+            self.assertTrue(all(f["data"][:2] == b"\xff\xd8" for f in frames))   # complete JPEG images
+            return statistics.median(len(f["data"]) for f in frames) / 1024.0
+
+        coarse, fine = await median_kb(jpeg_quality=30), await median_kb(jpeg_quality=95)
+        self.assertLess(coarse, fine)
+        self.assertLess(await median_kb(jpeg_subsampling="4:2:0"), await median_kb(jpeg_subsampling="4:4:4"))
+        with self.assertRaises(ValueError):
+            mock.Config(codec="jpeg", jpeg_quality=0)
+
     async def test_replay_recording(self):
         payloads, rows = {}, []
         with tempfile.TemporaryDirectory() as tmp:
