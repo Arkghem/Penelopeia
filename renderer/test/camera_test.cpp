@@ -1,0 +1,569 @@
+// camera_test：客户端相机的单元测试。不开窗口、不用 GPU，时间由测试给。
+//
+//   1. 引擎的单步公式：纯 yaw 是绕 y 转 11.25°，纯 forward 平移 (0,0,1)，E 键是 (0,−1,0)，
+//      混合输入按模长归一，时间减半角度和平移都减半。俯仰之后转向：按引擎的结构右乘，右轴会翘起来
+//      （地平线歪 45°），客户端相机不歪
+//   2. 平移的弹簧：30、60、144 Hz 下位置一致；到 98% 用 settleSeconds；不超调；松手就停；
+//      Shift 是步行的两倍；W 沿 +z，D 沿 +x，E 沿 −y；卡住以后的一拍不猛冲
+//   3. 转向：慢的鼠标按灵敏度走，快的卡在上限上，停手就停；斜着快转合起来的角速度不超上限；
+//      俯仰到 ±45° 停住；方向和引擎的映射一致
+//   4. 窗口：4 个位姿的乘积等于首尾两点的相对变换；静止时是单位矩阵；窗口比历史长时只取有的那段；
+//      转得太快和平移太大时被限到引擎的界；reset 之后从单位矩阵重新开始
+//
+// 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
+//
+// `penelopeia_camera_test delta`：从标准输入读每行 7 个数（forward strafe vertical pitch yaw roll
+// seconds），每行打出引擎公式的 16 个数（行主序的 JSON 数组）。
+// `penelopeia_camera_test constants`：打出一行 JSON，相机的常数和默认配置。
+// 两个都是给 mock/test_camera_cpp.py 用的：它拿引擎自己的规划器和常数来对拍。
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include <glm/glm.hpp>
+
+#include "Clock.h"
+#include "camera/Camera.h"
+#include "net/Wire.h"
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const char* what, int line) {
+    ++g_checks;
+    if (!condition) {
+        ++g_failures;
+        std::fprintf(stderr, "[FAIL] line %d: %s\n", line, what);
+    }
+}
+#define CHECK(cond, msg) check((cond), (msg), __LINE__)
+
+namespace keys = wire::keys;                      // 按键位
+
+constexpr int64_t kTickNs = kNsPerSecond / 60;      // 60 Hz 的一拍
+constexpr int64_t kStartNs = 10 * kNsPerSecond;     // 不从 0 开始，免得 0 被当成“没有”
+
+// 一拍是整数纳秒，不是精确的 1/60 秒。和“走了多少秒”成比例的期望值差出百万分之几度，放到 1e-5。
+constexpr double kLoose = 1e-5;
+
+bool near(double a, double b, double eps = 1e-9) {
+    return std::abs(a - b) <= eps;
+}
+
+// 行主序的 16 个数和一个 4×4 逐项比
+void expectMat(const glm::dmat4& got, const double* want, double eps, const char* what, int line) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            check(near(got[col][row], want[row * 4 + col], eps), what, line);
+        }
+    }
+}
+#define EXPECT_MAT(got, want, eps, msg) expectMat((got), (want), (eps), (msg), __LINE__)
+
+// 两个 4×4 逐项比
+void expectSame(const glm::dmat4& got, const glm::dmat4& want, double eps, const char* what, int line) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            check(near(got[col][row], want[col][row], eps), what, line);
+        }
+    }
+}
+#define EXPECT_SAME(got, want, eps, msg) expectSame((got), (want), (eps), (msg), __LINE__)
+
+const double kS = std::sin(glm::radians(11.25));    // 一个隐帧满轴时转 11.25°
+const double kC = std::cos(glm::radians(11.25));
+
+// 没有滚转的朝向 Ry(yaw)·Rx(−pitch) 的旋转部分，行主序。手算的期望值，独立于 Camera.cpp：
+//   [ cy  −sy·sp  sy·cp ]
+//   [  0     cp     sp  ]
+//   [ −sy  −cy·sp  cy·cp ]
+std::array<double, 16> level(double yawDeg, double pitchDeg) {
+    const double cy = std::cos(glm::radians(yawDeg)), sy = std::sin(glm::radians(yawDeg));
+    const double cp = std::cos(glm::radians(pitchDeg)), sp = std::sin(glm::radians(pitchDeg));
+    return { cy, -sy * sp, sy * cp, 0.0,
+             0.0, cp, sp, 0.0,
+             -sy, -cy * sp, cy * cp, 0.0,
+             0.0, 0.0, 0.0, 1.0 };
+}
+
+struct Run {
+    cam::ClientCamera camera;
+    int64_t endNs;
+};
+
+// 相机按 hz 走 seconds 秒，一直按着 keys，每拍鼠标移动 dx、dy 像素。第一拍只记起点。
+Run run(int hz, double seconds, uint16_t keys, float dx = 0.0f, float dy = 0.0f,
+        const cam::Config& config = {}) {
+    Run out{ cam::ClientCamera(config), kStartNs };
+    out.camera.update(out.endNs, 0, 0, 0);
+    const int64_t dt = kNsPerSecond / hz;
+    const int ticks = static_cast<int>(seconds * hz + 0.5);
+    for (int i = 0; i < ticks; ++i) {
+        out.endNs += dt;
+        out.camera.update(out.endNs, keys, dx, dy);
+    }
+    return out;
+}
+
+glm::dmat4 product(const std::array<glm::dmat4, cam::kSlots>& poses) {
+    glm::dmat4 p(1.0);
+    for (const glm::dmat4& pose : poses) {
+        p = p * pose;
+    }
+    return p;
+}
+
+bool isIdentity(const glm::dmat4& m, double eps = 1e-12) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            if (!near(m[col][row], col == row ? 1.0 : 0.0, eps)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+int constantsMode() {
+    const cam::Config c;
+    // %.17g 把 double 原样打出来，Python 那边读回同一个值
+    std::printf("{\"k_slots\":%d, \"slot_seconds\":%.17g, \"slot_max_deg\":%.17g, \"deg_per_second\":%.17g, "
+                "\"mouse_deg_per_pixel\":%.17g, \"mouse_pixels_per_full_rate\":%.17g, "
+                "\"max_deg_per_second\":%.17g, \"key_deg_per_second\":%.17g, \"pitch_limit_deg\":%.17g, "
+                "\"settle_seconds\":%.17g, \"walk_scale\":%.17g, \"run_scale\":%.17g}\n",
+                cam::kSlots, cam::kSlotSeconds, cam::kSlotMaxDeg, cam::kDegPerSecond, c.mouseDegPerPixel,
+                cam::kMousePixelsPerFullRate, c.maxDegPerSecond, c.keyDegPerSecond, c.pitchLimitDeg,
+                c.settleSeconds, c.walkScale, c.runScale);
+    return 0;
+}
+
+int deltaMode() {
+    double v[7];
+    while (std::scanf("%lf %lf %lf %lf %lf %lf %lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) == 7) {
+        cam::Axes axes;
+        axes.forward = v[0];
+        axes.strafe = v[1];
+        axes.vertical = v[2];
+        axes.pitch = v[3];
+        axes.yaw = v[4];
+        axes.roll = v[5];
+        float m[16];
+        cam::toRowMajor(cam::deltaFromAxes(axes, v[6]), m);
+        std::printf("[");
+        for (int i = 0; i < 16; ++i) {
+            // float32 用 9 位有效数字打出来能原样读回去
+            std::printf("%s%.9g", i ? "," : "", static_cast<double>(m[i]));
+        }
+        std::printf("]\n");
+    }
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "delta") {
+        return deltaMode();
+    }
+    if (argc > 1 && std::string(argv[1]) == "constants") {
+        return constantsMode();
+    }
+
+    // ---- 1. 引擎的单步公式 ----
+    {
+        const double wantYaw[16] = { kC, 0.0, kS, 0.0, 0.0, 1.0, 0.0, 0.0, -kS, 0.0, kC, 0.0, 0.0, 0.0, 0.0, 1.0 };
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25), wantYaw, 1e-12,
+                   "满轴的 yaw 是绕 y 转 11.25°，视线转向 +x，没有平移");
+
+        const double wantPitch[16] = { 1.0, 0.0, 0.0, 0.0, 0.0, kC, kS, 0.0, 0.0, -kS, kC, 0.0, 0.0, 0.0, 0.0, 1.0 };
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .pitch = 1.0 }, 0.25), wantPitch, 1e-12,
+                   "满轴的 pitch 是 Rx(−11.25°)：视线转向 +y，向下");
+
+        const double wantRoll[16] = { kC, -kS, 0.0, 0.0, kS, kC, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .roll = 1.0 }, 0.25), wantRoll, 1e-12,
+                   "满轴的 roll 是绕 z 转 11.25°");
+
+        const glm::dvec4 tForward = cam::deltaFromAxes(cam::Axes{ .forward = 1.0 }, 0.25)[3];
+        CHECK(near(tForward.x, 0.0) && near(tForward.y, 0.0) && near(tForward.z, 1.0), "forward 平移 (0,0,1)");
+        const glm::dvec4 tStrafe = cam::deltaFromAxes(cam::Axes{ .strafe = 1.0 }, 0.25)[3];
+        CHECK(near(tStrafe.x, 1.0) && near(tStrafe.y, 0.0) && near(tStrafe.z, 0.0), "strafe 平移 (1,0,0)");
+        const glm::dvec4 tUp = cam::deltaFromAxes(cam::Axes{ .vertical = 1.0 }, 0.25)[3];
+        CHECK(near(tUp.x, 0.0) && near(tUp.y, -1.0) && near(tUp.z, 0.0), "vertical 平移 (0,−1,0)：向上升");
+
+        // pitch 和 yaw 都满：旋转轴向量 (1, 1, 0) 按模长归一，各转 11.25/√2°，还是 Ry·Rx 的结构
+        const double each = 11.25 / std::sqrt(2.0);
+        const std::array<double, 16> wantBoth = level(each, each);
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .pitch = 1.0, .yaw = 1.0 }, 0.25), wantBoth.data(), 1e-12,
+                   "pitch 和 yaw 都满：旋转轴向量按模长归一");
+        const glm::dvec4 tBoth = cam::deltaFromAxes(cam::Axes{ .forward = 1.0, .strafe = 1.0 }, 0.25)[3];
+        CHECK(near(tBoth.x, 1.0 / std::sqrt(2.0)) && near(tBoth.z, 1.0 / std::sqrt(2.0)) && near(tBoth.y, 0.0),
+              "forward 和 strafe 都满：平移按模长归一");
+
+        const std::array<double, 16> wantHalf = level(5.625, 0.0);
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.125), wantHalf.data(), 1e-12,
+                   "时间减半，角度也减半");
+        CHECK(near(cam::deltaFromAxes(cam::Axes{ .forward = 1.0 }, 0.125)[3].z, 0.5), "时间减半，平移也减半");
+        EXPECT_MAT(cam::deltaFromAxes(cam::Axes{ .yaw = 0.5 }, 0.25), wantHalf.data(), 1e-12,
+                   "轴减半，角度也减半");
+
+        // 时间放大到两倍（引擎的 time_scale）：旋转跟着放大，平移放大以后再限一次模长
+        const glm::dmat4 doubled = cam::deltaFromAxes(cam::Axes{ .forward = 1.0, .yaw = 1.0 }, 0.5);
+        CHECK(near(doubled[3].z, 1.0) && near(doubled[3].x, 0.0), "时间放大一倍：平移放大后还是最多 1");
+        CHECK(near(cam::rotationBetweenDeg(glm::dmat4(1.0), doubled), 22.5, 1e-9), "时间放大一倍：转角是 22.5°");
+
+        float flat[16];
+        cam::toRowMajor(cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25), flat);
+        for (int i = 0; i < 16; ++i) {
+            CHECK(near(flat[i], wantYaw[i], 1e-7), "toRowMajor 是行主序的 16 个数");
+        }
+
+        // 俯仰之后转向。引擎的结构是每一步右乘在相机自己身上（c2w_new = c2w_old @ delta）。
+        glm::dmat4 engineStyle(1.0);
+        for (int i = 0; i < 8; ++i) {       // 俯视 45°
+            engineStyle = engineStyle * cam::deltaFromAxes(cam::Axes{ .pitch = 0.5 }, 0.25);
+        }
+        CHECK(near(cam::lookOf(engineStyle).pitchDeg, 45.0) && near(cam::lookOf(engineStyle).yawDeg, 0.0),
+              "引擎的结构：pitch 为正是向下");
+        CHECK(near(glm::dvec3(engineStyle[0]).y, 0.0), "只俯仰时右轴是水平的");
+        for (int i = 0; i < 8; ++i) {       // 再右转 90°
+            engineStyle = engineStyle * cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25);
+        }
+        CHECK(std::abs(glm::dvec3(engineStyle[0]).y) > 0.3,
+              "引擎的结构：俯视 45° 再右转 90°，右轴翘起来，地平线歪 45°");
+        CHECK(near(cam::lookOf(engineStyle).yawDeg, 90.0) && near(cam::lookOf(engineStyle).pitchDeg, 0.0),
+              "引擎的结构：视线倒是回到了水平");
+
+        // 客户端相机做同样的操作：偏航绕世界的竖直轴，俯仰留着，不歪
+        cam::ClientCamera camera;
+        int64_t t = kStartNs;
+        camera.update(t, 0, 0, 0);
+        for (int i = 0; i < 60; ++i) {      // ArrowUp 一秒：俯视 45°
+            t += kTickNs;
+            camera.update(t, keys::kUp, 0.0f, 0.0f);
+        }
+        CHECK(near(camera.look().pitchDeg, 45.0, kLoose), "ArrowUp 一秒俯视 45°，位置没动");
+        CHECK(near(camera.position().z, 0.0) && near(camera.position().x, 0.0), "转向不平移");
+        for (int i = 0; i < 120; ++i) {     // ArrowRight 两秒：右转 90°
+            t += kTickNs;
+            camera.update(t, keys::kRight, 0.0f, 0.0f);
+        }
+        CHECK(near(camera.look().yawDeg, 90.0, kLoose) && near(camera.look().pitchDeg, 45.0, kLoose),
+              "客户端相机：转了 90° 之后还在俯视 45°");
+        CHECK(near(glm::dvec3(camera.pose()[0]).y, 0.0), "右轴一直是水平的：没有滚转");
+        const std::array<double, 16> wantTurned = level(90.0, 45.0);
+        EXPECT_MAT(camera.pose(), wantTurned.data(), kLoose, "朝向是 Ry(90°)·Rx(−45°)，位置没动");
+        const cam::Look readBack = cam::lookOf(camera.pose());
+        CHECK(near(readBack.yawDeg, 90.0, kLoose) && near(readBack.pitchDeg, 45.0, kLoose),
+              "lookOf 从位姿读回同样的朝向");
+        // 锚点到这个位姿的转角：旋转矩阵的迹是 0 + cos45° + 0
+        const double wantAngle = glm::degrees(std::acos((std::sqrt(0.5) - 1.0) / 2.0));
+        CHECK(near(cam::rotationBetweenDeg(glm::dmat4(1.0), camera.pose()), wantAngle, kLoose),
+              "rotationBetweenDeg 是两个位姿之间的转角");
+        CHECK(near(cam::rotationBetweenDeg(camera.pose(), camera.pose()), 0.0), "到自己身上的转角是 0");
+    }
+
+    // ---- 2. 平移的弹簧 ----
+    {
+        const Run a = run(30, 2.0, keys::kW);
+        const Run b = run(60, 2.0, keys::kW);
+        const Run c = run(144, 2.0, keys::kW);
+        CHECK(near(a.camera.position().z, b.camera.position().z, 1e-6) &&
+              near(b.camera.position().z, c.camera.position().z, 1e-6),
+              "30、60、144 Hz 下两秒后走到同一个位置");
+        // 步行是每 0.25 秒 0.5，也就是每秒 2；临界阻尼起步少走的量是 2/ω 秒
+        const double omega = 5.834 / 0.25;
+        CHECK(near(b.camera.position().z, 2.0 * (2.0 - 2.0 / omega), 1e-6), "两秒走的距离和解析解一致");
+        CHECK(near(b.camera.axes().forward, 0.5) && near(b.camera.position().x, 0.0) &&
+              near(b.camera.position().y, 0.0),
+              "稳态是步行的 0.5，只沿 +z 走");
+
+        const Run atSettle = run(60, 0.25, keys::kW);
+        CHECK(std::abs(atSettle.camera.axes().forward - 0.98 * 0.5) < 0.005, "settleSeconds 的时候到了 98%");
+        CHECK(atSettle.camera.position().z > 0.3 && atSettle.camera.position().z < 0.36,
+              "前 0.25 秒走的距离也和解析解一致（约 0.33）");
+
+        double peak = 0.0;
+        cam::ClientCamera longRun;
+        int64_t t = kStartNs;
+        longRun.update(t, 0, 0, 0);
+        for (int i = 0; i < 180; ++i) {
+            t += kTickNs;
+            longRun.update(t, keys::kW, 0.0f, 0.0f);
+            peak = std::max(peak, longRun.axes().forward);
+        }
+        CHECK(peak <= 0.5 + 1e-9, "临界阻尼不超调");
+
+        cam::ClientCamera release;
+        t = kStartNs;
+        release.update(t, 0, 0, 0);
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            release.update(t, keys::kW, 0.0f, 0.0f);
+        }
+        for (int i = 0; i < 15; ++i) {
+            t += kTickNs;
+            release.update(t, 0, 0.0f, 0.0f);
+        }
+        CHECK(std::abs(release.axes().forward) < 0.011, "松手 settleSeconds 之后落到 2% 以内");
+        const double zWhenReleased = release.position().z;
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            release.update(t, 0, 0.0f, 0.0f);
+        }
+        // 松手后的余差是 (1 + ωt)·e^(−ωt)，再多走的量不到 0.01
+        CHECK(release.position().z > zWhenReleased && release.position().z - zWhenReleased < 0.01,
+              "松手之后只再多走一小段就停住");
+
+        const Run sprint = run(60, 2.0, keys::kW | keys::kShift);
+        CHECK(near(sprint.camera.axes().forward, 1.0), "按 Shift 是奔跑的 1.0");
+        CHECK(near(sprint.camera.position().z, 2.0 * b.camera.position().z), "跑同样久走两倍远");
+
+        const Run forward = run(60, 1.0, keys::kW);
+        CHECK(forward.camera.position().z > 1.7, "W 向前，+z");
+        CHECK(near(run(60, 1.0, keys::kS).camera.position().z, -forward.camera.position().z), "S 向后");
+        CHECK(run(60, 1.0, keys::kD).camera.position().x > 1.7, "D 向右，+x");
+        CHECK(run(60, 1.0, keys::kA).camera.position().x < -1.7, "A 向左");
+        CHECK(run(60, 1.0, keys::kE).camera.position().y < -1.7, "E 向上升，−y");
+        CHECK(run(60, 1.0, keys::kQ).camera.position().y > 1.7, "Q 向下降，+y");
+
+        // 转向以后再走：平移写在相机的坐标系里，沿着视线走
+        cam::ClientCamera turned;
+        t = kStartNs;
+        turned.update(t, 0, 0, 0);
+        for (int i = 0; i < 120; ++i) {
+            t += kTickNs;
+            turned.update(t, keys::kRight, 0.0f, 0.0f);
+        }
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            turned.update(t, keys::kW, 0.0f, 0.0f);
+        }
+        CHECK(turned.position().x > 1.7 && std::abs(turned.position().z) < 1e-5,
+              "朝右（+x）以后按 W，沿 +x 走");
+
+        // 卡住以后追上来的一拍最多按 100 毫秒算
+        cam::ClientCamera stalled;
+        t = kStartNs;
+        stalled.update(t, 0, 0, 0);
+        t += kNsPerSecond;
+        stalled.update(t, keys::kW, 0.0f, 0.0f);
+        CHECK(stalled.position().z > 0.0 && stalled.position().z < 0.2, "卡住一秒以后的一拍不猛冲");
+    }
+
+    // ---- 3. 转向 ----
+    {
+        const float fast = 2000.0f / 60.0f;      // 每秒 2000 像素
+        const Run capped = run(60, 1.0, 0, fast, 0.0f);
+        CHECK(near(capped.camera.look().yawDeg, 45.0, kLoose), "快鼠标卡在上限上：一秒转 45°");
+        CHECK(near(capped.camera.position().z, 0.0), "只动鼠标不平移");
+        cam::ClientCamera after;
+        int64_t t = kStartNs;
+        after.update(t, 0, 0, 0);
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            after.update(t, 0, fast, 0.0f);
+        }
+        const double yawWhenStopped = after.look().yawDeg;
+        for (int i = 0; i < 30; ++i) {
+            t += kTickNs;
+            after.update(t, 0, 0.0f, 0.0f);
+        }
+        CHECK(near(after.look().yawDeg, yawWhenStopped), "停手之后不再转：超出的位移丢掉，不排队");
+
+        const Run slow = run(60, 1.0, 0, 400.0f / 60.0f, 0.0f);
+        CHECK(near(slow.camera.look().yawDeg, 15.0, kLoose), "慢鼠标按灵敏度走：每秒 400 像素是 15°/秒");
+        const Run diagonal = run(60, 1.0, 0, fast, fast);
+        CHECK(near(diagonal.camera.look().yawDeg, 45.0 / std::sqrt(2.0), kLoose) &&
+              near(diagonal.camera.look().pitchDeg, -45.0 / std::sqrt(2.0), kLoose),
+              "斜着快转：合起来的角速度是 45°/秒，鼠标往下 pitch 为负");
+
+        // 鼠标和方向键合起来也不能超过上限
+        const Run both = run(60, 1.0, keys::kRight, fast, 0.0f);
+        CHECK(near(both.camera.look().yawDeg, 45.0, kLoose), "鼠标和方向键同时转，还是 45°/秒");
+
+        const Run limit = run(60, 10.0, keys::kUp);
+        CHECK(near(limit.camera.look().pitchDeg, 45.0), "俯仰到 +45° 停住");
+        const Run back = run(60, 2.0, keys::kDown);
+        CHECK(near(back.camera.look().pitchDeg, -45.0), "到 −45° 停住");
+        // 到了限幅以后继续按，不再累加；松开再往回走能走
+        cam::ClientCamera bounce = limit.camera;
+        for (int i = 0; i < 60; ++i) {
+            bounce.update(limit.endNs + (i + 1) * kTickNs, keys::kUp, 0.0f, 0.0f);
+        }
+        CHECK(near(bounce.look().pitchDeg, 45.0), "到了 +45° 再按也不多转");
+        for (int i = 0; i < 60; ++i) {
+            bounce.update(limit.endNs + (60 + i + 1) * kTickNs, keys::kDown, 0.0f, 0.0f);
+        }
+        CHECK(near(bounce.look().pitchDeg, 0.0, kLoose), "松开再往下按，能回到水平");
+
+        CHECK(run(60, 1.0, keys::kRight).camera.look().yawDeg > 44.9, "ArrowRight 向右转，yaw 为正");
+        CHECK(run(60, 1.0, keys::kLeft).camera.look().yawDeg < -44.9, "ArrowLeft 向左");
+        CHECK(run(60, 1.0, keys::kUp).camera.look().pitchDeg > 44.9, "ArrowUp 的 pitch 为正，和引擎一样");
+        CHECK(run(60, 1.0, keys::kDown).camera.look().pitchDeg < -44.9, "ArrowDown 的 pitch 为负");
+        CHECK(run(60, 1.0, 0, 0.0f, 400.0f / 60.0f).camera.look().pitchDeg < -14.9,
+              "鼠标往下 pitch 为负，和引擎一样");
+        CHECK(near(run(60, 1.0, keys::kRight).camera.axes().yaw, 1.0, 1e-4), "axes() 报出满轴的 yaw");
+        CHECK(near(run(60, 1.0, 0, fast, 0.0f).camera.axes().yaw, 1.0, 1e-4), "快鼠标也是满轴");
+        CHECK(near(run(60, 1.0, 0, 0.0f, 0.0f).camera.axes().yaw, 0.0), "不转的时候 axes() 的 yaw 是 0");
+
+        // yaw 过了 ±180° 就绕回来，不会无限累加
+        const Run wrapped = run(60, 5.0, keys::kRight);      // 225°
+        CHECK(near(wrapped.camera.look().yawDeg, -135.0, kLoose), "yaw 绕回 (−180°, 180°]");
+    }
+
+    // ---- 4. 窗口 ----
+    {
+        // 乘积等于首尾两点的相对变换：两台一样的相机，一台在 t1 停下，另一台边走边转又过了一秒
+        cam::ClientCamera stopped;
+        int64_t t = kStartNs;
+        stopped.update(t, 0, 0, 0);
+        cam::ClientCamera moving = stopped;
+        for (int i = 0; i < 60; ++i) {      // 先直走一秒
+            t += kTickNs;
+            stopped.update(t, keys::kW, 0.0f, 0.0f);
+            moving.update(t, keys::kW, 0.0f, 0.0f);
+        }
+        const int64_t t1 = t;
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            moving.update(t, keys::kW | keys::kRight, 0.0f, 0.0f);
+        }
+        const std::array<glm::dmat4, cam::kSlots> poses = moving.windowPoses(t1, t);
+        EXPECT_SAME(product(poses), glm::inverse(stopped.pose()) * moving.pose(), 1e-9,
+                    "4 个位姿连乘等于首尾两点的相对变换");
+        for (const glm::dmat4& pose : poses) {
+            CHECK(near(cam::rotationBetweenDeg(glm::dmat4(1.0), pose), 11.25, kLoose),
+                  "边走边右转一秒：每个位姿转 11.25°，正好是引擎的界，没被限");
+            CHECK(glm::length(glm::dvec3(pose[3])) > 0.1, "每个位姿都带着那一段的平移");
+        }
+        // 换一个起点：窗口取后半秒，乘积就是后半秒的相对变换
+        const int64_t t1half = t1 + 30 * kTickNs;
+        cam::ClientCamera mid = stopped;
+        for (int i = 0; i < 30; ++i) {
+            mid.update(t1 + (i + 1) * kTickNs, keys::kW | keys::kRight, 0.0f, 0.0f);
+        }
+        EXPECT_SAME(product(moving.windowPoses(t1half, t)), glm::inverse(mid.pose()) * moving.pose(), 1e-9,
+                    "窗口不从历史起点算也行：乘积还是首尾两点的相对变换");
+        EXPECT_SAME(product(moving.windowPoses(t1, t1half)), glm::inverse(stopped.pose()) * mid.pose(), 1e-9,
+                    "窗口不结束在现在也行");
+
+        const Run idle = run(60, 2.0, 0);
+        for (const glm::dmat4& pose : idle.camera.windowPoses(kStartNs, idle.endNs)) {
+            CHECK(isIdentity(pose), "一直不动：4 个位姿都是单位矩阵");
+        }
+
+        // 窗口比历史长：只取有的那一段，四等分还是铺在这一段上，不是把运动都挤到最后一段
+        const Run walked = run(60, 1.0, keys::kW);
+        const std::array<glm::dmat4, cam::kSlots> wide = walked.camera.windowPoses(
+            kStartNs - 10 * kNsPerSecond, walked.endNs);
+        double sum = 0.0;
+        for (const glm::dmat4& pose : wide) {
+            const glm::dvec3 translation(pose[3]);
+            CHECK(translation.z > 0.3 && near(translation.x, 0.0) && near(translation.y, 0.0),
+                  "窗口比历史长：每一段都有自己的那部分前进");
+            sum += translation.z;
+        }
+        CHECK(near(sum, walked.camera.position().z, 1e-9), "四段加起来等于走过的路");
+
+        CHECK(isIdentity(product(walked.camera.windowPoses(walked.endNs, walked.endNs))),
+              "窗口的起点不早于终点：4 个单位矩阵");
+        CHECK(isIdentity(product(walked.camera.windowPoses(walked.endNs + 1, walked.endNs))),
+              "窗口的起点晚于终点：4 个单位矩阵");
+        cam::ClientCamera fresh;
+        CHECK(fresh.historyStartNs() == 0 && isIdentity(fresh.pose()), "还没开始的相机：位姿是单位矩阵，没有历史");
+        CHECK(isIdentity(product(fresh.windowPoses(0, kStartNs))), "还没开始的相机：窗口是 4 个单位矩阵");
+        CHECK(fresh.historyStartNs() == 0 && isIdentity(fresh.pose()), "问过窗口以后还是没有历史");
+        fresh.update(kStartNs, keys::kW, 0.0f, 0.0f);
+        CHECK(fresh.historyStartNs() == kStartNs && isIdentity(fresh.pose()), "第一拍只记起点，这一拍的输入不用");
+
+        // 转得太快：每个位姿被限到 11.25°
+        cam::Config fast;
+        fast.maxDegPerSecond = 360.0;
+        fast.keyDegPerSecond = 360.0;
+        const Run spun = run(60, 0.75, keys::kRight, 0.0f, 0.0f, fast);
+        // 360°/秒下，一拍差的 0.67 纳秒累积起来是万分之一度，容差比 kLoose 放大十倍
+        CHECK(near(spun.camera.look().yawDeg, -90.0, 1e-4), "每秒 360°，0.75 秒转了 270°");
+        const std::array<glm::dmat4, cam::kSlots> clipped = spun.camera.windowPoses(kStartNs, spun.endNs);
+        for (const glm::dmat4& pose : clipped) {
+            CHECK(near(cam::rotationBetweenDeg(glm::dmat4(1.0), pose), 11.25, 1e-9),
+                  "转得太快：每个位姿被限到 11.25°");
+        }
+        CHECK(near(cam::rotationBetweenDeg(glm::dmat4(1.0), product(clipped)), 45.0, 1e-9),
+              "限过以后四个加起来是 45°，不是 270°");
+
+        // 平移太大：每拍的平移本身已经限过模长，所以取一段比 0.25 秒长的窗口，一个位姿里的平移超过 1
+        cam::Config big;
+        big.walkScale = 8.0;
+        const Run rushed = run(60, 2.0, keys::kW, 0.0f, 0.0f, big);
+        // 每拍的平移模长最多是 1，也就是每秒 4 个单位：两秒最多走 8，不是 8 × 4 那么多
+        CHECK(rushed.camera.position().z > 7.8 && rushed.camera.position().z <= 8.0 + 1e-9,
+              "每拍的平移模长最多是 1");
+        CHECK(near(rushed.camera.axes().forward, 8.0), "axes() 报的是弹簧的值，不受这个限制");
+        for (const glm::dmat4& pose : rushed.camera.windowPoses(kStartNs, rushed.endNs)) {
+            CHECK(near(glm::length(glm::dvec3(pose[3])), 1.0, 1e-9), "平移太大：模长被限到 1");
+        }
+
+        // boundPose：只缩平移，不动旋转
+        glm::dmat4 far = cam::deltaFromAxes(cam::Axes{ .forward = 1.0 }, 0.25);
+        far[3] = glm::dvec4(0.0, 0.0, 5.0, 1.0);
+        const glm::dmat4 bounded = cam::boundPose(far);
+        CHECK(near(bounded[3].z, 1.0), "boundPose 把平移缩到模长 1");
+        EXPECT_SAME(bounded, cam::deltaFromAxes(cam::Axes{ .forward = 1.0 }, 0.25), 1e-12, "旋转不变");
+        // boundPose：只缩旋转，平移留着
+        glm::dmat4 quarter = cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 1.0);      // Ry(45°)
+        quarter[3] = glm::dvec4(0.0, 0.0, 0.5, 1.0);
+        glm::dmat4 wantQuarter = cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25);  // Ry(11.25°)
+        wantQuarter[3] = glm::dvec4(0.0, 0.0, 0.5, 1.0);
+        EXPECT_SAME(cam::boundPose(quarter), wantQuarter, 1e-12, "boundPose 把 45° 缩到 11.25°，平移不变");
+        // 反着转 350° 和顺着转 10° 是同一个旋转，矩阵分不出来；按 10° 算，不超界
+        glm::dmat4 longWay = cam::deltaFromAxes(cam::Axes{ .yaw = -1.0 }, 350.0 / 45.0);
+        EXPECT_SAME(cam::boundPose(longWay), cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 10.0 / 45.0), 1e-9,
+                    "boundPose 按矩阵实际代表的那一边算转角");
+        CHECK(isIdentity(cam::boundPose(glm::dmat4(1.0))), "单位矩阵不变");
+
+        // reset：回到锚点，历史从这一刻重新开始
+        cam::ClientCamera re = walked.camera;
+        const int64_t tReset = walked.endNs;
+        re.reset(tReset);
+        CHECK(isIdentity(re.pose()) && re.look().yawDeg == 0.0 && re.look().pitchDeg == 0.0,
+                "reset 之后位姿是单位矩阵");
+        CHECK(re.historyStartNs() == tReset, "reset 之后历史从这一刻重新开始");
+        CHECK(isIdentity(product(re.windowPoses(tReset - kNsPerSecond, tReset))),
+              "reset 之后，之前那一秒的窗口是 4 个单位矩阵");
+        CHECK(near(re.axes().forward, 0.0), "reset 之后弹簧也归零");
+        int64_t t2 = tReset;
+        for (int i = 0; i < 30; ++i) {
+            t2 += kTickNs;
+            re.update(t2, keys::kW, 0.0f, 0.0f);
+        }
+        EXPECT_SAME(product(re.windowPoses(tReset, t2)), re.pose(), 1e-9, "reset 之后的窗口从锚点算起");
+        CHECK(re.pose()[3].z > 0.5, "reset 以后再按 W 照样往前走");
+
+        // 历史只留 8 秒：更早的样本被裁掉，之后的窗口照常能算
+        const Run longWalk = run(60, 12.0, keys::kW);
+        CHECK(longWalk.camera.historyStartNs() >= longWalk.endNs - 8 * kNsPerSecond &&
+              longWalk.camera.historyStartNs() < longWalk.endNs - 8 * kNsPerSecond + kTickNs,
+              "走了 12 秒，历史里最早的样本在 8 秒前");
+        const glm::dmat4 lastSecond = product(longWalk.camera.windowPoses(longWalk.endNs - kNsPerSecond,
+                                                                          longWalk.endNs));
+        CHECK(near(lastSecond[3].z, 2.0, 1e-6) && near(lastSecond[3].x, 0.0) && near(lastSecond[3].y, 0.0) &&
+              near(cam::rotationBetweenDeg(glm::dmat4(1.0), lastSecond), 0.0),
+              "稳态下最后 1 秒的窗口是沿 +z 走 2 个单位");
+        const glm::dmat4 beforeHistory = product(longWalk.camera.windowPoses(kStartNs, longWalk.endNs));
+        CHECK(near(beforeHistory[3].z, 4.0, 1e-6),
+              "窗口比历史长：每段平移被限到 1，8 秒的四等分是 4 段，乘起来是 4 个单位");
+    }
+
+    if (g_failures == 0) {
+        std::printf("[PASS] camera: %d checks\n", g_checks);
+    } else {
+        std::fprintf(stderr, "[FAIL] camera: %d of %d checks failed\n", g_failures, g_checks);
+    }
+    return g_failures == 0 ? 0 : 1;
+}

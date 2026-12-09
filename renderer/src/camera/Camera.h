@@ -1,0 +1,126 @@
+#pragma once
+
+// 客户端相机：按键和鼠标位移 -> 相机轨迹；再从轨迹上切出每个 chunk 的 4 个相对位姿。
+//
+// 坐标和引擎的位姿在同一套约定里（lingbot/play/control.py 的 CameraMotionPlanner，模型就是按它
+// 训练的）：OpenCV 轴，x 右、y 下、z 前；位姿是 c2w；一个相对位姿是“新相机到旧相机”的变换，
+// 平移是 (strafe, −vertical, forward)，全速是 1；每个隐帧 0.25 秒，最多转 11.25°。
+//
+// 朝向比引擎多一条约束：永远没有滚转。引擎把每一步右乘在相机自身上（c2w_new = c2w_old @ delta），
+// 用它自己的规划器算，先俯视 45° 再转 90°，地平线就歪 45°，转满 180° 就上下颠倒。这里偏航绕
+// 世界的竖直轴，俯仰绕相机自己的横轴。只在俯仰着转向时两者有差别，那时发给引擎的相对位姿带
+// 一点滚转分量，和真实云台摇出来的运动一样。引擎那条单步公式原样留在 deltaFromAxes 里。
+//
+// 纯数学：不开窗口，不用 GPU，时间由调用方给。
+
+#include <array>
+#include <cstdint>
+#include <deque>
+
+#include <glm/glm.hpp>
+
+#include "Clock.h"
+#include "net/Wire.h"
+
+namespace cam {
+
+constexpr int kSlots = 4;                               // 一个 chunk 的隐帧数
+constexpr double kSlotSeconds = 0.25;                   // 引擎：TEMPORAL_STRIDE / FPS
+constexpr double kDegPerSecond = 45.0;                  // 引擎：轴为 1 时的转速
+constexpr double kSlotMaxDeg = kDegPerSecond * kSlotSeconds;   // 11.25
+constexpr double kWalkScale = 0.5;                      // 引擎：WALK_SCALE
+constexpr double kMousePixelsPerFullRate = 1200.0;      // 引擎：每秒这么多像素等于全速转向
+
+// 六个轴，就是 ACK 里那六个，每个在 −1 到 1 之间
+struct Axes {
+    double forward = 0.0;
+    double strafe = 0.0;
+    double vertical = 0.0;
+    double pitch = 0.0;
+    double yaw = 0.0;
+    double roll = 0.0;
+};
+
+// 绝对朝向：yaw 绕世界的 +y（向下），正值转向 +x，也就是向右；pitch 绕相机自己的 +x，正值转向 +y，向下
+struct Look {
+    double yawDeg = 0.0;
+    double pitchDeg = 0.0;
+};
+
+struct Config {
+    double mouseDegPerPixel = kDegPerSecond / kMousePixelsPerFullRate;   // 0.0375，引擎自己的映射
+    double maxDegPerSecond = kDegPerSecond;     // 模型的上限。客户端不比引擎转得快，引擎才跟得上
+    double keyDegPerSecond = kDegPerSecond;     // 方向键
+    double pitchLimitDeg = 45.0;
+    double settleSeconds = 0.25;                 // 平移的弹簧到 98% 用的时间
+    double walkScale = kWalkScale;               // 不按 Shift
+    double runScale = 1.0;                       // 按 Shift
+};
+
+// 引擎规划器的单步公式（CameraMotionPlanner.plan_chunk，normalize=False，time_scale=1），
+// 只是把 0.25 秒换成了任意的 seconds：旋转随时间缩放，平移也是。
+glm::dmat4 deltaFromAxes(const Axes& axes, double seconds);
+
+class ClientCamera {
+public:
+    explicit ClientCamera(const Config& config = {});
+
+    // 一拍。keys 是 wire::keys 的位；dx、dy 是这一拍里鼠标移动的像素数。
+    void update(int64_t nowNs, uint16_t keys, float dx, float dy);
+
+    // 回到锚点位姿（一轮生成从这里开始），历史也从这一刻重新开始。
+    void reset(int64_t nowNs);
+
+    glm::dmat4 pose(void) const { return m_pose; }        // 此刻的 c2w
+    glm::dvec3 position(void) const { return glm::dvec3(m_pose[3]); }
+    Look look(void) const { return Look{ m_yawDeg, m_pitchDeg }; }
+
+    // 此刻按键和鼠标给出的指令，平滑过，单位同引擎。给 HUD 和 CSV 看。
+    Axes axes(void) const;
+
+    const Config& config(void) const { return m_config; }
+
+    // 历史里最早的样本的时刻；还没有样本时返回 0。
+    int64_t historyStartNs(void) const { return m_history.empty() ? 0 : m_history.front().tNs; }
+
+    // 下一个 chunk 的 4 个相对位姿：相机从 sinceNs 到 nowNs 这一段的轨迹，按时间四等分，每一段
+    // 首尾两点之间的相对变换，再按引擎的界限制过（最多转 11.25°，平移的模长最多 1）。
+    // 历史不够长就只取有的那一段；sinceNs 不早于 nowNs 时 4 个都是单位矩阵。
+    std::array<glm::dmat4, kSlots> windowPoses(int64_t sinceNs, int64_t nowNs) const;
+
+private:
+    struct Sample {
+        int64_t tNs;
+        glm::dmat4 pose;
+    };
+
+    static constexpr size_t kMaxSamples = 4096;
+    static constexpr int64_t kHistoryNs = 8 * kNsPerSecond;
+
+    void step(int64_t nowNs, double dt, uint16_t keys, float dx, float dy);
+
+    Config m_config;
+    glm::dmat4 m_pose{ 1.0 };                         // 旋转在左上 3×3，位置在第四列
+    double m_yawDeg = 0.0;
+    double m_pitchDeg = 0.0;
+    glm::dvec3 m_springX{ 0.0 };                      // 平移三个轴：当前值
+    glm::dvec3 m_springV{ 0.0 };                      // 和它的速度
+    glm::dvec2 m_turnRate{ 0.0 };                     // 每秒多少度：yaw、pitch，给 axes() 用
+    int64_t m_lastNs = 0;
+    bool m_started = false;
+    std::deque<Sample> m_history;
+};
+
+// 按引擎的界限制一个相对位姿：旋转最多转 maxDeg，平移的模长最多 1。
+glm::dmat4 boundPose(const glm::dmat4& relative, double maxDeg = kSlotMaxDeg);
+
+// 一个 c2w 旋转的朝向。只有没有滚转的旋转才和 (yaw, pitch) 一一对应，这里的相机都是。
+Look lookOf(const glm::dmat4& c2w);
+
+// 两个 c2w 之间的转角（度）：a⁻¹·b 的旋转部分转了多少。
+double rotationBetweenDeg(const glm::dmat4& a, const glm::dmat4& b);
+
+// 行主序的 16 个数，协议里位姿的排法。
+void toRowMajor(const glm::dmat4& pose, float out[16]);
+
+} // namespace cam

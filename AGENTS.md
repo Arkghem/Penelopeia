@@ -22,7 +22,7 @@
 在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接和桥接的测试，37 条，约 20 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，41 条，约 20 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -64,7 +64,7 @@ ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'    # 在脚本按键和客户�
 ```bash
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 /opt/homebrew/bin/cmake --build renderer/build
-/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 5 个测试：wire_cpp、net_cpp、pacer、framebuffer、decoder
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 7 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --duration-s 30 --headless --metrics-dir /tmp/m
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --validate --screenshot /tmp/frame.png

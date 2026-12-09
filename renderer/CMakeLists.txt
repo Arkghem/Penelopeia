@@ -18,7 +18,9 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/imgui imgui SYSTEM)
 
 # GLFW：o5m_core 私有地链接它。渲染器要用窗口的原生句柄（判断窗口有没有被挡住），
 # 所以自己也要找到它。
+# glm：o5m_core 公开地带着它，但下面的相机库不链 o5m_core，所以渲染器自己也要找到它。
 find_package(glfw3 REQUIRED)
+find_package(glm REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # 渲染器的版本号写进 client_session.csv 的 client_build：配置时的 git 短哈希，
@@ -58,6 +60,14 @@ add_library(penelopeia_video STATIC
 target_include_directories(penelopeia_video PUBLIC src)
 target_link_libraries(penelopeia_video PUBLIC penelopeia_net libjpeg-turbo::turbojpeg)
 target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
+
+# 客户端相机：按键和鼠标变成相机轨迹，再切出每个 chunk 的 4 个相对位姿。纯数学，不开窗口。
+add_library(penelopeia_camera STATIC
+    src/camera/Camera.cpp
+)
+target_include_directories(penelopeia_camera PUBLIC src)
+target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)
+target_compile_options(penelopeia_camera PRIVATE -Wall -Wextra)
 
 add_executable(penelopeia_renderer
     src/main.cpp
@@ -100,13 +110,19 @@ set(PENELOPEIA_DECODER_ARGS ${CMAKE_CURRENT_SOURCE_DIR}/../mock/fixtures/decoder
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../data/recordings/g1_lake/frames)
     list(APPEND PENELOPEIA_DECODER_ARGS ${CMAKE_CURRENT_SOURCE_DIR}/../data/recordings/g1_lake)
 endif()
+# 相机：引擎的单步公式、弹簧、转向的上限、窗口的切法。时间由测试给。
+add_executable(penelopeia_camera_test test/camera_test.cpp)
+target_link_libraries(penelopeia_camera_test PRIVATE penelopeia_camera)
+target_compile_options(penelopeia_camera_test PRIVATE -Wall -Wextra)
 
 enable_testing()
-foreach(name wire net)
+# 相机那条对拍要引擎源码和 numpy（拿引擎自己的规划器当标准答案），没有就跳过
+foreach(name wire net camera)
     add_test(NAME ${name}_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_${name}_cpp.py)
     set_tests_properties(${name}_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
 endforeach()
 add_test(NAME pacer COMMAND penelopeia_pacer_test)
+add_test(NAME camera COMMAND penelopeia_camera_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
 add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
 

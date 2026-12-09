@@ -1,0 +1,235 @@
+#include "camera/Camera.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <glm/gtc/quaternion.hpp>
+
+namespace cam {
+
+namespace {
+
+// 绕三个轴的旋转，元素和引擎的 _rotation_x、_rotation_y、_rotation_z 逐个对应。GLM 按列给。
+glm::dmat3 rotX(double a) {
+    const double c = std::cos(a), s = std::sin(a);
+    return glm::dmat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
+}
+
+glm::dmat3 rotY(double a) {
+    const double c = std::cos(a), s = std::sin(a);
+    return glm::dmat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+}
+
+glm::dmat3 rotZ(double a) {
+    const double c = std::cos(a), s = std::sin(a);
+    return glm::dmat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+}
+
+// 引擎的 _bounded_vector：模长超过 1 就缩到 1。
+glm::dvec3 bounded(glm::dvec3 v) {
+    const double n = glm::length(v);
+    return n > 1.0 ? v / n : v;
+}
+
+// 没有滚转的朝向：先绕世界的 y 偏航，再绕相机自己的 x 俯仰。
+glm::dmat4 compose(double yawDeg, double pitchDeg, const glm::dvec3& position) {
+    glm::dmat4 m(rotY(glm::radians(yawDeg)) * rotX(-glm::radians(pitchDeg)));
+    m[3] = glm::dvec4(position, 1.0);
+    return m;
+}
+
+double wrap180(double deg) {
+    double d = std::fmod(deg + 180.0, 360.0);
+    if (d < 0.0) {
+        d += 360.0;
+    }
+    return d - 180.0;
+}
+
+// 临界阻尼弹簧从 1 到 0 的余差是 (1 + ωt)·e^(−ωt)，降到 2% 时 ωt ≈ 5.834。
+double omegaOf(double settleSeconds) {
+    return 5.834 / std::max(settleSeconds, 1e-3);
+}
+
+// 临界阻尼弹簧走一步的解析解：x'' = −ω²(x − u) − 2ωx'。解析解和步长无关，帧率变了轨迹不变。
+// 返回这一步里走过的量 ∫x dt，位置也按它累加，所以位置同样和步长无关。
+double springStep(double& x, double& v, double u, double omega, double dt) {
+    const double e = std::exp(-omega * dt);
+    const double y = x - u;
+    const double a = v + omega * y;
+    const double travelled =
+        u * dt + y * (1.0 - e) / omega + a * (1.0 - (1.0 + omega * dt) * e) / (omega * omega);
+    x = u + (y + a * dt) * e;
+    v = (v - omega * a * dt) * e;
+    return travelled;
+}
+
+} // namespace
+
+glm::dmat4 deltaFromAxes(const Axes& axes, double seconds) {
+    // 时间相对一个隐帧的比例就是引擎的 time_scale：平移按它放大，放大以后再限一次模长；旋转只放大。
+    const double scale = seconds / kSlotSeconds;
+    const glm::dvec3 translation =
+        bounded(bounded(glm::dvec3(axes.strafe, -axes.vertical, axes.forward)) * scale);
+    const glm::dvec3 rotation = bounded(glm::dvec3(axes.pitch, axes.yaw, axes.roll));
+    const double step = glm::radians(kDegPerSecond) * seconds;
+    glm::dmat4 delta(rotZ(rotation.z * step) * rotY(rotation.y * step) * rotX(-rotation.x * step));
+    delta[3] = glm::dvec4(translation, 1.0);
+    return delta;
+}
+
+ClientCamera::ClientCamera(const Config& config) : m_config(config) {}
+
+void ClientCamera::reset(int64_t nowNs) {
+    m_pose = glm::dmat4(1.0);
+    m_yawDeg = 0.0;
+    m_pitchDeg = 0.0;
+    m_springX = glm::dvec3(0.0);
+    m_springV = glm::dvec3(0.0);
+    m_turnRate = glm::dvec2(0.0);
+    m_history.clear();
+    m_history.push_back(Sample{ nowNs, m_pose });
+    m_lastNs = nowNs;
+    m_started = true;
+}
+
+void ClientCamera::update(int64_t nowNs, uint16_t keys, float dx, float dy) {
+    if (!m_started) {
+        reset(nowNs);       // 第一拍只记起点，这一拍的输入不要
+        return;
+    }
+    // 一拍最多按 100 毫秒算：卡住以后追上来的一拍不让相机猛冲。
+    const double dt = std::clamp(static_cast<double>(nowNs - m_lastNs) / kNsPerSecond, 0.0, 0.1);
+    m_lastNs = nowNs;
+    step(nowNs, dt, keys, dx, dy);
+    m_history.push_back(Sample{ nowNs, m_pose });
+    while (m_history.size() > kMaxSamples ||
+           (m_history.size() > 2 && m_history.front().tNs < nowNs - kHistoryNs)) {
+        m_history.pop_front();
+    }
+}
+
+void ClientCamera::step(int64_t /*nowNs*/, double dt, uint16_t keyBits, float dx, float dy) {
+    const Config& c = m_config;
+    const auto held = [keyBits](uint16_t bit) { return (keyBits & bit) != 0 ? 1.0 : 0.0; };
+
+    // 平移：目标是指令乘步行或奔跑的幅度，弹簧把起步和停步抹圆。顺序是 strafe、vertical、forward。
+    const double scale = (keyBits & wire::keys::kShift) != 0 ? c.runScale : c.walkScale;
+    const glm::dvec3 target((held(wire::keys::kD) - held(wire::keys::kA)) * scale, (held(wire::keys::kE) - held(wire::keys::kQ)) * scale,
+                            (held(wire::keys::kW) - held(wire::keys::kS)) * scale);
+    const double omega = omegaOf(c.settleSeconds);
+    glm::dvec3 travelled(0.0);
+    for (int i = 0; i < 3; ++i) {
+        travelled[i] = springStep(m_springX[i], m_springV[i], target[i], omega, dt);
+    }
+    // 位置沿着这一拍开始时的朝向移动，和引擎一样：平移写在旧相机的坐标系里。一拍的位移是
+    // “平均轴值 × 这一拍占一个隐帧的比例”，平均轴值也按引擎的规则限制模长（最多 1，也就是每秒 4）。
+    const glm::dvec3 mean = dt > 0.0 ? glm::dvec3(travelled.x, -travelled.y, travelled.z) / dt : glm::dvec3(0.0);
+    const glm::dvec3 moved = glm::dvec3(m_pose * glm::dvec4(bounded(mean) * (dt / kSlotSeconds), 0.0));
+
+    // 转向：鼠标的位移直接变成角度，不滞后；方向键按转速走。鼠标的符号同引擎：pitch −= dy。
+    double yawStep = static_cast<double>(dx) * c.mouseDegPerPixel +
+                     (held(wire::keys::kRight) - held(wire::keys::kLeft)) * c.keyDegPerSecond * dt;
+    double pitchStep = -static_cast<double>(dy) * c.mouseDegPerPixel +
+                       (held(wire::keys::kUp) - held(wire::keys::kDown)) * c.keyDegPerSecond * dt;
+    // 角速度上限：合起来算。超出的位移丢掉，不排队，不然手停了画面还在转。
+    const double want = std::hypot(yawStep, pitchStep);
+    const double maxStep = c.maxDegPerSecond * dt;
+    if (want > maxStep && want > 0.0) {
+        yawStep *= maxStep / want;
+        pitchStep *= maxStep / want;
+    }
+    const double newPitch = std::clamp(m_pitchDeg + pitchStep, -c.pitchLimitDeg, c.pitchLimitDeg);
+    pitchStep = newPitch - m_pitchDeg;
+    m_pitchDeg = newPitch;
+    m_yawDeg = wrap180(m_yawDeg + yawStep);
+
+    m_pose = compose(m_yawDeg, m_pitchDeg, position() + moved);
+
+    // 实际的转速，在一小段时间上取平均，给 axes() 用。
+    if (dt > 0.0) {
+        const glm::dvec2 rate(yawStep / dt, pitchStep / dt);
+        m_turnRate = m_turnRate + (rate - m_turnRate) * std::min(1.0, dt / 0.1);
+    }
+}
+
+Axes ClientCamera::axes(void) const {
+    Axes a;
+    a.strafe = m_springX.x;
+    a.vertical = m_springX.y;
+    a.forward = m_springX.z;
+    a.yaw = std::clamp(m_turnRate.x / kDegPerSecond, -1.0, 1.0);
+    a.pitch = std::clamp(m_turnRate.y / kDegPerSecond, -1.0, 1.0);
+    return a;
+}
+
+std::array<glm::dmat4, kSlots> ClientCamera::windowPoses(int64_t sinceNs, int64_t nowNs) const {
+    std::array<glm::dmat4, kSlots> out;
+    out.fill(glm::dmat4(1.0));
+    const auto& h = m_history;
+    if (h.empty()) {
+        return out;
+    }
+    // 历史不够长就只算有的那一段，四等分仍然铺满这一段。
+    const int64_t start = std::max(sinceNs, h.front().tNs);
+    const double span = static_cast<double>(nowNs - start);
+    if (span <= 0.0) {
+        return out;
+    }
+    const auto poseAt = [&h](int64_t t) {
+        // 第一个不早于 t 的样本；都比 t 早就用最后一个。一段运动记在它发生的那一段里。
+        const auto it = std::lower_bound(h.begin(), h.end(), t,
+                                         [](const Sample& s, int64_t time) { return s.tNs < time; });
+        return it == h.end() ? h.back().pose : it->pose;
+    };
+    glm::dmat4 previous = poseAt(start);
+    for (int i = 1; i <= kSlots; ++i) {
+        const glm::dmat4 next = poseAt(start + static_cast<int64_t>(span * i / kSlots));
+        out[static_cast<size_t>(i - 1)] = boundPose(glm::inverse(previous) * next);
+        previous = next;
+    }
+    return out;
+}
+
+glm::dmat4 boundPose(const glm::dmat4& relative, double maxDeg) {
+    glm::dmat4 out = relative;
+    glm::dquat q(relative);
+    if (q.w < 0.0) {
+        q = -q;       // 四元数的两种写法是同一个旋转，取转角在 180° 以内的那个
+    }
+    const double maxAngle = glm::radians(maxDeg);
+    if (glm::angle(q) > maxAngle) {
+        // 绕同一个轴，只转 maxDeg；平移留着，下面单独限
+        out = glm::dmat4(glm::dmat3(glm::angleAxis(maxAngle, glm::axis(q))));
+        out[3] = relative[3];
+    }
+    glm::dvec3 translation(out[3]);
+    const double n = glm::length(translation);
+    if (n > 1.0) {
+        translation /= n;
+    }
+    out[3] = glm::dvec4(translation, 1.0);
+    return out;
+}
+
+Look lookOf(const glm::dmat4& c2w) {
+    const glm::dvec3 forward = glm::normalize(glm::dvec3(c2w[2]));     // 第三列是相机的 z 轴，向前
+    return Look{ glm::degrees(std::atan2(forward.x, forward.z)),
+                 glm::degrees(std::asin(std::clamp(forward.y, -1.0, 1.0))) };
+}
+
+double rotationBetweenDeg(const glm::dmat4& a, const glm::dmat4& b) {
+    const glm::dmat3 r = glm::inverse(glm::dmat3(a)) * glm::dmat3(b);
+    const double cosine = std::clamp((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0, -1.0, 1.0);
+    return glm::degrees(std::acos(cosine));
+}
+
+void toRowMajor(const glm::dmat4& pose, float out[16]) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            out[row * 4 + col] = static_cast<float>(pose[col][row]);
+        }
+    }
+}
+
+} // namespace cam
