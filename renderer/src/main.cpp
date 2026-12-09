@@ -163,6 +163,9 @@ struct LiveTelemetry {
     std::deque<double> recentNetMs;
     std::deque<double> recentBufferMs;
     std::deque<double> recentDisplayMs;
+    std::deque<double> recentGpuFrameMs;
+    std::deque<double> recentGpuUploadMs;
+    std::deque<double> recentGpuCompositeMs;
     int64_t nextDepthSampleNs = 0;
 
     bool hasShownFrame = false;
@@ -176,6 +179,15 @@ struct LiveTelemetry {
 
     void recordFrameInterval(double ms) {
         pushCapped(recentFrameMs, static_cast<float>(ms), 120);
+    }
+
+    // 一拍的 GPU 时间（结果比提交晚两拍才到）。上传只在这一拍换了神经帧时有，所以单独攒。
+    void recordGpu(const Metrics::Gpu& gpu) {
+        pushCapped(recentGpuFrameMs, gpu.frameMs, 120);
+        pushCapped(recentGpuCompositeMs, gpu.compositeMs, 120);
+        if (gpu.hasUpload) {
+            pushCapped(recentGpuUploadMs, gpu.uploadMs, 120);
+        }
     }
 
     void maybeSampleDepth(int64_t now, size_t depth) {
@@ -213,7 +225,7 @@ struct LiveTelemetry {
     HudData buildHudData(const Args& args, const wire::Hello& hello, const std::string& deviceName,
                          double streamFps, bool paused, const Pacer& pacer, size_t bufferDepth,
                          const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy,
-                         const cam::PoseView& pose) {
+                         const cam::PoseView& pose, bool gpuSupported) {
         HudData d;
         d.source = args.source;
         d.scene = hello.scene;
@@ -237,6 +249,17 @@ struct LiveTelemetry {
             d.frameMsP99 = percentile(sorted, 99.0);
             d.frameMsHistory = frameMsPlot.data();
             d.frameMsHistoryCount = static_cast<int>(frameMsPlot.size());
+        }
+
+        d.gpuSupported = gpuSupported;
+        if (!recentGpuFrameMs.empty()) {
+            d.hasGpu = true;
+            std::vector<double> sorted(recentGpuFrameMs.begin(), recentGpuFrameMs.end());
+            std::sort(sorted.begin(), sorted.end());
+            d.gpuFrameMsP50 = percentile(sorted, 50.0);
+            d.gpuFrameMsP95 = percentile(sorted, 95.0);
+            d.gpuCompositeMsP50 = medianOf(recentGpuCompositeMs);
+            d.gpuUploadMsP50 = recentGpuUploadMs.empty() ? 0.0 : medianOf(recentGpuUploadMs);
         }
 
         if (recentNeuralTimesNs.size() >= 2) {
@@ -539,6 +562,7 @@ int run(const Args& args) {
             metrics.recordGpu(*gpuRow[frameSlot], gpu);
             gpuRow[frameSlot].reset();
         }
+        telemetry.recordGpu(gpu);
     };
 
     std::vector<double> frameMs;
@@ -798,7 +822,7 @@ int run(const Args& args) {
         if (hudVisible) {
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
-                heldKeys, overlayMouseDx, overlayMouseDy, pose);
+                heldKeys, overlayMouseDx, overlayMouseDy, pose, gpuSupport.supported);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -844,7 +868,7 @@ int run(const Args& args) {
                 camera, track, activeFrameMeta ? activeFrameMeta->chunk : 0, activeFrameMeta ? activeFrameMeta->idx : 0);
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
-                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose);
+                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, gpuSupport.supported);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -922,6 +946,17 @@ int run(const Args& args) {
     } else {
         printf("相机：上屏的帧到玩家相机的转角 p50 %.2f 度，p95 %.2f，最大 %.2f（%zu 个神经帧）\n",
                percentile(poseDeltas, 50), percentile(poseDeltas, 95), poseDeltas.back(), poseDeltas.size());
+    }
+    const Metrics::GpuSummary gs = metrics.gpuSummary();
+    if (!gpuSupport.supported) {
+        printf("GPU：这个运行时不支持时间戳查询，没有量\n");
+    } else if (gs.frames == 0) {
+        printf("GPU：没有取到时间戳\n");
+    } else {
+        printf("GPU：每拍 p50 %.3f 毫秒，p95 %.3f，p99 %.3f，最大 %.3f；上传 p50 %.3f（换了神经帧的拍），"
+               "合成 p50 %.3f（预热之后 %zu 拍）\n",
+               gs.frameMsP50, gs.frameMsP95, gs.frameMsP99, gs.frameMsMax, gs.uploadMsP50, gs.compositeMsP50,
+               gs.frames);
     }
     if (snap.bestRttNs.has_value()) {
         printf("时钟：RTT 最小 %.2f 毫秒（%u 次），偏移 %.2f 毫秒\n",

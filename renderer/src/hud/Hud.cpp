@@ -252,6 +252,18 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
         ImGui::PlotLines("##frameMs", data.frameMsHistory, data.frameMsHistoryCount, 0, nullptr,
                          0.0f, 35.0f, ImVec2(-1.0f, 18.0f));
     }
+    // GPU 花在这一拍命令上的时间，不含等垂直同步，所以比上面那个帧间隔小得多。
+    // 上传只在这一拍换了神经帧时有，所以它的中位数只在那些拍上算。
+    if (!data.gpuSupported) {
+        ImGui::Text("%s", m_hasCjkFont ? "GPU --  这个运行时不支持时间戳查询"
+                                       : "GPU --  no timestamp queries on this runtime");
+    } else if (!data.hasGpu) {
+        ImGui::Text("GPU --");
+    } else {
+        ImGui::Text(m_hasCjkFont ? "GPU %.3f ms (p95 %.3f) | 传 %.3f 合 %.3f"
+                                 : "GPU %.3f ms (p95 %.3f) | up %.3f cmp %.3f",
+                    data.gpuFrameMsP50, data.gpuFrameMsP95, data.gpuUploadMsP50, data.gpuCompositeMsP50);
+    }
 
     // 3. 播放
     drawSectionLabel(m_hasCjkFont ? "播放" : "Playback");

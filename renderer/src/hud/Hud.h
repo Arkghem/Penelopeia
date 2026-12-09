@@ -36,6 +36,14 @@ struct HudData {
     double frameMsP99 = 0.0;
     const float* frameMsHistory = nullptr;
     int frameMsHistoryCount = 0;
+    // GPU 的时间（最近若干拍的中位数，单位毫秒）。gpuSupported 为假是这个运行时没有时间戳查询；
+    // 那之后要等结果取回来才有数
+    bool gpuSupported = false;
+    bool hasGpu = false;
+    double gpuFrameMsP50 = 0.0;
+    double gpuFrameMsP95 = 0.0;
+    double gpuUploadMsP50 = 0.0;
+    double gpuCompositeMsP50 = 0.0;
 
     // 3. 播放
     double neuralFps = 0.0;

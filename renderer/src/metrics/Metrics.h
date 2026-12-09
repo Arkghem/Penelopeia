@@ -82,6 +82,18 @@ public:
                        bool hasOffset, int64_t finalOffsetNs,
                        std::optional<uint32_t> finalServerDroppedChunks);
 
+    // 预热之后取到了 GPU 时间的那些拍，退出时的汇总和 HUD 用。
+    struct GpuSummary {
+        size_t frames = 0;
+        double uploadMsP50 = 0.0;
+        double compositeMsP50 = 0.0;
+        double frameMsP50 = 0.0;
+        double frameMsP95 = 0.0;
+        double frameMsP99 = 0.0;
+        double frameMsMax = 0.0;
+    };
+    GpuSummary gpuSummary(void) const;
+
     static std::string detectClientMachine(void);
 
 private:

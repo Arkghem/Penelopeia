@@ -199,6 +199,23 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
     }
 }
 
+Metrics::GpuSummary Metrics::gpuSummary(void) const {
+    GpuSummary g;
+    g.frames = m_gpuFrameMs.size();
+    if (m_gpuFrameMs.empty()) {
+        return g;
+    }
+    g.frameMsP50 = percentileCopy(m_gpuFrameMs, 50.0);
+    g.frameMsP95 = percentileCopy(m_gpuFrameMs, 95.0);
+    g.frameMsP99 = percentileCopy(m_gpuFrameMs, 99.0);
+    g.frameMsMax = *std::max_element(m_gpuFrameMs.begin(), m_gpuFrameMs.end());
+    g.compositeMsP50 = percentileCopy(m_gpuCompositeMs, 50.0);
+    if (!m_gpuUploadMs.empty()) {
+        g.uploadMsP50 = percentileCopy(m_gpuUploadMs, 50.0);
+    }
+    return g;
+}
+
 void Metrics::recordStats(const wire::Stats& stats) {
     m_statsRows.push_back(stats);
 }
@@ -266,12 +283,14 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                 out << ",,,,,,";      // 六个逗号隔出六个空字段
             }
             // GPU 的时间：运行时不支持时间戳、或者结果还没取到时这三列留空
-            out << ',';
             if (r.hasGpu) {
+                out << ',';
                 if (r.gpu.hasUpload) {
                     out << r.gpu.uploadMs;
                 }
                 out << ',' << r.gpu.compositeMs << ',' << r.gpu.frameMs;
+            } else {
+                out << ",,,";
             }
             out << '\n';
         }
