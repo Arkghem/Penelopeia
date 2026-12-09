@@ -48,16 +48,30 @@ public:
         double deltaDeg = 0.0;
     };
 
+    // 这一拍 GPU 的时间，来自命令缓冲里的时间戳（render/GpuTimer.h），单位毫秒。
+    // 上传只在这一拍了换神经帧时有；合成是上传之后到这一拍结束，包括叠层。
+    struct Gpu {
+        bool hasUpload = false;
+        double uploadMs = 0.0;
+        double compositeMs = 0.0;
+        double frameMs = 0.0;
+    };
+
     Metrics(const Config& config, int64_t startNs);
 
-    // 每次显示刷新提交时调用。
+    // 每次显示刷新提交时调用。返回这一行在 client_frames.csv 里的序号（从 0 数），
+    // 之后用 recordGpu 把 GPU 的时间补进这一行；还没画面、没记行时返回空。
     // repeated 仅在欠载后重复上一帧时为 true；16->60 Hz 速率换算不算欠载。
-    void recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
-                       size_t depthAtDequeue, size_t currentDepth,
-                       bool isNewNeuralFrame, bool repeated,
-                       const Pacer::Stats& pacerStats, size_t bufferOverflowed,
-                       bool hasOffset, int64_t offsetNs,
-                       std::optional<uint32_t> serverDroppedChunks, const Pose& pose);
+    std::optional<size_t> recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
+                                        size_t depthAtDequeue, size_t currentDepth,
+                                        bool isNewNeuralFrame, bool repeated,
+                                        const Pacer::Stats& pacerStats, size_t bufferOverflowed,
+                                        bool hasOffset, int64_t offsetNs,
+                                        std::optional<uint32_t> serverDroppedChunks, const Pose& pose);
+
+    // 把一拍的 GPU 时间补进 recordRefresh 返回的那一行。GPU 的结果比提交晚两拍才取得到。
+    // 行号超出范围时什么都不做。
+    void recordGpu(size_t row, const Gpu& gpu);
 
     void recordStats(const wire::Stats& stats);
     void recordRttNs(int64_t rttNs);
@@ -89,6 +103,8 @@ private:
         bool hasOffset = false;
         int64_t clockOffsetNs = 0;
         Pose pose;
+        bool hasGpu = false;
+        Gpu gpu;
     };
 
     Config m_config;
@@ -120,6 +136,9 @@ private:
     std::vector<double> m_displayMs;
     std::vector<double> m_allRttMs;
     std::vector<double> m_measuredRttMs;
+    std::vector<double> m_gpuUploadMs;
+    std::vector<double> m_gpuCompositeMs;
+    std::vector<double> m_gpuFrameMs;
 
     std::vector<FrameRow> m_frameRows;
     std::vector<wire::Stats> m_statsRows;

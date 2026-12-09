@@ -5,3 +5,19 @@ Note: No thermal warning level has been recorded
 Note: No performance warning level has been recorded
 Note: No CPU power status has been recorded
 18:19  up 48 days, 21:39, 5 users, load averages: 3.02 3.62 3.61
+
+== 2026-12-09 18:34:04 发现测量时机器上有游戏在跑，下面是当时的负载 ==
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	63%; discharging; 2:53 remaining present: true
+18:34  up 48 days, 21:53, 5 users, load averages: 3.77 3.91 3.99
+  PID  %CPU COMM
+ 8541  46.5 /Users/cuishiyue/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app/Contents/MacOS/Slay the Spire 2
+18473  45.0 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper (Renderer).app/Contents/MacOS/ZCode Helper (Renderer)
+  167  40.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 1109  32.1 /Library/Input Methods/BaiduIM.app/Contents/MacOS/BaiduIM
+18495  26.2 zcode-cli
+13169  20.6 /bin/zsh
+--- 纯自旋 3 秒被停的情况
+自旋 3 秒：最大间隔 2.196 毫秒；超过 1 毫秒的间隔 2 次，合计 3.6 毫秒
+--- 只做 sleep_until 的 60 Hz 空循环
+sleep_until           ：235 拍，p50 0.00 p95 105.55 p99 114.45 最大 115.55 毫秒

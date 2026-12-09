@@ -43,6 +43,7 @@
 #include "net/NetClient.h"
 #include "platform/WindowVisibility.h"
 #include "render/Composer.h"
+#include "render/GpuTimer.h"
 #include "render/Screenshot.h"
 #include "video/DecodeLoop.h"
 #include "video/FrameBuffer.h"
@@ -385,6 +386,17 @@ int run(const Args& args) {
     const std::string deviceName = device.getPhysicalDevice().getProperties().deviceName.data();
     printf("设备：%s\n", deviceName.c_str());
 
+    // GPU 时间戳（A9）。运行时不支持时没有 GpuTimer，指标里 GPU 的几列留空。
+    // 它建在 idleGuard 之前，析构在 waitIdle 之后。
+    const GpuTimer::Support gpuSupport = GpuTimer::probe(device.getPhysicalDevice(), device.getQueueFamilyIndex());
+    std::unique_ptr<GpuTimer> gpuTimer;
+    if (gpuSupport.supported) {
+        gpuTimer = std::make_unique<GpuTimer>(device.getDevice(), gpuSupport, kFramesInFlight);
+        printf("GPU 时间戳：支持，一个计数 %.g 纳秒，有效 %u 位\n", gpuSupport.periodNs, gpuSupport.validBits);
+    } else {
+        printf("GPU 时间戳：这个运行时不支持时间戳查询，GPU 的时间量不了\n");
+    }
+
     std::unique_ptr<O5MSwapchain> swapchain;
     std::unique_ptr<OffscreenTarget> offscreen;
     vk::Format targetFormat = vk::Format::eB8G8R8A8Srgb;
@@ -504,6 +516,30 @@ int run(const Args& args) {
 
     LiveTelemetry telemetry;
     telemetry.nextDepthSampleNs = startNs;
+
+    // GPU 的结果比提交晚两拍才取得到：录第 N 帧之前已经等过第 N−2 帧的 fence，这时取第 N−2 帧
+    // 的时间戳，补进它那一行（recordRefresh 返回的行号，按帧槽存着）。截图那一帧不量，不碰这里。
+    std::array<std::optional<size_t>, kFramesInFlight> gpuRow;
+    const auto collectGpu = [&](size_t frameSlot) {
+        if (!gpuTimer) {
+            return;
+        }
+        const std::optional<GpuTimer::Times> t = gpuTimer->readBack(static_cast<uint32_t>(frameSlot));
+        if (!t.has_value()) {
+            return;
+        }
+        Metrics::Gpu gpu;
+        if (const std::optional<double> up = t->uploadMs()) {
+            gpu.hasUpload = true;
+            gpu.uploadMs = *up;
+        }
+        gpu.compositeMs = t->compositeMs().value_or(0.0);
+        gpu.frameMs = t->frameMs();
+        if (gpuRow[frameSlot].has_value()) {
+            metrics.recordGpu(*gpuRow[frameSlot], gpu);
+            gpuRow[frameSlot].reset();
+        }
+    };
 
     std::vector<double> frameMs;
     std::vector<double> poseDeltas;      // 每个上屏的神经帧：它的位姿到玩家相机的转角
@@ -680,6 +716,7 @@ int run(const Args& args) {
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等 fence 失败");
         }
+        collectGpu(frameSlot);
 
         Composer::Target target;
         uint32_t imageIndex = 0;
@@ -751,10 +788,11 @@ int run(const Args& args) {
         if (upload && pose.frame.has_value()) {
             poseDeltas.push_back(pose.deltaDeg);
         }
-        metrics.recordRefresh(submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
-                              activeDequeueNs, activeDepthDequeue, view.count,
-                              upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
-                              snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose));
+        gpuRow[frameSlot] = metrics.recordRefresh(
+            submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
+            activeDequeueNs, activeDepthDequeue, view.count,
+            upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
+            snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose));
 
         Composer::Overlay overlay;
         if (hudVisible) {
@@ -768,8 +806,10 @@ int run(const Args& args) {
 
         device.getDevice().resetFences(*frame.fence);
         frame.command.reset();
+        const Composer::Timing timing{ gpuTimer.get(), static_cast<uint32_t>(frameSlot) };
         composer.draw(ring, activeSlot, upload, target, overlay,
-                      frame.command, &frame.fence, waitSem, signalSem, nullptr);
+                      frame.command, &frame.fence, waitSem, signalSem, nullptr,
+                      gpuTimer ? &timing : nullptr);
 
         if (swapchain) {
             if (!swapchain->present(*device.getQueue(), imageIndex, renderFinished[imageIndex])) {
@@ -834,6 +874,10 @@ int run(const Args& args) {
     }
     client->stop();
     device.getDevice().waitIdle();
+    // 最后两拍的 GPU 结果还没取
+    for (size_t slot = 0; slot < kFramesInFlight; ++slot) {
+        collectGpu(slot);
+    }
 
     for (const wire::Stats& s : bridge.takePendingStats()) {
         metrics.recordStats(s);

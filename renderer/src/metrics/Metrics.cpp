@@ -107,12 +107,13 @@ Metrics::Metrics(const Config& config, int64_t startNs)
     m_frameMs.reserve(4096);
 }
 
-void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
-                            size_t depthAtDequeue, size_t currentDepth,
-                            bool isNewNeuralFrame, bool repeated,
-                            const Pacer::Stats& pacerStats, size_t bufferOverflowed,
-                            bool hasOffset, int64_t offsetNs,
-                            std::optional<uint32_t> serverDroppedChunks, const Pose& pose) {
+std::optional<size_t> Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
+                                            size_t depthAtDequeue, size_t currentDepth,
+                                            bool isNewNeuralFrame, bool repeated,
+                                            const Pacer::Stats& pacerStats, size_t bufferOverflowed,
+                                            bool hasOffset, int64_t offsetNs,
+                                            std::optional<uint32_t> serverDroppedChunks, const Pose& pose) {
+    std::optional<size_t> rowIndex;
     if (frame != nullptr) {
         FrameRow row;
         row.pose = pose;
@@ -133,6 +134,7 @@ void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t 
         row.hasOffset = hasOffset;
         row.clockOffsetNs = offsetNs;
         m_frameRows.push_back(row);
+        rowIndex = m_frameRows.size() - 1;
     }
 
     if (!m_warmedUp) {
@@ -141,7 +143,7 @@ void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t 
             m_baseRepeats = pacerStats.repeats;
             m_baseClientDropped = pacerStats.dropped + bufferOverflowed;
             m_baseServerDropped = serverDroppedChunks;
-            return;
+            return rowIndex;
         }
         m_warmedUp = true;
         m_measuredStartNs = tSubmitNs;
@@ -176,6 +178,24 @@ void Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t 
             static_cast<double>(bucketSpan));
         m_bucketStartNs = tSubmitNs;
         m_bucketNeuralFrames = 0;
+    }
+    return rowIndex;
+}
+
+void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
+    if (rowIndex >= m_frameRows.size()) {
+        return;
+    }
+    FrameRow& row = m_frameRows[rowIndex];
+    row.hasGpu = true;
+    row.gpu = gpu;
+    // 分位数只统计预热之后提交的那几行，看的是这一行自己的提交时刻：GPU 的结果晚两拍才到
+    if (row.tSubmitNs >= m_warmupEndNs) {
+        if (gpu.hasUpload) {
+            m_gpuUploadMs.push_back(gpu.uploadMs);
+        }
+        m_gpuCompositeMs.push_back(gpu.compositeMs);
+        m_gpuFrameMs.push_back(gpu.frameMs);
     }
 }
 
@@ -212,7 +232,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "buffer_depth_enqueue,buffer_depth_dequeue,repeated,warped,interpolated,"
                "t_gen_start_srv_ns,t_ready_srv_ns,t_send_srv_ns,clock_offset_ns,"
                "cam_yaw_deg,cam_pitch_deg,cam_x,cam_y,cam_z,"
-               "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg\n";
+               "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg,"
+               "gpu_upload_ms,gpu_composite_ms,gpu_frame_ms\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -236,10 +257,21 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             out << ',';
             out << r.pose.camYawDeg << ',' << r.pose.camPitchDeg << ','
                 << r.pose.camX << ',' << r.pose.camY << ',' << r.pose.camZ;
+            // 帧的位姿未知时这 6 列留空。后面还有 GPU 的列，不能像以前那样把它们省掉
             if (r.pose.hasFrame) {
                 out << ',' << r.pose.frameYawDeg << ',' << r.pose.framePitchDeg << ','
                     << r.pose.frameX << ',' << r.pose.frameY << ',' << r.pose.frameZ << ','
                     << r.pose.deltaDeg;
+            } else {
+                out << ",,,,,,";      // 六个逗号隔出六个空字段
+            }
+            // GPU 的时间：运行时不支持时间戳、或者结果还没取到时这三列留空
+            out << ',';
+            if (r.hasGpu) {
+                if (r.gpu.hasUpload) {
+                    out << r.gpu.uploadMs;
+                }
+                out << ',' << r.gpu.compositeMs << ',' << r.gpu.frameMs;
             }
             out << '\n';
         }
@@ -258,6 +290,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "key_to_neural_ms_p50,key_to_neural_ms_p95,key_to_warp_ms_p50,key_to_warp_ms_p95,"
                "rtt_ms_p50,rtt_ms_min,clock_offset_ns,"
                "gen_ms_p50,encode_ms_p50,net_ms_p50,buffer_ms_p50,display_ms_p50,"
+               "gpu_upload_ms_p50,gpu_composite_ms_p50,gpu_frame_ms_p50,gpu_frame_ms_p95,gpu_frame_ms_p99,"
                "client_machine,client_build\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
@@ -311,6 +344,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << (m_netMs.empty() ? "" : formatFixed(percentileCopy(m_netMs, 50.0), 3)) << ','
             << (m_bufferMs.empty() ? "" : formatFixed(percentileCopy(m_bufferMs, 50.0), 3)) << ','
             << (m_displayMs.empty() ? "" : formatFixed(percentileCopy(m_displayMs, 50.0), 3)) << ','
+            << (m_gpuUploadMs.empty() ? "" : formatFixed(percentileCopy(m_gpuUploadMs, 50.0), 4)) << ','
+            << (m_gpuCompositeMs.empty() ? "" : formatFixed(percentileCopy(m_gpuCompositeMs, 50.0), 4)) << ','
+            << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 50.0), 4)) << ','
+            << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 95.0), 4)) << ','
+            << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 99.0), 4)) << ','
             << csvEscape(detectClientMachine()) << ','
             << csvEscape(m_config.clientBuild) << '\n';
     }
