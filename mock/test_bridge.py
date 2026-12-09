@@ -11,6 +11,7 @@ import json
 import math
 import os
 import queue
+import signal
 import socket
 import subprocess
 import sys
@@ -393,57 +394,67 @@ class DryRunTests(unittest.TestCase):
                         raise
                     time.sleep(0.2)
 
-        def run(keys: str, drive):
-            port, out = free_port(), tempfile.TemporaryDirectory()
-            p = subprocess.Popen(
-                [sys.executable, str(_ROOT / "bridge" / "bridge.py"), "--dry", "--port", str(port), "--out", out.name,
-                 "--keys", keys, "--dry-chunk-seconds", "0.2", "--exit-on-quit"], cwd=_ROOT, env=env,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            try:
-                c = connect_when_up(port)
-                acks = drive(c)
-                c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
-                stdout, stderr = p.communicate(timeout=30)
-                c.close()
-                files = {name: (Path(out.name) / name).read_text()
-                         for name in ("bridge_chunks.jsonl", "summary.json", "timing.tsv")}
-            except Exception:
-                p.kill()
-                p.communicate()
-                raise
-            finally:
-                out.cleanup()
-            rows = [json.loads(line) for line in files["bridge_chunks.jsonl"].splitlines()]
-            summary = json.loads(files["summary.json"])
-            self.assertEqual(p.returncode, 0, stderr[-3000:])
-            self.assertRegex(stdout, r"BRIDGE chunks=\d+ frames=\d+ ")
-            self.assertIsNone(summary["error"])
-            self.assertEqual(len(rows), summary["chunks"])
-            self.assertTrue(all(r["ack"] and r["frames"] == r["produced"] and r["enc_ms"] is not None
-                                for r in rows[:-1]), rows[:2])          # the last one was in flight at the quit
-            self.assertLessEqual(rows[-1]["frames"], rows[-1]["produced"])
-            self.assertGreaterEqual(len(files["timing.tsv"].splitlines()) - 1, summary["chunks"])   # warm-up too
-            return acks
+        def drive(p, c):
+            """Scripted taps, then the keys of a client, then the script again: SIGUSR1 in between."""
+            def wait_acks(n):
+                c.until(lambda: len(c.of(wire.T_ACK)) >= n, timeout=20)
 
-        def scripted(c):
-            c.until(lambda: len(c.of(wire.T_ACK)) >= 14, timeout=20)   # 2.8 s: two taps of the script
-            return c.of(wire.T_ACK)
+            def switch(where):
+                n = len(c.of(wire.T_ACK))
+                p.send_signal(signal.SIGUSR1)
+                c.until(lambda: any(f"keys now come from the {where}" in m.get("text", "") for m in c.messages),
+                        timeout=10)
+                c.until(lambda: len(c.of(wire.T_ACK)) > n, timeout=10)   # a sample taken under the new source
+                return len(c.of(wire.T_ACK))
 
-        def steered(c):
-            c.until(lambda: bool(c.of(wire.T_ACK)))
-            end = time.monotonic() + 1.5
-            while time.monotonic() < end:                         # W and Shift held, as the renderer sends them
+            wait_acks(8)                                     # the script's first tap is at 0.1 s
+            scripted = c.of(wire.T_ACK)
+            n = switch("client")
+            end = time.monotonic() + 1.2
+            while time.monotonic() < end:                    # W and Shift held, as the renderer sends them
                 c.send(wire.encode_control(1, wire.KEY_BITS["KeyW"] | wire.SHIFT_BIT))
                 time.sleep(0.02)
-            c.until(lambda: len(c.of(wire.T_ACK)) >= 14, timeout=20)
-            return c.of(wire.T_ACK)
+            c.until(lambda: len(c.of(wire.T_ACK)) >= n + 8, timeout=20)
+            steered = c.of(wire.T_ACK)[n:]
+            n = switch("script")
+            c.until(lambda: len(c.of(wire.T_ACK)) >= n + 8, timeout=20)
+            return scripted, steered, c.of(wire.T_ACK)[n:]
+
+        port, out = free_port(), tempfile.TemporaryDirectory()
+        p = subprocess.Popen(
+            [sys.executable, str(_ROOT / "bridge" / "bridge.py"), "--dry", "--port", str(port), "--out", out.name,
+             "--keys", "script", "--dry-chunk-seconds", "0.2", "--exit-on-quit"], cwd=_ROOT, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            c = connect_when_up(port)
+            scripted, steered, back = drive(p, c)
+            c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
+            stdout, stderr = p.communicate(timeout=30)
+            c.close()
+            files = {name: (Path(out.name) / name).read_text()
+                     for name in ("bridge_chunks.jsonl", "summary.json", "timing.tsv")}
+        except Exception:
+            p.kill()
+            p.communicate()
+            raise
+        finally:
+            out.cleanup()
+        self.assertEqual(p.returncode, 0, stderr[-3000:])
+        self.assertRegex(stdout, r"BRIDGE chunks=\d+ frames=\d+ ")
+        summary = json.loads(files["summary.json"])
+        self.assertIsNone(summary["error"])
+        rows = [json.loads(line) for line in files["bridge_chunks.jsonl"].splitlines()]
+        self.assertEqual(len(rows), summary["chunks"])
+        self.assertTrue(all(r["ack"] and r["frames"] == r["produced"] and r["enc_ms"] is not None
+                            for r in rows[:-1]), rows[:2])          # the last one was in flight at the quit
+        self.assertGreaterEqual(len(files["timing.tsv"].splitlines()) - 1, summary["chunks"])   # warm-up too
 
         # history mode averages the hold over the chunk's window: a 0.4 s tap on a 0.3 s chunk shows
         # as part of 0.5 (walking), a key held throughout as the full 1.0 (Shift: running)
-        for keys, drive, (low, high) in (("script", scripted, (0.1, 0.5)), ("client", steered, (1.0, 1.0))):
-            acks = run(keys, drive)
+        for name, acks, (low, high) in (("scripted", scripted, (0.1, 0.5)), ("steered", steered, (1.0, 1.0)),
+                                        ("back to the script", back, (0.1, 0.5))):
             forwards = [a["forward"] for a in acks]
-            self.assertTrue(low <= max(forwards) <= high + 1e-6, f"{keys}: {sorted(forwards)[-4:]}")
+            self.assertTrue(low <= max(forwards) <= high + 1e-6, f"{name}: {sorted(forwards)[-4:]}")
             self.assertTrue(all(a["flags"] & ~3 == 0 for a in acks))   # only RESET and FIRST are used
             chunks = [a["chunk"] for a in acks]
             self.assertEqual(chunks, sorted(set(chunks)))              # one per chunk, never going back

@@ -54,7 +54,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "protocol"))
-import wire  # noqa: E402
+try:
+    import wire  # noqa: E402
+except ImportError:
+    sys.exit("bridge: protocol/wire.py was not found. Keep this file in the repository's bridge/ directory "
+             "(copy bridge/bridge.py and protocol/wire.py together).")
 
 log = logging.getLogger("bridge")
 
@@ -157,7 +161,7 @@ class BridgeServer:
         self._frames = collections.deque()   # (chunk, is_frame, message): FRAME, then the chunk's STATS
         self._per_chunk = collections.Counter()   # frames of each chunk waiting in _frames, oldest first
         self._stop = threading.Event()
-        self._pause_warned = self._poses_warned = self._script_warned = False
+        self._pause_warned = self._poses_warned = False
 
     # --- lifecycle ---------------------------------------------------------
     @property
@@ -402,9 +406,6 @@ class BridgeServer:
                 return
             if self.on_control is not None:
                 self.on_control(m)
-            elif not self._script_warned and m["keys"]:
-                self._script_warned = True
-                self.log("keys come from the script here: start the bridge with --keys client to steer", LOG_WARN)
             if flags & wire.CTRL_PAUSE and not self._pause_warned:
                 self._pause_warned = True
                 self.log("pause is not handled by bridge v0: the picture freezes on your side only", LOG_WARN)
@@ -592,12 +593,40 @@ def install_hooks(args, server: BridgeServer, src, control, torch):
     pipe.chunk_gate, pipe.pose_provider = chunk_gate, pose_provider
 
 
-def feed_scripted_keys(src, control, stop: threading.Event):
-    """Poll the engine's scripted taps into InputState at the rate lingbot play does: W for 0.4 s
-    every 2.5 s, counted from the end of the warm-up, as play_loop does."""
+class KeySource:
+    """Where the keys come from: the script or the client. Switchable while the model stays loaded,
+    so one bridge serves the scripted run and then the hands-on one. SIGUSR1 only asks; the input
+    thread does the switch, because a signal handler must not take locks."""
+
+    def __init__(self, client: bool):
+        self.client = client
+        self._asked = False
+
+    def ask_to_switch(self):
+        self._asked = True
+
+    def switched(self) -> bool:
+        if self._asked:
+            self._asked, self.client = False, not self.client
+            return True
+        return False
+
+
+def feed_input(src, control, server: BridgeServer, keys: KeySource, stop: threading.Event):
+    """The input thread. In script mode it polls the engine's scripted taps into InputState at the rate
+    lingbot play does: W for 0.4 s every 2.5 s, counted from the end of the warm-up, as play_loop
+    does. In client mode it idles, and the server's receive thread feeds the keys."""
     from lingbot.play.window import POLL_HZ, ScriptedKeys
     script, seq, prev = None, 0, set()
     while not stop.wait(1.0 / POLL_HZ):
+        if keys.switched():
+            control.release_all()      # whatever was held does not carry over to the other source
+            script = None              # the taps count from the switch
+            where = "client" if keys.client else "script"
+            log.warning("keys now come from the %s", where)
+            server.log(f"keys now come from the {where}")
+        if keys.client:
+            continue
         if script is None:
             if not src.ready.is_set():
                 control.update(set())
@@ -645,7 +674,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--decoder-gpu", default=None, help="decode on this GPU")
     p.add_argument("--keys", choices=("script", "client"), default="script",
                    help="script: W for 0.4 s every 2.5 s, the headless schedule of lingbot play; "
-                        "client: the keys and mouse the renderer sends")
+                        "client: the keys and mouse the renderer sends. SIGUSR1 switches between "
+                        "them while the bridge runs (pkill -USR1 -f bridge.py)")
     p.add_argument("--codec", choices=("raw", "jpeg"), default="jpeg")
     p.add_argument("--jpeg-quality", type=int, default=75)
     p.add_argument("--jpeg-subsampling", choices=tuple(SUBSAMPLING), default="4:2:0")
@@ -693,17 +723,27 @@ def main(argv=None) -> int:
     log.warning("bridge listening on %s:%d (%dx%d, %s, keys from %s); model built in %.1f s, warming up",
                 args.host, server.port, src.width, src.height, args.codec, args.keys, build_s)
 
-    stop_script = threading.Event()
+    stop_input = threading.Event()
+    keys = KeySource(args.keys == "client")
+    signal.signal(signal.SIGUSR1, lambda *_: keys.ask_to_switch())
+    warned = []
+
+    def on_control(m):
+        if keys.client:
+            control.update(wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], seq=m["seq"],
+                           reset=bool(m["flags"] & wire.CTRL_RESET))
+        elif m["keys"] and not warned:
+            warned.append(True)
+            server.log("keys come from the script here: SIGUSR1 to the bridge switches to the client",
+                       LOG_WARN)
+
     rc = 0
     try:
         install_hooks(args, server, src, control, torch)
-        if args.keys == "client":
-            server.on_control = lambda m: control.update(
-                wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], seq=m["seq"], reset=bool(m["flags"] & wire.CTRL_RESET))
-            server.on_disconnect = control.release_all
-        else:
-            threading.Thread(target=feed_scripted_keys, args=(src, control, stop_script),
-                             name="scripted-input", daemon=True).start()
+        server.on_control = on_control
+        server.on_disconnect = control.release_all
+        threading.Thread(target=feed_input, args=(src, control, server, keys, stop_input),
+                         name="input", daemon=True).start()
         if args.seconds > 0:
             threading.Thread(target=stop_after, args=(src, args.seconds, server), name="bridge-timer",
                              daemon=True).start()
@@ -712,7 +752,7 @@ def main(argv=None) -> int:
         if src.error is not None:
             rc = 1
     finally:
-        stop_script.set()
+        stop_input.set()
         server.stop()
         src.close()
 
