@@ -81,8 +81,8 @@
 | 28 | `t_send` | `i64` | |
 | 36 | `s_per_chunk` | `f32` | 本 chunk 与上一个 chunk 的开始时刻之差，第一个 chunk 是 NaN |
 | 40 | `frames` | `u32` | 这个 chunk 实际发出的帧数 |
-| 44 | `dropped_chunks` | `u32` | 累计丢弃的 chunk 数 |
-| 48 | `queue_chunks` | `u32` | 引擎内部队列里等待的 chunk 数 |
+| 44 | `dropped_chunks` | `u32` | 累计丢弃的 chunk 数。桥接报的是引擎丢弃的（引擎按 4 帧一组计，折成 chunk）加上自己发送队列里丢的 |
+| 48 | `queue_chunks` | `u32` | 队列里等待的整 chunk 数。假桥接是 0；桥接报的是自己发送队列里的 |
 | 52 | `vram_used_mb` | `u32` | 整卡已用显存 |
 | 56 | `vram_total_mb` | `u32` | |
 
@@ -108,7 +108,7 @@
 
 ### LOG（`0x05`，双向）
 
-`level u8`、`len u16`，随后是 UTF-8 文本。只给人看。
+`level u8`、`len u16`，随后是 UTF-8 文本。只给人看。`level` 没有约定，桥接用 0 表示普通信息、1 表示提醒。
 
 ### CONTROL（`0x10`，Mac 到云端，每个显示帧一条或按键变化时一条）
 
@@ -134,6 +134,8 @@
 | 键 | W | A | S | D | Q | E | 上 | 下 | 左 | 右 | Shift |
 
 两个 Shift 共用 bit 10。译回键名时这一位给出 `ShiftLeft` 和 `ShiftRight` 两个名字，消费方取它们的或（`wire.bits_to_keys`）。
+
+`seq` 按约定是按键边沿计数。渲染器 v0 现在是每个显示帧加 1，还没有改成边沿计数（B5）；在那之前桥接只是把它原样记进 ACK 的 `onset_seq`。
 
 **位姿的约定**（和引擎的 `pipe.pose_provider` 一致）：
 - 相对位姿，相对上一个隐帧，不是绝对的外参。

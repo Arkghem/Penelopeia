@@ -8,7 +8,7 @@
 
 | 类别 | 工具和模型 | 用在哪 | 状态 |
 |---|---|---|---|
-| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、A4 C++20/Vulkan 渲染器骨架（含 HUD 与指标）、文档草稿；经 SSH 在 pod 上代跑安装、基线和录制 | 12 月 7 日起，一直在用 |
+| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、显存探针、桥接 v0（`bridge/bridge.py`）、传输编码的实测脚本、A4 C++20/Vulkan 渲染器骨架（含 HUD 与指标）、文档草稿；经 SSH 在 pod 上代跑安装、基线、录制和显存测试 | 12 月 7 日起，一直在用 |
 | 运行时模型 | LingBot-World 2.0 Small（1.3B），`robbyant/lingbot-world-v2-1.3b-causal-fast`，许可 CC BY-NC-SA 4.0 | 生成神经背景的视频帧。通过第三方实时引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 运行 | 12 月 7 日跑通基线并录制 |
 | 运行时模型 | CLIP（旁路判定，每秒取 1 帧和地标描述比对） | 判断玩家有没有看到地标 | 计划中，未开始 |
 | 运行时模型 | 深度估计、RIFE 插值 | 逐像素遮挡、插到 32 或 48 FPS | 可选，未开始 |
@@ -26,7 +26,8 @@
 | Mac 上的网络（关掉 VPN 后 pod 到 Mac 的带宽从 1.2 升到 2.86 MB/s） | 本人 |
 | 渲染器的 Vulkan 基础 | 本人在这个项目之外写的引擎 o-5m（仍在编写）。12 月 7 日决定裁剪后放进仓库的 `third_party/o-5M/`，可以改 |
 | 协议、假桥接、录制脚本、安装与取数脚本、跑分脚本 | AI 助手写，本人审阅 |
-| pod 上的安装、基线、录制 | AI 助手经 SSH 代跑，本人同意。清单在 `docs/sessions/G1-云端基线.md` |
+| pod 上的安装、基线、录制、显存测试 | AI 助手经 SSH 代跑，本人同意。清单在 `docs/sessions/G1-云端基线.md` |
+| 桥接 v0 | AI 助手写，方案经本人批准，先在 Mac 上对着引擎的 CPU 假模型验证。对真模型的验证（G2）由 AI 助手经 SSH 代跑、本人在窗口里按键，清单在 `docs/sessions/G2-桥接v0.md` |
 | 清单、日记、结果表、本记录、报告草稿 | AI 助手起草，本人过目 |
 | 路线图文档 | 整理自围绕题目的几轮讨论，讨论用的是哪个工具待补 |
 
@@ -56,6 +57,14 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | 后台缓冲重建分支在 `acquire` 之前 `resetFences` 的潜在死锁与首个屏障阶段不匹配 | 代码复查与验证层测试 | AI 助手 | 改为仅在 `acquire` 成功后 `resetFences`；修改 `O5MRendergraph::compile()` 使 `Present` 后台缓冲首屏障从 `COLOR_ATTACHMENT_OUTPUT` 起算 |
 | G1 实测 RTX 5090 显存两档交替（19 GB ↔ 29 GB）并在重开时冲到 32020 MiB（98.2%） | G1 200 ms 显存曲线分析 | AI 助手诊断，本人批准上 pod 实测 | 写 `bridge/probe_vram.py` 经 `chunk_gate` 逐 chunk 记录 `allocated/reserved`：证实活张量峰值恒定 14983 MiB、无泄漏，尖峰系每轮新建 `vae_stream` 引起的 CUDA 缓存分配器碎片；在 `chunk_gate(0)` 调 `torch.cuda.empty_cache()`（耗时 25–32 ms）将整卡峰值压至 20154 MiB（61.8%） |
 
+| 协议里 Shift 那一位译回的键名是 `Shift`，引擎和假桥接都只认 `ShiftLeft`、`ShiftRight`，按住 Shift 两头都还是走路 | 写桥接前读引擎的 `control.py` | AI 助手 | `bits_to_keys` 对这一位给出两个名字；`keys_to_bits` 从求和改成按位或，否则两个名字会加成别的位 |
+| ACK 要的是引擎采样输入的结果，而 `InputState.sample()` 有副作用，会消费按键和鼠标，桥接自己调就抢了模型的输入 | 读 `control.py` 的 `sample()` 和 `make_pose_provider()` | AI 助手 | 不调 `sample()`：包一层 `pipe.pose_provider`，调用前记时刻，调用后读 `control.consumed[-1]` |
+| CPU 假模型一起来就采样第一个 chunk，赶在钩子装好之前，这个 chunk 没有 ACK | 端到端测试的输出文件里有一行缺 `ack` | AI 助手 | 假模型下把第一个 chunk 算作预热。真模型的首 chunk 要编译好几秒，没有这个问题 |
+| 桥接没有记每个 chunk 的编码耗时，输出文件里是空的 | 端到端测试断言 `enc_ms` 不为空 | AI 助手 | 编码器记下最近一次的耗时，按 chunk 汇总 |
+| G2 要先跑脚本按键、再跑客户端按键，中间要重启桥接，模型重新加载并再预热一两分钟 | 写 G2 清单时发现 | AI 助手 | 给桥接发 SIGUSR1 在两种按键来源之间切换，同一个进程，模型只加载一次。信号处理函数只置标志，切换由输入线程做 |
+| 渲染器自己发退出标志以后，桥接先一步关连接，渲染器多打一行“连接断了” | 端到端运行的输出 | AI 助手 | 收尾期间的断开不提示，桥接真断掉时照旧报 |
+| 测试用的假帧源里 `bytes(n)` 写成了想表示“值为 n 的一个字节”，实际是 n 个零字节 | 桥接报帧长度不对 | AI 助手 | 改成 `bytes([n])`；测试脚手架改成把消费线程的异常报到测试里，不再只表现为超时 |
+
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
 ## 4. 关键提示词
@@ -80,3 +89,10 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 - 完成 A4 渲染器骨架全部 9 步：协议 C++ 编解码与对拍、收发与解码线程、抖动缓冲、节拍器、4 槽纹理环、全屏合成与离屏截图、Dear ImGui v1.93.1 引入与 Retina HUD/输入叠层、三份 CSV 指标。补充 o-5M 两处小改动（`getNativeWindow`、`Present` 首屏障阶段）。跑完 5 个 30 秒离屏场景（含 `--validate` 零告警与 KosmicKrisp 对照），数据记入 `data/metrics/2026-12-08_A4/RESULTS.md`。按本人要求不抢占窗口焦点，可见窗口帧率验收留给本人运行。
 - 经本人同意在 pod 上完成连续 5 分钟显存与 `empty_cache()` 对照测试（`bridge/probe_vram.py`，数据在 `data/metrics/2026-12-08_G1b_vram/`），查明 32 GB 尖峰根因并验证 25–32 ms 的 `empty_cache()` 钩子可将整卡峰值从 32004 MiB 降至 20154 MiB。
 - 建本记录和报告草稿 `docs/报告草稿.md`。
+
+### 12 月 9 日
+
+- 实测各档 JPEG 质量的码率：AI 助手写 `data/metrics/2026-12-09_jpeg_quality/measure.py`，在 `g1_lake` 的录制帧上跑，定下 JPEG、默认质量 75、4:2:0。
+- 完成 A5 桥接 v0（`bridge/bridge.py`）：AI 助手先在计划模式里读引擎源码定下接法，方案经本人批准后实现，四步各一个提交。全程没有使用 pod，验证是对着引擎的 CPU 假模型做的，数据在 `data/metrics/2026-12-09_A5_bridge_dry/`。测试 `mock/test_bridge.py` 也是 AI 助手写的。
+- 写 G2 清单 `docs/sessions/G2-桥接v0.md`，并把 Mac 这边的步骤对着假模型排练了一遍。
+- 本人在这个会话里做的：批准 A5 的方案。其余待补。

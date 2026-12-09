@@ -9,8 +9,10 @@
 ## 现状
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
-- 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本和完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）。桥接主体和旁路还没有。
+- 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）和桥接 v0（`bridge/bridge.py`）。桥接的位姿透传、暂停和按缓冲深度节流还没有，旁路也没有。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
+- 桥接 v0（A5，12 月 9 日）只在 Mac 上对着引擎的 CPU 假模型跑通过，还没有对真模型验证过。它排在 G2（12 月 11 日），清单在 `docs/sessions/G2-桥接v0.md`，预计 3.5 小时，其中 50 分钟是重装。
+- pod 现在是关着的（12 月 9 日核对，连接被拒）。重开实例由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
 - 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
@@ -20,18 +22,22 @@
 在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议与假桥接的测试，约 6 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接和桥接的测试，37 条，约 20 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
+python3 mock/mock_bridge.py --port 9000 --codec jpeg --jpeg-quality 75 --jpeg-subsampling 4:2:0   # 和桥接同码率的测试卡
 /opt/homebrew/bin/cmake -S third_party/o-5M -B third_party/o-5M/build -G Ninja -DCMAKE_BUILD_TYPE=Release   # 渲染器的基础库 o5m_core
 /opt/homebrew/bin/ctest --test-dir third_party/o-5M/build --output-on-failure   # 它的 7 个回归测试，要显卡；MoltenVK 上全过，KosmicKrisp 上 3 个过
 ```
 
-录制脚本的接线检查需要引擎源码，以及本机 Python 3.12 里已有的 torch、numpy、Pillow：
+录制脚本和桥接的接线检查需要引擎源码，以及本机 Python 3.12 里已有的 torch、numpy、Pillow。桥接用 CPU 假模型按真实节奏供帧（每秒一个 chunk），渲染器照常连它：
 
 ```bash
 PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/record_chunks.py --out /tmp/x --dry
+PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/bridge.py --dry --port 9000     # 要一直开着；默认脚本按键
+renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --headless --duration-s 8 --screenshot /tmp/bridge_dry.png
+renderer/build/penelopeia_net_test 127.0.0.1 9000 2.5     # 桥接要用 --keys client 起：它按住 W 和 Shift 发 2.5 秒，桥接日志里 ACK 的 forward 应是 +1.00
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
 bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装的测试，不用网络，也不用引擎
 ```
@@ -39,9 +45,18 @@ bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装
 云端的长任务挂在 pod 上跑，从 Mac 这边启动和盯日志：
 
 ```bash
-bash bridge/pod_job.sh start <名字> '<命令>'   # 立即返回；任务文件在 pod 的 ~/g1/
+bash bridge/pod_job.sh start <名字> '<命令>'   # 立即返回；任务文件在 pod 的 ~/g1/，DIR=/root/g2 可以换目录
 bash bridge/pod_job.sh watch <名字>            # 盯到结束，每 30 秒一行；12 分钟没动静就以 3 退出
 bash bridge/pod_job.sh log <名字>
+```
+
+桥接在 pod 上跑（在引擎的 venv 里，脚本要留在仓库的 `bridge/` 目录里才能找到 `protocol/wire.py`），Mac 经 SSH 隧道连，协议见 `PROTOCOL.md` 附录 B：
+
+```bash
+DIR=/root/g2 bash bridge/pod_job.sh start bridge '. ~/lingbot-world-v2-realtime/.venv/bin/activate && cd ~/Penelopeia && python bridge/bridge.py --port 9000 --keys script --out ~/g2/bridge'
+ssh -N -L 9000:127.0.0.1:9000 penelopeia-pod        # Mac 上，单独一个终端
+renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine --session G2 --metrics-dir data/metrics/<日期>_G2/
+ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'    # 在脚本按键和客户端按键之间切换，模型不重新加载
 ```
 
 渲染器的构建、测试和运行（以 `renderer/` 为构建根，不建顶层 CMakeLists）：
@@ -61,12 +76,12 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有录制脚本 `record_chunks.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
+| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录；位姿透传、暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
 | `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标。重投影与后处理待补 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
-| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py` 和测试 `test_protocol.py`：合成测试卡，或回放录制数据 |
+| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加一条对着 CPU 假模型的端到端）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
 | `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
@@ -84,7 +99,10 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
 - **相机位姿由客户端计算。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传。
 - **o-5M 只在 `third_party/o-5M/` 里改，改了要在提交信息里写明。** 从完整快照往回拿文件时保持逐字节相同。报告里要把这份引擎和本项目的代码分开说明，所以它的改动得能从 git 历史里数出来。接入时已知的问题在 `third_party/o-5M/接入说明.md` 的“要改的地方”。
-- **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`，`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，可以当样板。细节见路线图文档第 7 节。
+- **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。
+- **ACK 取自 `control.consumed`，不调 `sample()`。** `InputState.sample()` 有副作用，会消费按键和鼠标，桥接自己调它就抢了模型的输入。做法是包一层 `pipe.pose_provider`：调用前记 `t_sample`，调用后读 `consumed[-1]`。
+- **桥接的协议和网络不依赖引擎。** `bridge/bridge.py` 的 `BridgeServer` 只管消息和 socket，测试用假帧源驱动；`torch` 和 `lingbot` 只在 `build_source()` 里导入，所以 `--help` 和测试都不需要它们。
+- **`LiveSource` 构造时就把钩子装好并开始生成。** 要包它的钩子只能在构造之后，所以 v0 的包层都在 `build_source()` 返回以后装。真模型的首 chunk 要编译好几秒，赶得上；CPU 假模型一起来就采样，赶不上，所以假模型下把第一个 chunk 算作预热。
 - **背压用 `src.throttle`。** 它在生成线程上、每个 chunk 之前调用，可以阻塞，按客户端反馈的缓冲深度节流。
 
 ## Mac 上的 Vulkan
@@ -99,7 +117,7 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 ## 云端 pod 连接
 
 - 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
-- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例重启后容器盘清空，要重来一遍。2026-12-07 开通，可能被回收，连不上时先向用户确认实例是否还在。
+- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例重启后容器盘清空，要重来一遍。2026-12-07 开通；12 月 8 日的显存测试之后用户把它关了，12 月 9 日核对时连接被拒。实例可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
 - **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍。走代理时：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆握手失败，压缩包停滞。绕过代理时：pypi.nvidia.cn 11.2 MB/s（走代理是 0.78）、PyTorch 的 wheel 约 10 MB/s、GitHub 的压缩包 6 MB/s。所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定；301 跳转之后的域名也要在 `NO_PROXY` 里。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取，逐个下载并和 GitHub API 的哈希比对。PyTorch 这一组用 `bridge/fetch_wheels.py`：uv 把下载全压在一条长连接上，在 pod 上一次次塌掉，所以改成 uv 解析出锁文件、curl 逐个下载并按 sha256 校验、uv 再从本地安装。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
@@ -108,7 +126,7 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 ## 操作规则
 
 - **改动要随时提交。** 每完成一个有意义的单元（写完一个文件、改通一个功能、记录一次数据）就 commit，不要攒。推送不强制，提交信息用中文，说清楚改了什么、为什么。
-- **pod 按小时计费，动它之前要用户明确同意。** 实例已经存在。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
+- **pod 按小时计费，动它之前要用户明确同意。** 实例现在关着，重开和释放都由用户本人做。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
 - **不提交模型权重。** 权重约 15 GB，用下载脚本或可配置路径。
 - **优先级**：性能优化第一，和传统实时渲染的适配第二，玩法只求满足评分要求。进度落后时按路线图文档第 10 节的顺序砍需求。

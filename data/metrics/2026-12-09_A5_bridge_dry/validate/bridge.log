@@ -1,0 +1,12 @@
+09:32:31 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from script); model built in 2.1 s, warming up
+09:32:33 INFO warm-up done at chunk 1 (1.2 s since first chunk)
+09:32:33 WARNING warm-up done at chunk 1: streaming from now on
+09:32:33 INFO client 127.0.0.1 connected
+09:32:34 INFO rollout 1 done; looping (seed 43)
+09:32:34 INFO ACK chunk=3 seq=None forward=+0.16 strafe=+0.00 yaw=+0.00 onset=none
+09:32:37 INFO ACK chunk=5 seq=2 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+09:32:38 INFO rollout 2 done; looping (seed 44)
+09:32:39 INFO ACK chunk=7 seq=3 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+09:32:40 INFO the client asked to quit
+09:32:40 INFO client 127.0.0.1 disconnected; 74 frames and 16.4 MB sent so far
+BRIDGE chunks=7 frames=74 sent=16.4MB enc_ms_p50=3.646853845566511 kb_p50=226.73681640625 s_per_chunk_median=1.1534587498754263 dropped_engine=0 dropped_bridge=0 rollouts=3 warm_dropped=13 clients=1 served=6.9s error=None
