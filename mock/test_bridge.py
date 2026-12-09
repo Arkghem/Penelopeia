@@ -1,0 +1,448 @@
+"""Tests for bridge/bridge.py. The protocol half is driven by a fake frame source, without the
+engine; the last test runs the whole bridge as a process against the engine's CPU stand-in model.
+Standard library only (Pillow for the JPEG paths).
+
+    python3 -m unittest discover -s mock -v
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import os
+import queue
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parent
+for _p in (_HERE.parent / "protocol", _HERE):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import wire  # noqa: E402
+
+# by file: the directory `bridge/` would otherwise shadow the module of the same name
+_spec = importlib.util.spec_from_file_location("bridge_main", _ROOT / "bridge" / "bridge.py")
+bridge = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bridge)
+
+W, H, STRIDE, FPS = 16, 9, 16, 16.0     # a raw frame is 432 bytes, so nothing depends on socket buffers
+ENGINE = _ROOT / "third_party" / "lingbot-world-v2-realtime"
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class FakeFrame:
+    def __init__(self, chunk, idx, t_ready, t_gen_start, rgb):
+        self.chunk, self.idx, self.stride = chunk, idx, STRIDE
+        self.t_ready, self.chunk_gen_start, self.rgb = t_ready, t_gen_start, rgb
+
+
+class FakeSource:
+    """What serve() needs from a LiveSource. The test emits chunks one by one; frames come out of a
+    queue, one timing row per chunk at its first frame, `ready` once chunk warm_chunks is reached."""
+    fps, width, height, frames_per_chunk = FPS, W, H, STRIDE
+    error = None
+    rollouts = 0
+
+    def __init__(self, warm_chunks: int = 0, size=(W, H)):
+        self.width, self.height = size
+        self.ready = threading.Event()
+        self.warm_chunks, self.warm_progress = warm_chunks, 0
+        self.timing_rows: list[dict] = []
+        self.dropped_chunks = 0
+        self._q: queue.Queue = queue.Queue()
+
+    def frames(self):
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            yield item
+
+    def end(self):
+        self._q.put(None)
+
+    def chunk(self, n: int, count: int = STRIDE):
+        """Chunk `n` with `count` frames (13 for the first of a rollout). Times are in the past, so
+        t_gen_start <= t_ready <= t_send holds."""
+        t = time.monotonic()
+        for idx in range(count):
+            if idx == 0:
+                self.timing_rows.append(dict(chunk=n, gen_start=t - 1.0, dit_end=t - 0.6, decode_end=t - 0.4,
+                                             s_per_chunk=1.0 if n else float("nan"), frames=count))
+                if not self.ready.is_set():
+                    self.warm_progress = n + 1
+                    if n >= self.warm_chunks:
+                        self.ready.set()
+            self._q.put(FakeFrame(n, idx, t - 0.8 + 0.03 * idx, t - 1.0, bytes([(n * 16 + idx) % 256]) * (self.width * self.height * 3)))
+        return self
+
+
+class Client:
+    """A blocking socket with a reader thread, as the renderer's receive side is."""
+
+    def __init__(self, port: int):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        self.messages: list[dict] = []
+        self.eof = False
+        self._rd = wire.MessageReader()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        try:
+            while True:
+                data = self.sock.recv(1 << 16)
+                if not data:
+                    break
+                self.messages.extend(self._rd.feed(data))
+        except OSError:
+            pass
+        self.eof = True
+
+    def send(self, raw: bytes):
+        self.sock.sendall(raw)
+
+    def of(self, mtype: int) -> list[dict]:
+        return [m for m in self.messages if m["type"] == mtype]
+
+    def until(self, condition, timeout: float = 5.0):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            if time.monotonic() > deadline:
+                raise AssertionError("timed out waiting for the bridge")
+            time.sleep(0.005)
+
+    def close(self):
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)   # wakes the reader thread; close() alone may not
+        except OSError:
+            pass
+        self.sock.close()
+
+
+class BridgeCase(unittest.TestCase):
+    def start(self, src=None, **opts) -> bridge.BridgeServer:
+        """A bridge on a free port, serving `src` (self.src) from a thread. opts go to BridgeServer."""
+        self.src = src if src is not None else FakeSource()
+        self.srv = bridge.BridgeServer(
+            dict(width=self.src.width, height=self.src.height, fps=FPS, frames_per_chunk=STRIDE,
+                 scene="fake", prompt="a prompt"),
+            "127.0.0.1", 0, log_every=1000, **{"codec": "raw", **opts})
+        self.srv.start()
+        self.clients: list[Client] = []
+        self.errors: list[BaseException] = []
+
+        def consume():
+            try:
+                self.srv.serve(self.src)
+            except BaseException as e:      # a dead consumer would otherwise just look like a timeout
+                self.errors.append(e)
+
+        self.consumer = threading.Thread(target=consume, daemon=True)
+        self.consumer.start()
+        return self.srv
+
+    def tearDown(self):
+        if not hasattr(self, "srv"):
+            return
+        self.srv.stop()
+        self.src.end()
+        self.consumer.join(5)
+        for c in self.clients:
+            c.close()
+        if self.errors:
+            raise self.errors[0]
+
+    def until(self, condition, timeout: float = 5.0):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            if self.errors:
+                raise self.errors[0]
+            if time.monotonic() > deadline:
+                raise AssertionError("timed out waiting for the bridge")
+            time.sleep(0.005)
+
+    def connect(self) -> tuple[Client, dict]:
+        c = Client(self.srv.port)
+        self.clients.append(c)
+        c.until(lambda: bool(c.messages))
+        self.assertEqual(c.messages[0]["type"], wire.T_HELLO, "the first message of a connection is HELLO")
+        return c, c.messages[0]
+
+    def test_stream_shape(self):
+        srv = self.start(queue_frames=1000)   # the fake source is faster than any sender: nothing may go
+        src = self.src
+        c, hello = self.connect()
+        self.assertEqual((hello["width"], hello["height"], hello["frames_per_chunk"]), (W, H, STRIDE))
+        self.assertEqual((hello["codec"], hello["scene"], hello["prompt"]), (wire.CODEC_RAW, "fake", "a prompt"))
+        src.chunk(6, 13).chunk(7).chunk(8)
+        c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+        frames, stats = c.of(wire.T_FRAME), c.of(wire.T_STATS)
+        self.assertEqual([(f["chunk"], f["idx"]) for f in frames],
+                         [(6, i) for i in range(13)] + [(7, i) for i in range(16)] + [(8, i) for i in range(16)])
+        self.assertEqual([(s["chunk"], s["frames"]) for s in stats], [(6, 13), (7, 16), (8, 16)])  # one per chunk
+        firsts = [(f["chunk"], f["idx"]) for f in frames if f["flags"] & wire.FRAME_FIRST_OF_CHUNK]
+        self.assertEqual(firsts, [(6, 0), (7, 0), (8, 0)])
+        self.assertEqual({(f["width"], f["height"], f["codec"], len(f["data"])) for f in frames},
+                         {(W, H, wire.CODEC_RAW, W * H * 3)})
+        self.assertTrue(all(f["t_gen_start"] <= f["t_ready"] <= f["t_send"] for f in frames))
+        order = [(m["type"], m.get("chunk"), m.get("idx")) for m in c.messages]
+        for s in stats:      # a chunk's STATS follows its frames
+            last = order.index((wire.T_FRAME, s["chunk"], s["frames"] - 1))
+            self.assertGreater(order.index((wire.T_STATS, s["chunk"], None)), last)
+        row = src.timing_rows[1]
+        self.assertEqual((stats[1]["t_gen_start"], stats[1]["t_dit_end"]),
+                         (bridge.ns(row["gen_start"]), bridge.ns(row["dit_end"])))
+        # decode ends when the chunk's last frame reached the host, not with the engine's first group
+        last_idx = {6: 12, 7: 15, 8: 15}
+        self.assertEqual([s["t_decode_end"] for s in stats], [
+            next(f["t_ready"] for f in frames if (f["chunk"], f["idx"]) == (s["chunk"], last_idx[s["chunk"]]))
+            for s in stats])
+        self.assertEqual((stats[0]["s_per_chunk"], stats[1]["s_per_chunk"]), (1.0, 1.0))
+        self.assertEqual((srv.stats["frames"], srv.stats["chunks"]), (45, 3))
+
+    def test_control_ping_and_log(self):
+        srv = self.start()
+        src = self.src
+        calls = []
+        srv.on_control = calls.append
+        c, _ = self.connect()
+        c.send(wire.encode_control(5, wire.KEY_BITS["KeyW"] | wire.SHIFT_BIT, 1.5, -2.0, wire.CTRL_RESET,
+                                   buffer_depth=7))
+        raw = wire.encode_ping(42)
+        c.send(raw)
+        c.send(wire.encode_log("hi from the client", 1))
+        c.until(lambda: len(calls) >= 1 and len(c.of(wire.T_PONG)) >= 1)
+        m = calls[0]
+        self.assertEqual((wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], m["seq"], m["buffer_depth"]),
+                         ({"KeyW", "ShiftLeft", "ShiftRight"}, 1.5, -2.0, 5, 7))
+        self.assertEqual(m["flags"], wire.CTRL_RESET)
+        self.assertEqual(srv.last_control["seq"], 5)
+        pong = c.of(wire.T_PONG)[0]      # decodes the very bytes that went out, so t_send matches
+        self.assertEqual((pong["id"], pong["t_echo"]), (42, wire.decode(raw[4:])["t_send"]))
+        # pause and poses are not handled in v0: said once each, then left alone
+        eye = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]
+        for _ in range(3):
+            c.send(wire.encode_control(5, flags=wire.CTRL_PAUSE))
+            c.send(wire.encode_control(5, poses=[eye]))
+        c.until(lambda: len(c.of(wire.T_LOG)) >= 2)
+        time.sleep(0.1)
+        texts = [m["text"] for m in c.of(wire.T_LOG)]
+        self.assertEqual(len(texts), 2, texts)
+        self.assertTrue(any("pause" in t for t in texts) and any("poses" in t for t in texts), texts)
+
+    def test_disconnect_and_reconnect(self):
+        srv = self.start()
+        src = self.src
+        released = []
+        srv.on_disconnect = lambda: released.append(1)
+        c, _ = self.connect()
+        src.chunk(6)
+        c.until(lambda: len(c.of(wire.T_FRAME)) >= 16)
+        c.close()
+        c.until(lambda: c.eof)
+        self.until(lambda: len(released) == 1)           # the keys do not stick
+        src.chunk(7)                                       # nobody is listening: consumed and dropped
+        self.until(lambda: srv.stats["chunks"] == 2)
+        self.assertEqual(srv.stats["frames"], 16)
+        c2, hello = self.connect()
+        self.assertEqual(hello["type"], wire.T_HELLO)
+        src.chunk(8)
+        c2.until(lambda: len(c2.of(wire.T_FRAME)) >= 16)
+        self.assertEqual([(f["chunk"], f["idx"]) for f in c2.of(wire.T_FRAME)], [(8, i) for i in range(16)])
+        self.assertEqual((srv.stats["clients"], srv.stats["frames"]), (2, 32))   # chunk ids went on
+
+    def test_quit_closes_the_connection_only(self):
+        srv = self.start()
+        src = self.src
+        c, _ = self.connect()
+        src.chunk(6)
+        c.until(lambda: len(c.of(wire.T_FRAME)) >= 16)
+        c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
+        c.until(lambda: c.eof)                            # the bridge closed the socket
+        self.until(lambda: not srv.has_client())
+        self.assertTrue(srv.quit_seen)
+        self.assertFalse(srv.stopped)
+        src.chunk(7)
+        self.until(lambda: srv.stats["chunks"] == 2)      # the engine side goes on
+        c2, hello = self.connect()                        # and the next client is served
+        self.assertEqual(hello["type"], wire.T_HELLO)
+        src.chunk(8)
+        c2.until(lambda: len(c2.of(wire.T_FRAME)) >= 16)
+
+    def test_exit_on_quit_stops_the_bridge(self):
+        srv = self.start(exit_on_quit=True)
+        src = self.src
+        c, _ = self.connect()
+        c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
+        self.until(lambda: srv.stopped)
+        src.chunk(6)                                      # serve() ends at its next frame
+        self.consumer.join(5)
+        self.assertFalse(self.consumer.is_alive())
+        self.assertEqual((srv.stats["chunks"], srv.stats["frames"]), (0, 0))
+
+    def test_queue_full_and_warm_up(self):
+        src = FakeSource(warm_chunks=1)
+        srv = self.start(src, queue_frames=20)
+        src = self.src
+        gate, out = threading.Event(), []
+        real = srv._send
+
+        def held(sock, data):        # HELLO goes out; everything else waits until the test says so
+            if out:
+                gate.wait(5)
+            out.append(data)
+            real(sock, data)
+
+        srv._send = held
+        c, _ = self.connect()
+        src.chunk(0)                                      # before the warm-up: not streamed
+        self.until(lambda: srv.stats["warm_dropped"] == 16)
+        src.chunk(6).chunk(7)                             # the 21st waiting frame is one too many
+        self.until(lambda: srv.dropped_chunks == 1 and srv.queue_depth() == 16)
+        self.assertEqual(srv.frames_dropped, 16)          # chunk 6 whole, STATS included
+        gate.set()
+        c.until(lambda: len(c.of(wire.T_STATS)) >= 1)
+        frames = c.of(wire.T_FRAME)
+        self.assertEqual([(f["chunk"], f["idx"]) for f in frames], [(7, i) for i in range(16)])
+        stats = c.of(wire.T_STATS)
+        self.assertEqual([(s["chunk"], s["frames"], s["dropped_chunks"]) for s in stats], [(7, 16, 1)])
+        self.assertTrue(any("warming" in m["text"] for m in c.of(wire.T_LOG)))
+
+    def test_ack(self):
+        srv = self.start()
+        src = self.src
+        c, _ = self.connect()
+        summary = dict(forward=0.5, strafe=0.0, vertical=0.0, pitch=0.0, yaw=0.25, roll=0.0, seq=3, reset=False,
+                       first=False, slot_ms=250.0, time_scale=1.0,
+                       onset=dict(seq=3, slot=2, slot_vis=3, idx=8, idx_vis=12))
+        srv.note_ack(7, summary, 123_456)                 # as the engine's thread does at the chunk start
+        src.chunk(7)
+        c.until(lambda: len(c.of(wire.T_STATS)) >= 1)
+        acks = c.of(wire.T_ACK)
+        self.assertEqual(len(acks), 1)                    # one per chunk, ahead of its frames
+        a = acks[0]
+        self.assertEqual((a["chunk"], a["t_sample"], a["forward"], a["yaw"], a["slot_ms"], a["time_scale"],
+                          a["flags"], a["onset_seq"]),
+                         (7, 123_456, 0.5, 0.25, 250.0, 1.0, 0, 3))
+        self.assertEqual(a["onset"], {"seq": 3, "slot": 2, "idx": 8, "slot_vis": 3, "idx_vis": 12})
+        order = [(m["type"], m.get("chunk")) for m in c.messages]
+        self.assertLess(order.index((wire.T_ACK, 7)), order.index((wire.T_FRAME, 7)))
+        srv.note_ack(8, dict(summary, reset=True, first=True, onset=None), 1)   # R, at the start of a rollout
+        src.chunk(8)
+        c.until(lambda: len(c.of(wire.T_ACK)) >= 2)
+        self.assertEqual((c.of(wire.T_ACK)[1]["flags"], c.of(wire.T_ACK)[1]["onset"]),
+                         (wire.ACK_RESET | wire.ACK_FIRST, None))
+        self.assertEqual((srv.rollout, srv.stats["acks"]), (1, 2))
+
+    def test_jpeg(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed; the bridge only needs it for --codec jpeg")
+        src = FakeSource(size=(64, 36))
+        srv = self.start(src, codec="jpeg", jpeg_quality=60)
+        src = self.src
+        c, hello = self.connect()
+        self.assertEqual(hello["codec"], wire.CODEC_JPEG)
+        src.chunk(6)
+        c.until(lambda: len(c.of(wire.T_STATS)) >= 1)
+        frames = c.of(wire.T_FRAME)
+        self.assertEqual(len(frames), 16)
+        self.assertEqual({(f["codec"], f["width"], f["height"]) for f in frames}, {(wire.CODEC_JPEG, 64, 36)})
+        self.assertTrue(all(f["data"][:2] == b"\xff\xd8" and f["data"][-2:] == b"\xff\xd9" for f in frames))
+        self.assertTrue(all(100 < len(f["data"]) < 3000 for f in frames))
+        self.assertEqual(len(srv.encoder.ms), 16)
+        with self.assertRaises(ValueError):
+            bridge.Encoder(64, 36, "jpeg", quality=0)
+        with self.assertRaises(ValueError):
+            bridge.Encoder(64, 36, "h264")
+
+
+class DryRunTests(unittest.TestCase):
+    def test_end_to_end_on_the_cpu_stand_in(self):
+        """The whole bridge as a process: build_source, the hooks, ACKs from the real InputState,
+        the output files, both key modes, and a clean stop."""
+        if not (ENGINE / "lingbot" / "play" / "live.py").exists() or importlib.util.find_spec("torch") is None:
+            self.skipTest("needs the engine source and torch: the CPU stand-in of lingbot play")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ENGINE) + os.pathsep + env.get("PYTHONPATH", "")
+
+        def connect_when_up(port: int) -> Client:
+            deadline = time.monotonic() + 40           # importing torch and building the stand-in
+            while True:
+                try:
+                    return Client(port)
+                except OSError:
+                    if time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.2)
+
+        def run(keys: str, drive):
+            port, out = free_port(), tempfile.TemporaryDirectory()
+            p = subprocess.Popen(
+                [sys.executable, str(_ROOT / "bridge" / "bridge.py"), "--dry", "--port", str(port), "--out", out.name,
+                 "--keys", keys, "--dry-chunk-seconds", "0.2", "--exit-on-quit"], cwd=_ROOT, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                c = connect_when_up(port)
+                acks = drive(c)
+                c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
+                stdout, stderr = p.communicate(timeout=30)
+                c.close()
+                files = {name: (Path(out.name) / name).read_text()
+                         for name in ("bridge_chunks.jsonl", "summary.json", "timing.tsv")}
+            except Exception:
+                p.kill()
+                p.communicate()
+                raise
+            finally:
+                out.cleanup()
+            rows = [json.loads(line) for line in files["bridge_chunks.jsonl"].splitlines()]
+            summary = json.loads(files["summary.json"])
+            self.assertEqual(p.returncode, 0, stderr[-3000:])
+            self.assertRegex(stdout, r"BRIDGE chunks=\d+ frames=\d+ ")
+            self.assertIsNone(summary["error"])
+            self.assertEqual(len(rows), summary["chunks"])
+            self.assertTrue(all(r["ack"] and r["frames"] == r["produced"] and r["enc_ms"] is not None
+                                for r in rows[:-1]), rows[:2])          # the last one was in flight at the quit
+            self.assertLessEqual(rows[-1]["frames"], rows[-1]["produced"])
+            self.assertGreaterEqual(len(files["timing.tsv"].splitlines()) - 1, summary["chunks"])   # warm-up too
+            return acks
+
+        def scripted(c):
+            c.until(lambda: len(c.of(wire.T_ACK)) >= 14, timeout=20)   # 2.8 s: two taps of the script
+            return c.of(wire.T_ACK)
+
+        def steered(c):
+            c.until(lambda: bool(c.of(wire.T_ACK)))
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end:                         # W and Shift held, as the renderer sends them
+                c.send(wire.encode_control(1, wire.KEY_BITS["KeyW"] | wire.SHIFT_BIT))
+                time.sleep(0.02)
+            c.until(lambda: len(c.of(wire.T_ACK)) >= 14, timeout=20)
+            return c.of(wire.T_ACK)
+
+        # history mode averages the hold over the chunk's window: a 0.4 s tap on a 0.3 s chunk shows
+        # as part of 0.5 (walking), a key held throughout as the full 1.0 (Shift: running)
+        for keys, drive, (low, high) in (("script", scripted, (0.1, 0.5)), ("client", steered, (1.0, 1.0))):
+            acks = run(keys, drive)
+            forwards = [a["forward"] for a in acks]
+            self.assertTrue(low <= max(forwards) <= high + 1e-6, f"{keys}: {sorted(forwards)[-4:]}")
+            self.assertTrue(all(a["flags"] & ~3 == 0 for a in acks))   # only RESET and FIRST are used
+            chunks = [a["chunk"] for a in acks]
+            self.assertEqual(chunks, sorted(set(chunks)))              # one per chunk, never going back
