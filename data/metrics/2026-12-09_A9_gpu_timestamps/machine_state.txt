@@ -1,0 +1,7 @@
+测量时的电源和负载（2026-12-09 18:19:31）
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	69%; discharging; 2:17 remaining present: true
+Note: No thermal warning level has been recorded
+Note: No performance warning level has been recorded
+Note: No CPU power status has been recorded
+18:19  up 48 days, 21:39, 5 users, load averages: 3.02 3.62 3.61

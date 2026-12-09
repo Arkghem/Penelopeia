@@ -77,6 +77,7 @@ add_executable(penelopeia_renderer
     src/net/Bridge.cpp
     src/video/TextureRing.cpp
     src/render/Composer.cpp
+    src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/hud/Hud.cpp
     src/metrics/Metrics.cpp
@@ -116,6 +117,18 @@ endif()
 add_executable(penelopeia_camera_test test/camera_test.cpp)
 target_link_libraries(penelopeia_camera_test PRIVATE penelopeia_camera)
 target_compile_options(penelopeia_camera_test PRIVATE -Wall -Wextra)
+# GPU 时间戳：先校准时间戳本身（支持、量纲、开销），再量 Composer 的各个通道。离屏，要显卡。
+# 运行时不支持时间戳查询时测试自己跳过。
+add_executable(penelopeia_gpu_timer_test
+    test/gpu_timer_test.cpp
+    src/render/Composer.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_gpu_timer_test PRIVATE src)
+target_link_libraries(penelopeia_gpu_timer_test PRIVATE o5m_core stb penelopeia_video)
+target_compile_options(penelopeia_gpu_timer_test PRIVATE -Wall -Wextra)
 
 enable_testing()
 # 相机那条对拍要引擎源码和 numpy（拿引擎自己的规划器当标准答案），没有就跳过
@@ -127,6 +140,7 @@ add_test(NAME pacer COMMAND penelopeia_pacer_test)
 add_test(NAME camera COMMAND penelopeia_camera_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
 add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
+add_test(NAME gpu_timer COMMAND penelopeia_gpu_timer_test)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)

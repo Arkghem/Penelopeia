@@ -83,13 +83,29 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     const Target& target, const Overlay& overlay,
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
-                    const Readback* readback) {
+                    const Readback* readback, const Timing* timing) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
     }
     if (readback != nullptr && target.present) {
         throw std::runtime_error("Composer::draw：交换链呈现和离屏读回不能同时做");
     }
+
+    // 通道边界上的 GPU 时间戳。O5MRendergraph::execute 自己开始录命令缓冲，
+    // 所以帧的开头（kFrameStart）由第一个通道的第一条命令打。
+    GpuTimer* const timer = timing != nullptr ? timing->timer : nullptr;
+    const bool uploading = slot.has_value() && upload;
+    auto beginFrame = [timer, frameSlot = timing != nullptr ? timing->frameSlot : 0u](
+                          vk::raii::CommandBuffer& cmd) {
+        if (timer != nullptr) {
+            timer->beginFrame(frameSlot, cmd);
+        }
+    };
+    auto mark = [timer](vk::raii::CommandBuffer& cmd, GpuTimer::Mark which) {
+        if (timer != nullptr) {
+            timer->mark(cmd, which);
+        }
+    };
 
     O5MRendergraph graph(m_device);
 
@@ -119,7 +135,9 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     b.write(frameInfo, TexWrite::TransferDst);
                 },
                 [&stagingInfo, &frameInfo, extent = ring.extent(),
-                 rowTexels = ring.rowPitch() / 4](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+                 rowTexels = ring.rowPitch() / 4, beginFrame, mark,
+                 uploadEnd = timing != nullptr && timing->uploadEnd](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+                    beginFrame(cmd);
                     vk::BufferImageCopy region;
                     region.setBufferOffset(0)
                         .setBufferRowLength(rowTexels)
@@ -130,6 +148,9 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     cmd.copyBufferToImage(ctx.getBuffer(stagingInfo.handle),
                                           ctx.getImage(frameInfo.handle),
                                           vk::ImageLayout::eTransferDstOptimal, region);
+                    if (uploadEnd) {
+                        mark(cmd, GpuTimer::Mark::kUploadEnd);
+                    }
                 });
         }
     }
@@ -146,8 +167,13 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             }
             b.write(targetInfo, present ? TexWrite::Present : TexWrite::ColorStore);
         },
-        [this, &targetInfo, targetExtent = target.extent, drawRect, clear, textureSet, &overlay]
+        [this, &targetInfo, targetExtent = target.extent, drawRect, clear, textureSet, &overlay,
+         uploading, beginFrame, mark]
         (O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+            if (!uploading) {
+                // 这一拍没有 upload 通道：帧从这里开始，也就没有 kUploadEnd
+                beginFrame(cmd);
+            }
             O5MPipeline::begin(cmd, O5MBeginInfo{
                 .colorViews = { ctx.getImageView(targetInfo.handle) },
                 .extent = targetExtent,
@@ -174,6 +200,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                 overlay(cmd);
             }
             O5MPipeline::end(cmd);
+            mark(cmd, GpuTimer::Mark::kFrameEnd);
         });
 
     std::string readbackName = "readback";
