@@ -1,0 +1,52 @@
+# 测试输出，2026-12-09，B2 全部提交之后的代码
+
+## ctest（renderer/build）
+    Start 2: net_cpp
+2/7 Test #2: net_cpp ..........................   Passed    1.49 sec
+    Start 3: camera_cpp
+3/7 Test #3: camera_cpp .......................   Passed    0.12 sec
+    Start 4: pacer
+4/7 Test #4: pacer ............................   Passed    0.01 sec
+    Start 5: camera
+5/7 Test #5: camera ...........................   Passed    0.01 sec
+    Start 6: framebuffer
+6/7 Test #6: framebuffer ......................   Passed    0.07 sec
+    Start 7: decoder
+7/7 Test #7: decoder ..........................   Passed    0.12 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   2.03 sec
+
+## penelopeia_camera_test
+[PASS] camera: 656 checks
+exit 0
+
+## python3 -m unittest mock/test_camera_cpp.py -v
+test_constants_come_from_the_engine (mock.test_camera_cpp.CameraCppTests.test_constants_come_from_the_engine) ... ok
+test_engine_composition_rolls_when_yawing_while_pitched (mock.test_camera_cpp.CameraCppTests.test_engine_composition_rolls_when_yawing_while_pitched) ... ok
+test_key_mapping_is_what_the_engine_does (mock.test_camera_cpp.CameraCppTests.test_key_mapping_is_what_the_engine_does) ... ok
+test_single_step_matches_the_engine_planner (mock.test_camera_cpp.CameraCppTests.test_single_step_matches_the_engine_planner) ... 
+单步公式对引擎的规划器：705 组轴，最大差 5.00e-10
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.162s
+
+OK
+
+## python3 -m unittest discover -s mock
+.warm-up done at chunk 7: streaming from now on
+..warm-up done at chunk 6: streaming from now on
+.the client asked to quit and --exit-on-quit is set: stopping
+.warm-up done at chunk 6: streaming from now on
+.warm-up done at chunk 6: streaming from now on
+.warm-up done at chunk 6: streaming from now on
+.warm-up done at chunk 6: streaming from now on
+....
+单步公式对引擎的规划器：705 组轴，最大差 5.00e-10
+..................................
+----------------------------------------------------------------------
+Ran 48 tests in 36.542s
+
+OK

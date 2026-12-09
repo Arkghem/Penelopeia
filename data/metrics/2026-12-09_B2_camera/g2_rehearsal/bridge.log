@@ -1,0 +1,29 @@
+16:16:13 WARNING bridge listening on 127.0.0.1:9020 (832x464, jpeg, keys from script); model built in 1.4 s, warming up
+16:16:15 INFO warm-up done at chunk 1 (1.1 s since first chunk)
+16:16:15 WARNING warm-up done at chunk 1: streaming from now on
+16:16:15 INFO client 127.0.0.1 connected
+16:16:16 INFO rollout 1 done; looping (seed 43)
+16:16:16 INFO ACK chunk=3 seq=None forward=+0.19 strafe=+0.00 yaw=+0.00 onset=none
+16:16:18 INFO ACK chunk=5 seq=2 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+16:16:19 INFO rollout 2 done; looping (seed 44)
+16:16:20 INFO ACK chunk=7 seq=3 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+16:16:23 INFO rollout 3 done; looping (seed 45)
+16:16:23 INFO ACK chunk=9 seq=4 forward=+0.06 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 9
+16:16:23 INFO the client asked to quit
+16:16:23 INFO client 127.0.0.1 disconnected; 106 frames and 23.5 MB sent so far
+16:16:23 WARNING keys now come from the client
+16:16:23 INFO client 127.0.0.1 connected
+16:16:24 INFO ACK chunk=10 seq=0 forward=+0.19 strafe=+0.00 yaw=+0.01 onset=slot 3, frame 12
+16:16:25 INFO ACK chunk=11 seq=None forward=+1.00 strafe=+0.00 yaw=+0.07 onset=none
+16:16:25 INFO CHUNK chunk=10 rollout=3 frames=16/16 kb=226.8 enc_ms=2.23 s_per_chunk=1.068 queue=1 dropped=0 ack_forward=+0.19
+16:16:26 INFO rollout 4 done; looping (seed 46)
+16:16:26 INFO ACK chunk=12 seq=None forward=+1.00 strafe=+0.00 yaw=+0.07 onset=none
+16:16:26 INFO the client asked to quit
+16:16:26 INFO client 127.0.0.1 disconnected; 151 frames and 33.4 MB sent so far
+16:16:26 INFO client 127.0.0.1 connected
+16:16:27 INFO ACK chunk=13 seq=None forward=+0.15 strafe=+0.00 yaw=+0.00 onset=none
+16:16:29 INFO rollout 5 done; looping (seed 47)
+16:16:32 INFO rollout 6 done; looping (seed 48)
+16:16:32 INFO the client asked to quit
+16:16:32 INFO client 127.0.0.1 disconnected; 241 frames and 53.4 MB sent so far
+BRIDGE chunks=17 frames=241 sent=53.4MB enc_ms_p50=2.3805000819265842 kb_p50=226.73828125 s_per_chunk_median=1.078827561927028 dropped_engine=0 dropped_bridge=0 rollouts=7 warm_dropped=13 clients=3 served=18.4s error=None

@@ -15,6 +15,8 @@
 | `mock_plain/` | 不开 `--poses`，12 秒。对照：G2 用的就是这条路 |
 | `bridge_dry/` | 真桥接 `bridge.py --dry --keys client`，帧来自引擎的 CPU 假模型（每轮 3 个 chunk）。渲染器 `--poses --script-keys --duration-s 10`。`bridge_out/` 是桥接自己写的 `bridge_chunks.jsonl`、`summary.json`、`timing.tsv` |
 | `validate/` | 开 Vulkan 验证层，`--poses --script-keys`，5 秒。`exit_code.txt` 是退出码 |
+| `g2_rehearsal/` | G2 清单里 Mac 这边的步骤，重排一遍。桥接 `--dry --keys script`：渲染器离屏 8 秒（`script/`），发 SIGUSR1 切到客户端按键后跑 `penelopeia_net_test`（`net_test.json`），再开验证层跑 6 秒（`validate/`）。`bridge_out/` 是桥接自己的记录 |
+| `tests.log` | 最终代码上的测试输出：ctest、相机的单元测试、和引擎规划器的对拍、Python 的 48 条 |
 
 每个目录里的 `renderer.out`、`renderer.err` 是渲染器的标准输出和标准错误；`bridge.log` 是对端日志。
 
@@ -34,6 +36,8 @@
 | ACK 的六个轴来自位姿 | 用了位姿的 chunk，`ack.forward` 是 0.2 和 0.042，是那一段窗口里点按的平均 | 同上 |
 | 桥接收尾 | `error` 是空，引擎丢弃 0，桥接丢弃 0，`s_per_chunk` 中位数 1.066 秒 | `bridge_dry/bridge_out/summary.json` |
 | 渲染器 | 每次都打出完整的汇总，标准错误是空的。开验证层的一次退出码 0，标准错误 0 字节 | 各目录的 `renderer.out`、`renderer.err`，`validate/exit_code.txt` |
+| G2 的 Mac 侧步骤不受影响 | 不开 `--poses` 对 CPU 假模型跑 8 秒：收到 106 帧，解出 106，失败 0。切到客户端按键后 `penelopeia_net_test` 按住 W 和 Shift，ACK 的 forward 是 +1.00。桥接 `error` 是空，丢弃 0 | `g2_rehearsal/script/renderer.out`、`g2_rehearsal/bridge.log`、`g2_rehearsal/bridge_out/summary.json` |
+| 测试 | ctest 7 个全过；相机的单元测试 656 项；和引擎规划器的对拍 705 组输入，最大差 5.00e-10；Python 48 条全过 | `tests.log` |
 
 ## 读数
 

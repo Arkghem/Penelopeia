@@ -167,10 +167,15 @@ class CameraCppTests(unittest.TestCase):
         self.assertAlmostEqual(c2w[1, 2], math.sin(math.radians(45)), places=4)   # forward points down
         self.assertAlmostEqual(c2w[1, 0], 0.0, places=4)                          # right axis still level
         for _ in range(8):
-            c2w = step(c2w, yaw=1.0)                    # 8 x 11.25 degrees to the right
+            c2w = step(c2w, yaw=1.0)                    # 8 x 11.25 degrees to the right: 90 degrees
         self.assertAlmostEqual(c2w[0, 2], 1.0, places=4)                          # forward is level, along +x
         self.assertAlmostEqual(c2w[1, 2], 0.0, places=4)
         self.assertAlmostEqual(abs(c2w[1, 0]), math.sin(math.radians(45)), places=4)   # right axis tilted
+        for _ in range(8):
+            c2w = step(c2w, yaw=1.0)                    # another 90: yawing has become a roll around a tilted axis
+        self.assertAlmostEqual(c2w[1, 2], -math.sin(math.radians(45)), places=4)  # forward points up 45 degrees
+        self.assertAlmostEqual(c2w[2, 2], -math.cos(math.radians(45)), places=4)  # and backwards
+        self.assertAlmostEqual(c2w[1, 0], 0.0, places=4)                          # the right axis is level again
 
 
 def _identity() -> list[list[float]]:

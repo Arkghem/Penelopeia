@@ -9,9 +9,10 @@
 ## 现状
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
-- 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）和桥接 v0（`bridge/bridge.py`）。桥接的位姿透传、暂停和按缓冲深度节流还没有，旁路也没有。
+- 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）、客户端相机（`renderer/src/camera/`）和桥接 v0（`bridge/bridge.py`）。桥接的暂停和按缓冲深度节流还没有，旁路也没有。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日）只在 Mac 上对着引擎的 CPU 假模型跑通过，还没有对真模型验证过。它排在 G2（12 月 11 日），清单在 `docs/sessions/G2-桥接v0.md`，预计 3.5 小时，其中 50 分钟是重装。
+- B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - pod 现在是关着的（12 月 9 日核对，连接被拒）。重开实例由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -27,6 +28,7 @@ python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试�
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
 python3 mock/mock_bridge.py --port 9000 --codec jpeg --jpeg-quality 75 --jpeg-subsampling 4:2:0   # 和桥接同码率的测试卡
+python3 mock/mock_bridge.py --port 9000 --rollout-frames 361     # 照引擎的节奏每 22 秒重开一轮，看客户端相机怎么重新对齐
 /opt/homebrew/bin/cmake -S third_party/o-5M -B third_party/o-5M/build -G Ninja -DCMAKE_BUILD_TYPE=Release   # 渲染器的基础库 o5m_core
 /opt/homebrew/bin/ctest --test-dir third_party/o-5M/build --output-on-failure   # 它的 7 个回归测试，要显卡；MoltenVK 上全过，KosmicKrisp 上 3 个过
 ```
@@ -38,6 +40,7 @@ PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/record_chunks.py
 PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/bridge.py --dry --port 9000     # 要一直开着；默认脚本按键
 renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --headless --duration-s 8 --screenshot /tmp/bridge_dry.png
 renderer/build/penelopeia_net_test 127.0.0.1 9000 2.5     # 桥接要用 --keys client 起：它按住 W 和 Shift 发 2.5 秒，桥接日志里 ACK 的 forward 应是 +1.00
+renderer/build/penelopeia_renderer --port 9000 --poses --script-keys --headless --duration-s 10     # 位姿经桥接到引擎（CPU 假模型），ACK 原样回显；对着假桥接也一样跑
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
 bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装的测试，不用网络，也不用引擎
 ```
@@ -76,12 +79,12 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录；位姿透传、暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
+| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
-| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标。重投影与后处理待补 |
+| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口。重投影与后处理待补 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
-| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加一条对着 CPU 假模型的端到端）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
+| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
 | `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
@@ -97,7 +100,10 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy、论文 PDF。
 - **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。
 - **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
-- **相机位姿由客户端计算。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传。
+- **相机位姿由客户端计算，渲染器开 `--poses` 时才发。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传：引擎自己的采样照常跑，最新一条 CONTROL 带位姿就把交给模型的换成客户端的，个数不是 4 就不用。不开 `--poses` 时两个桥接都和 v0 一样，客户端只发按键。
+- **CONTROL 里的 4 个位姿是一段窗口的四等分，不是把此刻的速度保持 4 个隐帧。** 窗口从上一个被消费的窗口的末尾到发这条 CONTROL 的时刻，所以 ACK 必须回显被消费的那条的 `t_client`（`applied_t_client`）和实际用的位姿：差一条 CONTROL 就每秒丢掉一段运动。客户端的每一段运动恰好被引擎用一次，两边不会渐渐错开。
+- **重开时两边重新对齐。** 一轮生成的第一个 chunk，云端把 4 个位姿全换成单位矩阵，ACK 带 FIRST。客户端按 R 时相机立刻归零；收到一个不在当前这一轮里的 FIRST（引擎 361 帧到头自己重开）也归零。FIRST 的 ACK 比画面回到首帧早一秒多，这期间上屏的帧属于上一轮，和它们比要用 `ClientCamera::poseInBase` 把相机换回那一轮的基准。
+- **相机的约定照引擎的 `CameraMotionPlanner`，朝向比它多一条“没有滚转”。** `cam::deltaFromAxes` 是引擎的单步公式，常数（0.25 秒一个隐帧、每秒 45 度、步行 0.5、每秒 1200 像素等于全速转向）和按键映射都取自引擎的 `control.py`，`mock/test_camera_cpp.py` 拿引擎自己的规划器和 `InputState` 对拍。改相机的数学后要跑它。朝向客户端是偏航绕世界的竖直轴、俯仰绕相机自己的横轴；引擎是每一步右乘在相机自身上，俯视 45° 再右转 90° 地平线会歪 45°。转向的符号照引擎的映射（ArrowUp 向下看、鼠标往下抬头），对不对要 G3 在真模型上试；要改是 `ClientCamera::step` 里一处符号。
 - **o-5M 只在 `third_party/o-5M/` 里改，改了要在提交信息里写明。** 从完整快照往回拿文件时保持逐字节相同。报告里要把这份引擎和本项目的代码分开说明，所以它的改动得能从 git 历史里数出来。接入时已知的问题在 `third_party/o-5M/接入说明.md` 的“要改的地方”。
 - **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。
 - **ACK 取自 `control.consumed`，不调 `sample()`。** `InputState.sample()` 有副作用，会消费按键和鼠标，桥接自己调它就抢了模型的输入。做法是包一层 `pipe.pose_provider`：调用前记 `t_sample`，调用后读 `consumed[-1]`。
