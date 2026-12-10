@@ -255,6 +255,34 @@ def pose(yaw_deg: float = 0.0, dz: float = 0.0) -> list[float]:
     return [c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, dz, 0.0, 0.0, 0.0, 1.0]
 
 
+def f32(v: float) -> float:
+    """What the wire carries: a Python float rounded to float32."""
+    return struct.unpack("<f", struct.pack("<f", v))[0]
+
+
+def write_recording(root: Path, count: int = 3, frames: int = 4) -> dict:
+    """A recording of `count` chunks (at least 2), `frames` frames each, in the format of PROTOCOL.md
+    appendix A under `root`; the first chunk is warm-up. Returns the frames' payloads by (chunk, idx)."""
+    payloads, rows = {}, []
+    (root / "frames").mkdir()
+    for chunk in range(count):
+        warm = chunk == 0
+        ready = [chunk * 1_000_000_000 + 600_000_000 + i * 100_000_000 for i in range(frames)]
+        for i in range(frames):
+            payloads[(chunk, i)] = bytes([chunk * 10 + i % 10]) * (8 * 6 * 3)
+            (root / "frames" / f"chunk_{chunk:06d}_f{i:02d}.rgb").write_bytes(payloads[(chunk, i)])
+        rows.append(dict(chunk=chunk, frames=frames, warm=warm, t_gen_start_ns=chunk * 1_000_000_000,
+                         t_dit_end_ns=None if chunk == count - 1 else chunk * 1_000_000_000 + 400_000_000,
+                         t_decode_end_ns=ready[0], t_ready_ns=ready,
+                         s_per_chunk=None if chunk <= 1 else 1.0,     # gaps and timing can be missing
+                         dropped_chunks=0, vram_used_mb=26400, vram_total_mb=32607))
+    (root / "session.json").write_text(json.dumps(dict(
+        protocol_version=1, width=8, height=6, fps=160, frames_per_chunk=16, codec="raw",
+        scene="unit", prompt="p")))
+    (root / "chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return payloads
+
+
 class Client:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
@@ -551,25 +579,9 @@ class StreamTests(ServerCase):
             mock.Config(codec="jpeg", jpeg_quality=0)
 
     async def test_replay_recording(self):
-        payloads, rows = {}, []
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "frames").mkdir()
-            for chunk, warm in ((0, True), (1, False), (2, False)):
-                ready = [chunk * 1_000_000_000 + 600_000_000 + i * 100_000_000 for i in range(4)]
-                for i in range(4):
-                    payloads[(chunk, i)] = bytes([chunk * 10 + i]) * (8 * 6 * 3)
-                    (root / "frames" / f"chunk_{chunk:06d}_f{i:02d}.rgb").write_bytes(payloads[(chunk, i)])
-                rows.append(dict(chunk=chunk, frames=4, warm=warm, t_gen_start_ns=chunk * 1_000_000_000,
-                                 t_dit_end_ns=None if chunk == 2 else chunk * 1_000_000_000 + 400_000_000,
-                                 t_decode_end_ns=ready[0], t_ready_ns=ready,
-                                 s_per_chunk=None if chunk <= 1 else 1.0,     # gaps and timing can be missing
-                                 dropped_chunks=0, vram_used_mb=26400, vram_total_mb=32607))
-            (root / "session.json").write_text(json.dumps(dict(
-                protocol_version=1, width=8, height=6, fps=160, frames_per_chunk=16, codec="raw",
-                scene="unit", prompt="p")))
-            (root / "chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-            port = await self.start(replay=str(root), replay_timing="uniform")
+            payloads = write_recording(Path(tmp))
+            port = await self.start(replay=tmp, replay_timing="uniform")
             c = await self.connect(port)
             await c.until(lambda: len(c.of(wire.T_STATS)) >= 2)
             frames = c.of(wire.T_FRAME)
@@ -585,6 +597,67 @@ class StreamTests(ServerCase):
             self.assertAlmostEqual(stats[0]["t_dit_end"] - stats[0]["t_gen_start"], 400_000_000, delta=5)
             self.assertAlmostEqual(stats[0]["t_decode_end"] - stats[0]["t_gen_start"], 600_000_000, delta=5)
             self.assertEqual(stats[1]["t_dit_end"], stats[1]["t_gen_start"])  # a missing dit_end falls back
+            # The first chunk a client is sent is flagged FIRST; a client that sends no poses gets no echo
+            self.assertEqual([(a["chunk"], bool(a["flags"] & wire.ACK_FIRST), a["applied_t_client"], a["poses"])
+                              for a in c.of(wire.T_ACK)[:2]], [(1, True, None, []), (2, False, None, [])])
+
+    async def test_replay_echoes_the_client_poses(self):
+        # A replay answers poses the way the test card does, so the renderer's reprojection can be run on
+        # real pictures. Chunk 1 starts before any CONTROL can get there, so it has no echo. The RESET the
+        # client sends as it connects makes chunk 2 the first of a rollout of its own: FIRST, with the
+        # anchor's identity poses whatever the CONTROL asked for. A CONTROL with poses is used once, so
+        # chunk 3 takes one sent after chunk 2 started: it echoes it, and its six axes come from the poses.
+        # The frames are the recording's throughout.
+        with tempfile.TemporaryDirectory() as tmp:
+            payloads = write_recording(Path(tmp), count=4)
+            port = await self.start(replay=tmp)               # a chunk every 0.1 s
+            c = await self.connect(port)
+            turn = pose(11.25)
+            c.writer.write(wire.encode_control(1, flags=wire.CTRL_RESET, poses=[turn] * 4, t_client=55))
+            await c.writer.drain()
+            await c.until(lambda: len(c.of(wire.T_ACK)) >= 2)      # chunk 2 has taken the RESET's poses
+            sent = await self.send_poses(c, [turn] * 4, seconds=0.03)   # two more, for chunk 3
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+            acks = c.of(wire.T_ACK)[:3]
+            self.assertEqual([a["chunk"] for a in acks], [1, 2, 3])             # the warm-up chunk is skipped
+            self.assertEqual((acks[0]["flags"] & wire.ACK_FIRST, acks[0]["applied_t_client"]), (wire.ACK_FIRST, None))
+            self.assertEqual((acks[1]["flags"], acks[1]["applied_t_client"], acks[1]["poses"], acks[1]["yaw"]),
+                             (wire.ACK_RESET | wire.ACK_FIRST, 55, [wire.IDENTITY_POSE] * 4, 0.0))
+            self.assertEqual((acks[2]["flags"], acks[2]["poses"], acks[2]["yaw"]),
+                             (0, [[f32(v) for v in turn]] * 4, wire.pose_axes(turn)["yaw"]))
+            self.assertIn(acks[2]["applied_t_client"], sent)
+            frames = c.of(wire.T_FRAME)
+            self.assertTrue(all(f["data"] == payloads[(f["chunk"], f["idx"])] for f in frames))
+            self.assertEqual(self.srv.stats["pose_chunks"], 2)
+
+    async def test_replay_rollout_frames(self):
+        # `--rollout-frames` cuts a replay's rollouts the way it cuts the test card's, in the ACKs only:
+        # four frames a chunk here, so with five frames to a rollout every other chunk is FIRST.
+        with tempfile.TemporaryDirectory() as tmp:
+            write_recording(Path(tmp), count=4)
+            port = await self.start(replay=tmp, rollout_frames=5)
+            c = await self.connect(port)
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+            self.assertEqual([(a["chunk"], bool(a["flags"] & wire.ACK_FIRST)) for a in c.of(wire.T_ACK)[:3]],
+                             [(1, True), (2, False), (3, True)])
+
+    async def test_replay_first_chunk_has_13_frames(self):
+        # A chunk flagged FIRST has the 1+4+4+4 layout, so a replay sends only the first 13 frames of a
+        # chunk that opens a rollout: the first one it sends, and the one after a client's RESET. A chunk
+        # in the middle of a rollout keeps all its frames.
+        with tempfile.TemporaryDirectory() as tmp:
+            write_recording(Path(tmp), count=4, frames=16)
+            port = await self.start(replay=tmp)
+            c = await self.connect(port)
+            c.writer.write(wire.encode_control(1, flags=wire.CTRL_RESET))
+            await c.writer.drain()
+            await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+            frames = c.of(wire.T_FRAME)
+            self.assertEqual([f["idx"] for f in frames if f["chunk"] == 1], list(range(13)))
+            self.assertEqual([f["idx"] for f in frames if f["chunk"] == 2], list(range(13)))
+            self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [13, 13])
+            await c.until(lambda: len([f for f in c.of(wire.T_FRAME) if f["chunk"] == 3]) == 16)
+            self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in c.of(wire.T_ACK)[:3]], [True, True, False])
 
 
 if __name__ == "__main__":

@@ -46,13 +46,20 @@ public:
         double frameY = 0.0;
         double frameZ = 0.0;
         double deltaDeg = 0.0;
+        // 重投影（B4）：这一拍有没有按玩家相机把画面转过去。没转的拍上后两项是 0（没转、没钳）。
+        bool warped = false;
+        double warpAppliedDeg = 0.0;    // 实际转了多少度
+        bool warpClamped = false;       // 要转的比上限多，只转了上限
     };
 
     // 这一拍 GPU 的时间，来自命令缓冲里的时间戳（render/GpuTimer.h），单位毫秒。
-    // 上传只在这一拍了换神经帧时有；合成是上传之后到这一拍结束，包括叠层。
+    // 上传只在这一拍了换神经帧时有；重投影只在转了的拍上有；合成是重投影之后（没有就是上传之后）
+    // 到这一拍结束，包括叠层。
     struct Gpu {
         bool hasUpload = false;
         double uploadMs = 0.0;
+        bool hasWarp = false;
+        double warpMs = 0.0;
         double compositeMs = 0.0;
         double frameMs = 0.0;
     };
@@ -91,6 +98,8 @@ public:
         double frameMsP95 = 0.0;
         double frameMsP99 = 0.0;
         double frameMsMax = 0.0;
+        size_t warpedFrames = 0;        // 预热之后重投影的拍数，不管 GPU 的时间量没量到
+        double warpMsP50 = 0.0;         // 只在重投影的拍上算；一拍都没有量到时是 0
     };
     GpuSummary gpuSummary(void) const;
 
@@ -127,6 +136,7 @@ private:
     int64_t m_prevMeasuredSubmitNs = 0;
     uint64_t m_measuredFrames = 0;
     uint64_t m_measuredNeuralFrames = 0;
+    uint64_t m_measuredWarpedFrames = 0;
     double m_depthSum = 0.0;
 
     // 预热结束时刻的基线计数，用来算预热之后增量
@@ -149,6 +159,7 @@ private:
     std::vector<double> m_allRttMs;
     std::vector<double> m_measuredRttMs;
     std::vector<double> m_gpuUploadMs;
+    std::vector<double> m_gpuWarpMs;
     std::vector<double> m_gpuCompositeMs;
     std::vector<double> m_gpuFrameMs;
 

@@ -2,7 +2,8 @@
 //
 // 生存期顺序：
 //   网络这一边：FrameBuffer -> DecodeLoop -> Bridge -> NetClient（析构时先停收发线程，再停解码线程）。
-//   GPU 这一边：窗口 -> 实例 -> surface -> 设备 -> 交换链/离屏目标 -> 命令池/同步 -> 纹理环 -> 合成器 -> HUD -> 退出时 waitIdle。
+//   GPU 这一边：窗口 -> 实例 -> surface -> 设备 -> 交换链/离屏目标 -> 命令池/同步 -> 纹理环 -> 合成器 -> HUD
+//     -> 重投影的中间图 -> 退出时 waitIdle。
 //
 // 渲染器的代码先包含 vulkan.hpp，再包含 o-5M 的头文件，vk:: 结构体一律用构造函数和 setter，
 // 不用指定初始化器。
@@ -32,6 +33,7 @@
 #include "Clock.h"
 #include "camera/Camera.h"
 #include "camera/EngineTrack.h"
+#include "camera/Reproject.h"
 #include "Events/O5MKeyboardEvent.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
@@ -45,6 +47,7 @@
 #include "render/Composer.h"
 #include "render/GpuTimer.h"
 #include "render/Screenshot.h"
+#include "render/WarpTarget.h"
 #include "video/DecodeLoop.h"
 #include "video/FrameBuffer.h"
 #include "video/Pacer.h"
@@ -165,6 +168,7 @@ struct LiveTelemetry {
     std::deque<double> recentDisplayMs;
     std::deque<double> recentGpuFrameMs;
     std::deque<double> recentGpuUploadMs;
+    std::deque<double> recentGpuWarpMs;
     std::deque<double> recentGpuCompositeMs;
     int64_t nextDepthSampleNs = 0;
 
@@ -181,12 +185,16 @@ struct LiveTelemetry {
         pushCapped(recentFrameMs, static_cast<float>(ms), 120);
     }
 
-    // 一拍的 GPU 时间（结果比提交晚两拍才到）。上传只在这一拍换了神经帧时有，所以单独攒。
+    // 一拍的 GPU 时间（结果比提交晚两拍才到）。上传只在这一拍换了神经帧时有、重投影只在转了的拍上有，
+    // 所以各自单独攒。
     void recordGpu(const Metrics::Gpu& gpu) {
         pushCapped(recentGpuFrameMs, gpu.frameMs, 120);
         pushCapped(recentGpuCompositeMs, gpu.compositeMs, 120);
         if (gpu.hasUpload) {
             pushCapped(recentGpuUploadMs, gpu.uploadMs, 120);
+        }
+        if (gpu.hasWarp) {
+            pushCapped(recentGpuWarpMs, gpu.warpMs, 120);
         }
     }
 
@@ -225,7 +233,8 @@ struct LiveTelemetry {
     HudData buildHudData(const Args& args, const wire::Hello& hello, const std::string& deviceName,
                          double streamFps, bool paused, const Pacer& pacer, size_t bufferDepth,
                          const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy,
-                         const cam::PoseView& pose, bool gpuSupported) {
+                         const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
+                         bool gpuSupported) {
         HudData d;
         d.source = args.source;
         d.scene = hello.scene;
@@ -260,6 +269,8 @@ struct LiveTelemetry {
             d.gpuFrameMsP95 = percentile(sorted, 95.0);
             d.gpuCompositeMsP50 = medianOf(recentGpuCompositeMs);
             d.gpuUploadMsP50 = recentGpuUploadMs.empty() ? 0.0 : medianOf(recentGpuUploadMs);
+            d.hasGpuWarp = !recentGpuWarpMs.empty();
+            d.gpuWarpMsP50 = d.hasGpuWarp ? medianOf(recentGpuWarpMs) : 0.0;
         }
 
         if (recentNeuralTimesNs.size() >= 2) {
@@ -322,11 +333,17 @@ struct LiveTelemetry {
             d.framePitchDeg = pose.frame->pitchDeg;
             d.poseDeltaDeg = pose.deltaDeg;
         }
+        d.warpEnabled = args.poses && !args.noWarp;
+        d.warped = warp.has_value();
+        if (warp.has_value()) {
+            d.warpAppliedDeg = warp->appliedDeg;
+            d.warpClamped = warp->clamped;
+        }
         return d;
     }
 };
 
-Metrics::Pose metricsPose(const cam::PoseView& v) {
+Metrics::Pose metricsPose(const cam::PoseView& v, const std::optional<cam::Warp>& warp) {
     Metrics::Pose p;
     p.camYawDeg = v.camera.yawDeg;
     p.camPitchDeg = v.camera.pitchDeg;
@@ -341,6 +358,11 @@ Metrics::Pose metricsPose(const cam::PoseView& v) {
         p.frameY = v.framePos.y;
         p.frameZ = v.framePos.z;
         p.deltaDeg = v.deltaDeg;
+    }
+    p.warped = warp.has_value();
+    if (warp.has_value()) {
+        p.warpAppliedDeg = warp->appliedDeg;
+        p.warpClamped = warp->clamped;
     }
     return p;
 }
@@ -376,6 +398,18 @@ int run(const Args& args) {
     printf("已连上 %s:%u：场景「%s」，%u x %u，%s，%.1f fps（缓冲目标 %u 帧 / %.0f 毫秒）\n",
            args.host.c_str(), args.port, hello.scene.c_str(),
            hello.width, hello.height, codecName(hello.codec), streamFps, targetFrames, args.bufferMs);
+
+    // 重投影（B4）。内参是 --intrinsics 给的，不给就是引擎 lake 场景的（camera/Reproject.h）；两者都按
+    // 832x464 给，帧不是这个尺寸时照引擎的规则缩放。
+    const cam::Intrinsics intrinsics = cam::scaledTo(
+        args.hasIntrinsics ? cam::Intrinsics{ args.fx, args.fy, args.cx, args.cy } : cam::kLakeIntrinsics,
+        hello.width, hello.height);
+    const cam::ReprojectConfig reprojectConfig{ .maxDeg = args.warpMaxDeg };
+    printf("重投影：%s，一拍最多转 %.1f 度；内参（%u x %u 的像素）fx %.3f fy %.3f cx %.3f cy %.3f，%s\n",
+           !args.poses ? "关（帧的位姿要开 --poses 才有）" : (args.noWarp ? "关（--no-warp）" : "开"),
+           args.warpMaxDeg, hello.width, hello.height,
+           intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy,
+           args.hasIntrinsics ? "来自 --intrinsics" : "取自引擎的 lake 场景");
 
     frameBuffer = std::make_unique<FrameBuffer>(bufferCapacity);
     decodeLoop = std::make_unique<DecodeLoop>(
@@ -471,6 +505,24 @@ int run(const Args& args) {
     });
     DeviceIdleGuard idleGuard{ device };
 
+    // 重投影的中间图（B4）：每个帧槽一张，大小和目标图一样。有窗口时交换链重建要跟着重建。
+    std::unique_ptr<WarpTarget> warpTargets = std::make_unique<WarpTarget>(
+        device, swapchain ? swapchain->getExtent() : offscreen->extent(), ring.sampler(), kFramesInFlight);
+    // 交换链按窗口现在的尺寸重建。窗口最小化时尺寸是 0，这时不重建，返回假。
+    const auto rebuildSwapchain = [&]() {
+        const auto [width, height] = window->getFramebufferSize();
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+        swapchain->rebuild(vk::Extent2D{ width, height });
+        ensureRenderFinished();
+        hud.setMinImageCount(swapchain->getImageCount());
+        // 中间图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
+        warpTargets = std::make_unique<WarpTarget>(
+            device, swapchain->getExtent(), ring.sampler(), kFramesInFlight);
+        return true;
+    };
+
     // 3. 本地按键和鼠标位移。
     bool hudVisible = !args.noHud;
     bool paused = false;
@@ -519,6 +571,10 @@ int run(const Args& args) {
     bool sendReset = args.poses;     // --poses：连上后先发一次重开，让引擎相机回到起点
     bool scriptStarted = false;
     int64_t scriptStartNs = 0;
+    // --script-look：转过一次（到了给定的朝向）以后就不再动。
+    bool lookStarted = false;
+    int64_t lookStartNs = 0;
+    bool lookDone = false;
 
     // 4. 主循环。
     const double durationSeconds =
@@ -556,6 +612,10 @@ int run(const Args& args) {
             gpu.hasUpload = true;
             gpu.uploadMs = *up;
         }
+        if (const std::optional<double> w = t->warpMs()) {
+            gpu.hasWarp = true;
+            gpu.warpMs = *w;
+        }
         gpu.compositeMs = t->compositeMs().value_or(0.0);
         gpu.frameMs = t->frameMs();
         if (gpuRow[frameSlot].has_value()) {
@@ -567,6 +627,27 @@ int run(const Args& args) {
 
     std::vector<double> frameMs;
     std::vector<double> poseDeltas;      // 每个上屏的神经帧：它的位姿到玩家相机的转角
+    std::vector<double> warpApplied;     // 每个重投影的拍：实际转了多少度
+    uint64_t clampedTicks = 0;
+    // 重投影交给合成器的样子：这一拍的帧槽对应的中间图、旋转、内参。warp 为空时返回空指针。
+    Composer::Warp composerWarp;
+    const auto composerWarpOf = [&](const std::optional<cam::Warp>& warp, size_t frameSlot)
+        -> const Composer::Warp* {
+        if (!warp.has_value()) {
+            return nullptr;
+        }
+        const WarpTarget::Slot slot = warpTargets->slot(frameSlot);
+        composerWarp.image = slot.image;
+        composerWarp.view = slot.view;
+        composerWarp.set = slot.set;
+        composerWarp.extent = warpTargets->extent();
+        composerWarp.rotation = glm::mat3(warp->rotation);
+        composerWarp.fx = static_cast<float>(intrinsics.fx);
+        composerWarp.fy = static_cast<float>(intrinsics.fy);
+        composerWarp.cx = static_cast<float>(intrinsics.cx);
+        composerWarp.cy = static_cast<float>(intrinsics.cy);
+        return &composerWarp;
+    };
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
     uint64_t neuralShown = 0;
@@ -667,6 +748,30 @@ int run(const Args& args) {
                 heldKeys |= wire::keys::kW;
             }
         }
+        if (args.scriptLook && !window && !lookDone) {
+            // --script-look：第一个神经帧上屏 0.1 秒以后，把相机转到给定的朝向，到了就不再动。每拍最多转
+            // 0.75 度，就是方向键（每秒 45 度）在 60 Hz 下一拍的量，所以看起来和按住方向键一样。给法用鼠标
+            // 位移，不用方向键：位移不随这一拍的长短变，落点正好是要的朝向，按住方向键则一拍被拖长就过头。
+            // 符号照引擎的映射：向右的鼠标让偏航增加（向右），向下的鼠标让俯仰减小（抬头）。
+            if (neuralShown > 0 && !lookStarted) {
+                lookStarted = true;
+                lookStartNs = now;
+            }
+            if (lookStarted && now - lookStartNs >= kNsPerSecond / 10) {
+                const cam::Look look = camera.look();
+                const double yawLeft = args.scriptYawDeg - look.yawDeg;           // 还差多少度
+                const double pitchLeft = args.scriptPitchDeg - look.pitchDeg;
+                lookDone = std::fabs(yawLeft) < 1e-6 && std::fabs(pitchLeft) < 1e-6;
+                // 差多少就给多少，最多一拍的量。相机有转速上限（45 度/秒乘这一拍的长短），很短的一拍转不满
+                // 一拍的量：那就下一拍接着补，补到不差为止，所以不看“这一拍转了多少”，只看还差多少。
+                constexpr double kStepDeg = cam::kDegPerSecond * static_cast<double>(kTickNs) / kNsPerSecond;   // 0.75
+                const double perPixel = 1.0 / camera.config().mouseDegPerPixel;
+                if (!lookDone) {
+                    mouseDx += static_cast<float>(std::clamp(yawLeft, -kStepDeg, kStepDeg) * perPixel);
+                    mouseDy -= static_cast<float>(std::clamp(pitchLeft, -kStepDeg, kStepDeg) * perPixel);
+                }
+            }
+        }
         lastHeldKeys = heldKeys;
 
         // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
@@ -716,13 +821,7 @@ int run(const Args& args) {
                 rebuildRequested = true;
             }
             if (rebuildRequested) {
-                const auto [width, height] = window->getFramebufferSize();
-                if (width > 0 && height > 0) {
-                    swapchain->rebuild(vk::Extent2D{ width, height });
-                    ensureRenderFinished();
-                    hud.setMinImageCount(swapchain->getImageCount());
-                    rebuildRequested = false;
-                }
+                rebuildRequested = !rebuildSwapchain();
             }
             if (!windowHasVisiblePart(window->getNativeWindow()) ||
                 swapchain->getExtent().width == 0 || swapchain->getExtent().height == 0) {
@@ -749,14 +848,7 @@ int run(const Args& args) {
         if (swapchain) {
             const O5MSwapchain::AcquireResult acquired = swapchain->acquire(frame.imageAvailable);
             if (acquired.needsRebuild) {
-                rebuildRequested = true;
-                const auto [width, height] = window->getFramebufferSize();
-                if (width > 0 && height > 0) {
-                    swapchain->rebuild(vk::Extent2D{ width, height });
-                    ensureRenderFinished();
-                    hud.setMinImageCount(swapchain->getImageCount());
-                    rebuildRequested = false;
-                }
+                rebuildRequested = !rebuildSwapchain();
                 frame.imageAvailable = vk::raii::Semaphore(device.getDevice(), vk::SemaphoreCreateInfo());
                 previousPresented = false;
                 continue;
@@ -812,17 +904,28 @@ int run(const Args& args) {
         if (upload && pose.frame.has_value()) {
             poseDeltas.push_back(pose.deltaDeg);
         }
+        // 重投影（B4）：把画面从帧的相机转到玩家此刻的相机。帧的位姿未知、--no-warp、差角不到 0.01 度时
+        // 都是空，这一拍走原来的路，不重采样。
+        const std::optional<cam::Warp> warp = (pose.frameC2w.has_value() && !args.noWarp)
+            ? cam::reproject(*pose.frameC2w, *pose.cameraInBase, reprojectConfig)
+            : std::nullopt;
+        if (warp.has_value()) {
+            warpApplied.push_back(warp->appliedDeg);
+            if (warp->clamped) {
+                ++clampedTicks;
+            }
+        }
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
             upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
-            snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose));
+            snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose, warp));
 
         Composer::Overlay overlay;
         if (hudVisible) {
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
-                heldKeys, overlayMouseDx, overlayMouseDy, pose, gpuSupport.supported);
+                heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -833,7 +936,7 @@ int run(const Args& args) {
         const Composer::Timing timing{ gpuTimer.get(), static_cast<uint32_t>(frameSlot) };
         composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, nullptr,
-                      gpuTimer ? &timing : nullptr);
+                      gpuTimer ? &timing : nullptr, composerWarpOf(warp, frameSlot));
 
         if (swapchain) {
             if (!swapchain->present(*device.getQueue(), imageIndex, renderFinished[imageIndex])) {
@@ -858,17 +961,25 @@ int run(const Args& args) {
         if (pendingFrame.has_value()) {
             activeSlot = ring.stage(*pendingFrame);
             upload = true;
+            // 画面换成了这一帧，它的位姿也要跟着换：重投影按“上屏的是哪一帧”来算
+            activeFrameMeta = std::move(*pendingFrame);
+            activeFrameMeta->rgba.clear();
+            activeFrameMeta->rgba.shrink_to_fit();
             pendingFrame.reset();
         }
+        // 和主循环里一样：上屏的这一帧的相机到玩家此刻的相机，差多少度就转多少度
+        const cam::PoseView pose = cam::poseView(
+            camera, track, activeFrameMeta ? activeFrameMeta->chunk : 0, activeFrameMeta ? activeFrameMeta->idx : 0);
+        const std::optional<cam::Warp> warp = (pose.frameC2w.has_value() && !args.noWarp)
+            ? cam::reproject(*pose.frameC2w, *pose.cameraInBase, reprojectConfig)
+            : std::nullopt;
         Composer::Overlay overlay;
         if (hudVisible) {
             const Bridge::Snapshot snap = bridge.snapshot();
             const size_t depth = frameBuffer->look(FrameBuffer::kNoFrame).count;
-            const cam::PoseView pose = cam::poseView(
-                camera, track, activeFrameMeta ? activeFrameMeta->chunk : 0, activeFrameMeta ? activeFrameMeta->idx : 0);
             const HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
-                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, gpuSupport.supported);
+                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -877,7 +988,8 @@ int run(const Args& args) {
         frame.command.reset();
         const Composer::Readback readback = offscreen->readback();
         composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
-                      frame.command, &frame.fence, nullptr, nullptr, &readback);
+                      frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
+                      composerWarpOf(warp, frameSlot));
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }
@@ -957,6 +1069,25 @@ int run(const Args& args) {
                "合成 p50 %.3f（预热之后 %zu 拍）\n",
                gs.frameMsP50, gs.frameMsP95, gs.frameMsP99, gs.frameMsMax, gs.uploadMsP50, gs.compositeMsP50,
                gs.frames);
+    }
+    if (!args.poses) {
+        printf("重投影：没开 --poses，帧的位姿未知，没有做\n");
+    } else if (args.noWarp) {
+        printf("重投影：--no-warp，没有做\n");
+    } else if (warpApplied.empty()) {
+        printf("重投影：0 拍（上屏的帧和玩家相机没有差角，或者帧的位姿未知）\n");
+    } else {
+        std::sort(warpApplied.begin(), warpApplied.end());
+        printf("重投影：%zu 拍，钳到上限 %llu 拍；转过的角度 p50 %.2f 度，最大 %.2f 度",
+               warpApplied.size(), static_cast<unsigned long long>(clampedTicks),
+               percentile(warpApplied, 50), warpApplied.back());
+        if (!gpuSupport.supported) {
+            printf("；GPU 重投影的时间这个运行时量不了\n");
+        } else if (gs.warpMsP50 > 0.0) {
+            printf("；GPU 重投影 p50 %.3f 毫秒\n", gs.warpMsP50);
+        } else {
+            printf("；GPU 重投影没有取到时间戳\n");
+        }
     }
     if (snap.bestRttNs.has_value()) {
         printf("时钟：RTT 最小 %.2f 毫秒（%u 次），偏移 %.2f 毫秒\n",

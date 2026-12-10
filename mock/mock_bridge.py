@@ -20,6 +20,12 @@ relative poses (the renderer's `--poses`) is used by the chunk that starts next 
 ACK, and the card scrolls by those poses instead of by the keys. A reset, or `--rollout-frames`
 frames into a rollout, starts a new rollout: its first chunk has 13 frames, as the engine's has,
 and the stream's chunk number goes on.
+
+A recording replays with the ACKs the test card would send for rollouts: the first chunk sent, the
+chunk after a client's RESET, and every `--rollout-frames` frames, is flagged FIRST and echoes the
+anchor's identity poses; the other chunks echo the client's poses. The frames are the recording's
+and were not made from the client's poses, so the echo only lets the client's maths (reprojection)
+run on real pictures, and a reset does not rewind the pictures.
 """
 from __future__ import annotations
 
@@ -514,9 +520,7 @@ class MockServer:
             if applied is not None:
                 if first:
                     applied = (applied[0], [wire.IDENTITY_POSE] * cfg.latents)   # the anchor latent stands still
-                axes = [wire.pose_axes(p) for p in applied[1]]     # the card moves by the poses, not by the keys
-                summary["axes"] = {a: sum(x[a] for x in axes) / len(axes) for a in wire.AXES}
-                self.stats["pose_chunks"] += 1
+                axes = self._posed(summary, applied)     # the card moves by the poses, not by the keys
             self._send_ack(writer, summary, t_start, applied)
             idx, t_ready = 0, t_start
             if plan.drop:
@@ -567,6 +571,8 @@ class MockServer:
         codec = cfg.codec_id
         base = chunks[0]["t_gen_start_ns"]
         t_stream = time.monotonic()
+        first = True                # the chunk that starts now opens a rollout
+        rollout_frames = 0
         for c in chunks:
             if stop.is_set():
                 return
@@ -575,8 +581,28 @@ class MockServer:
                 await self._sleep(t_stream + rel_start - time.monotonic(), stop)
             t_start = time.monotonic()
             axes, summary = inp.sample(c["chunk"])
-            self._send_ack(writer, summary, t_start)
+            # The ACKs keep the test card's rules for rollouts (see _generate): a client's RESET, or
+            # rollout_frames frames into a rollout, makes the chunk that starts next the first of a new one,
+            # which echoes the anchor's identity poses whatever the CONTROL asked for. A first chunk has the
+            # 1+4+4+4 layout, so only its first 13 frames are sent. The frames themselves are the
+            # recording's and go on from where it is: a reset does not rewind the pictures.
+            if summary["reset"]:
+                self.stats["resets"] += 1
+                first = True
+            if cfg.rollout_frames and rollout_frames >= cfg.rollout_frames:
+                first = True
+            summary["first"] = first
+            applied = inp.take_poses()
+            if applied is not None:
+                if first:
+                    applied = (applied[0], [wire.IDENTITY_POSE] * cfg.latents)
+                self._posed(summary, applied)
+            self._send_ack(writer, summary, t_start, applied)
             payload = [p.read_bytes() for p in c["files"]]
+            if first:
+                payload = payload[:1 + (cfg.latents - 1) * FRAMES_PER_LATENT]
+            if first:
+                rollout_frames = 0
             for i, data in enumerate(payload):
                 if cfg.replay_timing == "recorded":
                     rel = (c["t_ready_ns"][i] - c["t_gen_start_ns"]) / 1e9
@@ -600,6 +626,16 @@ class MockServer:
             await writer.drain()
             self.stats["frames_sent"] += len(payload)
             self.stats["chunks_sent"] += 1
+            rollout_frames += len(payload)
+            first = False
+
+    def _posed(self, summary: dict, applied) -> list:
+        """A chunk made from a client's poses, `applied` being (t_client, poses): the six axes of its ACK
+        come from the poses, not from the keys, as the engine's pipeline reports them."""
+        axes = [wire.pose_axes(p) for p in applied[1]]
+        summary["axes"] = {a: sum(x[a] for x in axes) / len(axes) for a in wire.AXES}
+        self.stats["pose_chunks"] += 1
+        return axes
 
     def _send_ack(self, writer, summary: dict, t_sample: float, applied=None):
         """`applied` is (t_client, poses) when the chunk was generated with the poses of a client's

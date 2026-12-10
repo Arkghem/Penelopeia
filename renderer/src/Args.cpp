@@ -1,6 +1,9 @@
 #include "Args.h"
 
+#include <array>
+#include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -26,6 +29,13 @@ const char* kUsage =
     "  --metrics-dir 目录   把三份 CSV 写到这里，默认不写\n"
     "  --poses              发客户端相机算出的位姿（连上后先发一次重开）；默认不发，位姿由云端算\n"
     "  --script-keys        没有窗口时照 lingbot play 的脚本点按 W：从第一个神经帧起，每 2.5 秒按 0.4 秒\n"
+    "  --no-warp            不做重投影；开着 --poses 时默认做\n"
+    "  --warp-max-deg 度    重投影一拍最多转这么多度，要转的更多时只转这么多，默认 15\n"
+    "  --script-look 度[,度]\n"
+    "                      没有窗口时把相机转到这个朝向（偏航[,俯仰]，度）：第一个神经帧之后 0.1 秒开始，\n"
+    "                      每拍 0.75 度（方向键在 60 Hz 下一拍的量），到了就不再动\n"
+    "  --intrinsics fx,fy,cx,cy\n"
+    "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n";
@@ -61,6 +71,45 @@ T number(std::string_view text, std::string_view option, T low, T high) {
         bad(option, "要在 " + std::to_string(low) + " 到 " + std::to_string(high) + " 之间");
     }
     return value;
+}
+
+// 数的小数点后面最多留 6 位，去掉末尾的 0：报错时写范围用。
+std::string shown(double value) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.6g", value);
+    return buf;
+}
+
+// 小数。范围两头都含；NaN 和无穷不要。
+double real(std::string_view text, std::string_view option, double low, double high) {
+    const std::string s(text);
+    char* end = nullptr;
+    const double value = std::strtod(s.c_str(), &end);
+    if (s.empty() || std::isspace(static_cast<unsigned char>(s.front())) != 0 ||
+        end != s.c_str() + s.size() || !std::isfinite(value)) {
+        bad(option, "要一个数，得到「" + s + "」");
+    }
+    if (value < low || value > high) {
+        bad(option, "要在 " + shown(low) + " 到 " + shown(high) + " 之间");
+    }
+    return value;
+}
+
+// "fx,fy,cx,cy"，四个数。
+std::array<double, 4> quadruple(std::string_view text, std::string_view option) {
+    std::array<double, 4> out{};
+    size_t begin = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        const size_t comma = text.find(',', begin);
+        if ((i < 3) != (comma != std::string_view::npos)) {
+            bad(option, "要写成四个数，用逗号隔开，例如 415.53,401.84,415.78,231.79");
+        }
+        const std::string_view part = text.substr(begin, comma == std::string_view::npos
+            ? std::string_view::npos : comma - begin);
+        out[i] = real(part, option, -100000.0, 100000.0);
+        begin = comma == std::string_view::npos ? text.size() : comma + 1;
+    }
+    return out;
 }
 
 } // namespace
@@ -110,6 +159,26 @@ Args parseArgs(int argc, char** argv) {
             args.poses = true;
         } else if (arg == "--script-keys") {
             args.scriptKeys = true;
+        } else if (arg == "--no-warp") {
+            args.noWarp = true;
+        } else if (const auto v = valueOf(arg, "warp-max-deg", i, argc, argv)) {
+            args.warpMaxDeg = real(*v, "warp-max-deg", 0.1, 90.0);
+        } else if (const auto v = valueOf(arg, "script-look", i, argc, argv)) {
+            const size_t comma = v->find(',');
+            args.scriptYawDeg = real(v->substr(0, comma), "script-look", -180.0, 180.0);
+            args.scriptPitchDeg = comma == std::string_view::npos
+                ? 0.0 : real(v->substr(comma + 1), "script-look", -45.0, 45.0);
+            args.scriptLook = true;
+        } else if (const auto v = valueOf(arg, "intrinsics", i, argc, argv)) {
+            const std::array<double, 4> k = quadruple(*v, "intrinsics");
+            if (k[0] <= 0.0 || k[1] <= 0.0 || k[2] <= 0.0 || k[2] >= 832.0 || k[3] <= 0.0 || k[3] >= 464.0) {
+                bad("intrinsics", "fx、fy 要大于 0，cx 要在 0 和 832 之间，cy 要在 0 和 464 之间");
+            }
+            args.fx = k[0];
+            args.fy = k[1];
+            args.cx = k[2];
+            args.cy = k[3];
+            args.hasIntrinsics = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }

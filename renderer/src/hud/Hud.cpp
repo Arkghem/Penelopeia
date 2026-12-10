@@ -253,16 +253,22 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
                          0.0f, 35.0f, ImVec2(-1.0f, 18.0f));
     }
     // GPU 花在这一拍命令上的时间，不含等垂直同步，所以比上面那个帧间隔小得多。
-    // 上传只在这一拍换了神经帧时有，所以它的中位数只在那些拍上算。
+    // 上传只在这一拍换了神经帧时有，重投影只在转了的拍上有，所以它们的中位数只在那些拍上算。
+    // 三个数放在一行放不下 312 点的面板，分两行。
     if (!data.gpuSupported) {
         ImGui::Text("%s", m_hasCjkFont ? "GPU --  这个运行时不支持时间戳查询"
                                        : "GPU --  no timestamp queries on this runtime");
     } else if (!data.hasGpu) {
         ImGui::Text("GPU --");
     } else {
-        ImGui::Text(m_hasCjkFont ? "GPU %.3f ms (p95 %.3f) | 传 %.3f 合 %.3f"
-                                 : "GPU %.3f ms (p95 %.3f) | up %.3f cmp %.3f",
-                    data.gpuFrameMsP50, data.gpuFrameMsP95, data.gpuUploadMsP50, data.gpuCompositeMsP50);
+        ImGui::Text("GPU %.3f ms (p95 %.3f)", data.gpuFrameMsP50, data.gpuFrameMsP95);
+        if (data.hasGpuWarp) {
+            ImGui::Text(m_hasCjkFont ? "传 %.3f  扭 %.3f  合 %.3f" : "up %.3f  wrp %.3f  cmp %.3f",
+                        data.gpuUploadMsP50, data.gpuWarpMsP50, data.gpuCompositeMsP50);
+        } else {
+            ImGui::Text(m_hasCjkFont ? "传 %.3f  合 %.3f" : "up %.3f  cmp %.3f",
+                        data.gpuUploadMsP50, data.gpuCompositeMsP50);
+        }
     }
 
     // 3. 播放
@@ -399,6 +405,20 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
                           m_hasCjkFont ? "帧的位姿要开 --poses" : "frame poses need --poses");
         }
         ImGui::Text("%s", line);
+        // 重投影：这一拍有没有按玩家相机把画面转过去，转了多少，是不是只转到了上限
+        if (data.hasFramePose) {
+            if (!data.warpEnabled) {
+                std::snprintf(line, sizeof(line), "%s",
+                              m_hasCjkFont ? "重投影 关（--no-warp）" : "warp off (--no-warp)");
+            } else if (data.warped) {
+                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 转了 %.1f%s%s" : "warp %.1f%s%s",
+                              data.warpAppliedDeg, deg,
+                              data.warpClamped ? (m_hasCjkFont ? "  到上限" : "  capped") : "");
+            } else {
+                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 不转" : "warp idle");
+            }
+            ImGui::Text("%s", line);
+        }
     }
 
     // 8. 帮助

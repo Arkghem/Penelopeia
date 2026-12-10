@@ -19,6 +19,17 @@ struct Args {
     std::string metricsDir;          // 空：不写指标
     bool poses = false;              // 发客户端相机算出的 4 个相对位姿；连上后先发一次重开。默认不发
     bool scriptKeys = false;         // 没有窗口时照 lingbot play 的脚本点按 W
+    // 重投影（B4）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
+    bool noWarp = false;             // 不做重投影
+    double warpMaxDeg = 15.0;        // 一拍最多转这么多度，要转的更多时只转这么多
+    bool hasIntrinsics = false;      // --intrinsics 给了针孔内参；不给用引擎 lake 场景的
+    double fx = 0.0;                 // 内参，按 832x464 的像素单位
+    double fy = 0.0;
+    double cx = 0.0;
+    double cy = 0.0;
+    bool scriptLook = false;         // 没有窗口时把相机转到给定的朝向，到了就不再动
+    double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
+    double scriptPitchDeg = 0.0;
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

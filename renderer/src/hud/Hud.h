@@ -44,6 +44,9 @@ struct HudData {
     double gpuFrameMsP95 = 0.0;
     double gpuUploadMsP50 = 0.0;
     double gpuCompositeMsP50 = 0.0;
+    // 重投影通道的时间只在转了的拍上有，最近两秒一拍都没转时 hasGpuWarp 为假
+    bool hasGpuWarp = false;
+    double gpuWarpMsP50 = 0.0;
 
     // 3. 播放
     double neuralFps = 0.0;
@@ -92,6 +95,11 @@ struct HudData {
     double frameYawDeg = 0.0;
     double framePitchDeg = 0.0;
     double poseDeltaDeg = 0.0;
+    //    重投影（B4）：开着 --poses 就默认做；warped 是这一拍转没转，warpAppliedDeg 是转了多少度
+    bool warpEnabled = false;
+    bool warped = false;
+    double warpAppliedDeg = 0.0;
+    bool warpClamped = false;
 };
 
 class Hud {

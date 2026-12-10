@@ -155,6 +155,9 @@ std::optional<size_t> Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame
     }
     m_prevMeasuredSubmitNs = tSubmitNs;
     ++m_measuredFrames;
+    if (pose.warped) {
+        ++m_measuredWarpedFrames;
+    }
     m_depthSum += static_cast<double>(currentDepth);
 
     if (isNewNeuralFrame && frame != nullptr) {
@@ -194,6 +197,9 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
         if (gpu.hasUpload) {
             m_gpuUploadMs.push_back(gpu.uploadMs);
         }
+        if (gpu.hasWarp) {
+            m_gpuWarpMs.push_back(gpu.warpMs);
+        }
         m_gpuCompositeMs.push_back(gpu.compositeMs);
         m_gpuFrameMs.push_back(gpu.frameMs);
     }
@@ -202,6 +208,10 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
 Metrics::GpuSummary Metrics::gpuSummary(void) const {
     GpuSummary g;
     g.frames = m_gpuFrameMs.size();
+    g.warpedFrames = m_measuredWarpedFrames;
+    if (!m_gpuWarpMs.empty()) {
+        g.warpMsP50 = percentileCopy(m_gpuWarpMs, 50.0);
+    }
     if (m_gpuFrameMs.empty()) {
         return g;
     }
@@ -250,7 +260,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "t_gen_start_srv_ns,t_ready_srv_ns,t_send_srv_ns,clock_offset_ns,"
                "cam_yaw_deg,cam_pitch_deg,cam_x,cam_y,cam_z,"
                "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg,"
-               "gpu_upload_ms,gpu_composite_ms,gpu_frame_ms\n";
+               "gpu_upload_ms,gpu_composite_ms,gpu_frame_ms,"
+               "warp_applied_deg,warp_clamped,gpu_warp_ms\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -263,7 +274,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                 << r.depthEnqueue << ','
                 << r.depthDequeue << ','
                 << (r.repeated ? 1 : 0) << ','
-                << 0 << ','
+                << (r.pose.warped ? 1 : 0) << ','
                 << 0 << ','
                 << r.tGenStartSrvNs << ','
                 << r.tReadySrvNs << ','
@@ -292,6 +303,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             } else {
                 out << ",,,";
             }
+            // 重投影：转了的拍上写实际转的角度和有没有钳住；GPU 的时间只在转了、又量到了的拍上有
+            out << ',' << r.pose.warpAppliedDeg << ',' << (r.pose.warpClamped ? 1 : 0) << ',';
+            if (r.hasGpu && r.gpu.hasWarp) {
+                out << r.gpu.warpMs;
+            }
             out << '\n';
         }
     }
@@ -310,6 +326,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "rtt_ms_p50,rtt_ms_min,clock_offset_ns,"
                "gen_ms_p50,encode_ms_p50,net_ms_p50,buffer_ms_p50,display_ms_p50,"
                "gpu_upload_ms_p50,gpu_composite_ms_p50,gpu_frame_ms_p50,gpu_frame_ms_p95,gpu_frame_ms_p99,"
+               "warped_frames,gpu_warp_ms_p50,"
                "client_machine,client_build\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
@@ -368,6 +385,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 50.0), 4)) << ','
             << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 95.0), 4)) << ','
             << (m_gpuFrameMs.empty() ? "" : formatFixed(percentileCopy(m_gpuFrameMs, 99.0), 4)) << ','
+            << m_measuredWarpedFrames << ','
+            << (m_gpuWarpMs.empty() ? "" : formatFixed(percentileCopy(m_gpuWarpMs, 50.0), 4)) << ','
             << csvEscape(detectClientMachine()) << ','
             << csvEscape(m_config.clientBuild) << '\n';
     }
