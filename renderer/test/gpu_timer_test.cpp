@@ -231,8 +231,12 @@ int main() {
                         written |= 1u << m;
                     }
                 }
-                // 不上传的拍没有 kUploadEnd
-                const uint32_t expected = upload ? 0b1011u : 0b1001u;
+                // 不上传的拍没有 kUploadEnd。这里没有重投影的拍，所以也没有 kWarpEnd
+                uint32_t expected = (1u << static_cast<uint32_t>(GpuTimer::Mark::kFrameStart)) |
+                                    (1u << static_cast<uint32_t>(GpuTimer::Mark::kFrameEnd));
+                if (upload) {
+                    expected |= 1u << static_cast<uint32_t>(GpuTimer::Mark::kUploadEnd);
+                }
                 CHECK(written == expected, "该写的标记都写了");
                 bool ordered = true;
                 std::optional<double> previous;

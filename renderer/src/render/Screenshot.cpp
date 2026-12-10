@@ -46,12 +46,7 @@ Composer::Readback OffscreenTarget::readback(void) const {
     };
 }
 
-void OffscreenTarget::savePng(const std::string& path) {
-    const std::filesystem::path outPath(path);
-    if (outPath.has_parent_path()) {
-        std::filesystem::create_directories(outPath.parent_path());
-    }
-
+std::vector<uint8_t> OffscreenTarget::readPixels(void) const {
     const uint8_t* raw = static_cast<const uint8_t*>(m_readback.second.mapMemory(0, m_bytes));
     const size_t pixels = static_cast<size_t>(m_extent.width) * m_extent.height;
     std::vector<uint8_t> rgba(pixels * 4);
@@ -67,6 +62,16 @@ void OffscreenTarget::savePng(const std::string& path) {
         std::copy(raw, raw + pixels * 4, rgba.begin());
     }
     m_readback.second.unmapMemory();
+    return rgba;
+}
+
+void OffscreenTarget::savePng(const std::string& path) {
+    const std::filesystem::path outPath(path);
+    if (outPath.has_parent_path()) {
+        std::filesystem::create_directories(outPath.parent_path());
+    }
+
+    const std::vector<uint8_t> rgba = readPixels();
 
     if (stbi_write_png(path.c_str(), static_cast<int>(m_extent.width), static_cast<int>(m_extent.height), 4,
                        rgba.data(), static_cast<int>(m_extent.width * 4)) == 0) {

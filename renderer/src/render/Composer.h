@@ -1,7 +1,10 @@
 #pragma once
 
-// 每一拍的渲染图：换了神经帧时先录上传通道，再录合成通道把纹理画到保持宽高比的矩形里，
-// 同一个 rendering 里紧接着画叠层（HUD）。离屏截图时在后面再接一个读回通道。
+// 每一拍的渲染图：换了神经帧时先录上传通道；这一拍做重投影（B4）时再录 warp 通道，把神经纹理按旋转
+// 重新采样画进一张中间图；然后是合成通道，把要显示的那张图画到保持宽高比的矩形里，同一个 rendering
+// 里紧接着画叠层（HUD）。离屏截图时在后面再接一个读回通道。
+//
+// 不重投影的拍和以前一样：合成通道直接画神经纹理。
 
 #include <cstddef>
 #include <functional>
@@ -9,6 +12,8 @@
 
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
+
+#include <glm/glm.hpp>
 
 #include "RHI/O5MDevice.h"
 #include "RHI/O5MPipeline.h"
@@ -32,6 +37,20 @@ public:
         bool uploadEnd = true;
     };
 
+    // 重投影（B4）。非空、而且这一拍有画面时，在 upload 和 composite 之间多一个 warp 通道。
+    // 数学见 camera/Reproject.h；中间图见 render/WarpTarget.h。
+    struct Warp {
+        vk::Image image = nullptr;            // 中间图，大小等于目标图
+        vk::ImageView view = nullptr;
+        vk::DescriptorSet set = nullptr;      // 指向中间图的描述符集，和神经纹理同一个布局
+        vk::Extent2D extent{};
+        glm::mat3 rotation{ 1.0f };           // 帧相机 ← 玩家相机，cam::reproject 给的
+        float fx = 0.0f;                      // 内参，神经帧的像素单位，像素中心在 +0.5
+        float fy = 0.0f;
+        float cx = 0.0f;
+        float cy = 0.0f;
+    };
+
     struct Target {
         vk::Image image = nullptr;
         vk::ImageView view = nullptr;
@@ -50,16 +69,18 @@ public:
     using Overlay = std::function<void(vk::raii::CommandBuffer&)>;
 
     // timing 非空时在通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
-    //   upload 通道的第一条命令是 kFrameStart，最后是 kUploadEnd；
-    //   没有 upload 通道时 kFrameStart 打在 composite 通道的开头；composite 通道的最后是 kFrameEnd。
-    // 所以“合成”是上传之后到这一拍结束，包括叠层。带读回通道的那一帧不要量，
+    //   kFrameStart 打在这一拍第一个通道的开头（upload，没有就是 warp，再没有就是 composite）；
+    //   upload 通道的最后是 kUploadEnd，warp 通道的最后是 kWarpEnd，composite 通道的最后是 kFrameEnd。
+    // 所以“合成”是重投影之后（没有就是上传之后）到这一拍结束，包括叠层。带读回通道的那一帧不要量，
     // 那一帧多一个截图用的通道，不代表常规帧。
+    // warp 非空但这一拍没有画面时不重投影；中间图和目标图不一样大是调用方的错，抛异常。
     void draw(const TextureRing& ring, std::optional<size_t> slot, bool upload,
               const Target& target, const Overlay& overlay,
               vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
               vk::raii::Semaphore* waitSemaphore = nullptr,
               vk::raii::Semaphore* signalSemaphore = nullptr,
-              const Readback* readback = nullptr, const Timing* timing = nullptr);
+              const Readback* readback = nullptr, const Timing* timing = nullptr,
+              const Warp* warp = nullptr);
 
     // 保持宽高比的绘制区域，放在目标图像正中，多余部分留黑边。
     static vk::Rect2D fitRect(vk::Extent2D source, vk::Extent2D target);
@@ -71,5 +92,7 @@ private:
     vk::Format m_targetFormat;
     O5MShaderResource m_vs;
     O5MShaderResource m_fs;
+    O5MShaderResource m_warpFs;
     O5MPipeline m_pipeline;
+    O5MPipeline m_warpPipeline;
 };

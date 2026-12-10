@@ -27,9 +27,21 @@ std::optional<double> GpuTimer::Times::uploadMs(void) const {
     return since(Mark::kFrameStart, Mark::kUploadEnd);
 }
 
-std::optional<double> GpuTimer::Times::compositeMs(void) const {
+std::optional<double> GpuTimer::Times::warpMs(void) const {
     return ns[static_cast<size_t>(Mark::kUploadEnd)].has_value()
-        ? since(Mark::kUploadEnd, Mark::kFrameEnd) : since(Mark::kFrameStart, Mark::kFrameEnd);
+        ? since(Mark::kUploadEnd, Mark::kWarpEnd) : since(Mark::kFrameStart, Mark::kWarpEnd);
+}
+
+std::optional<double> GpuTimer::Times::compositeMs(void) const {
+    // 合成从它前面最近的那个标记起算：重投影之后，没有就是上传之后，再没有就是帧的开头
+    Mark from = Mark::kFrameStart;
+    if (ns[static_cast<size_t>(Mark::kUploadEnd)].has_value()) {
+        from = Mark::kUploadEnd;
+    }
+    if (ns[static_cast<size_t>(Mark::kWarpEnd)].has_value()) {
+        from = Mark::kWarpEnd;
+    }
+    return since(from, Mark::kFrameEnd);
 }
 
 double GpuTimer::Times::frameMs(void) const {

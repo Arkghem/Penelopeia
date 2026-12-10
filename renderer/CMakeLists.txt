@@ -80,6 +80,7 @@ add_executable(penelopeia_renderer
     src/render/Composer.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
     src/hud/Hud.cpp
     src/metrics/Metrics.cpp
 )
@@ -142,6 +143,19 @@ add_test(NAME camera COMMAND penelopeia_camera_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
 add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
 add_test(NAME gpu_timer COMMAND penelopeia_gpu_timer_test)
+# 重投影通道（B4）：输入按方向编码颜色的帧，重投影的结果和解析期望逐像素比。离屏，要显卡。
+add_executable(penelopeia_warp_test
+    test/warp_test.cpp
+    src/render/Composer.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_warp_test PRIVATE src)
+target_link_libraries(penelopeia_warp_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
+target_compile_options(penelopeia_warp_test PRIVATE -Wall -Wextra)
+add_test(NAME warp COMMAND penelopeia_warp_test)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)

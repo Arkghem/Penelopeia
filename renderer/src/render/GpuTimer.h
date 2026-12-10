@@ -40,6 +40,7 @@ public:
     enum class Mark : uint32_t {
         kFrameStart = 0,    // 这一拍的第一个标记
         kUploadEnd,         // 神经帧从上传缓冲搬进纹理之后；这一拍不上传时没有
+        kWarpEnd,           // 重投影通道的末尾；这一拍不重投影时没有
         kCompositeEnd,      // 只给测试用：合成通道里的标记，在 rendering 里面，见文件开头
         kFrameEnd,          // 最后一个标记
         kCount,
@@ -59,7 +60,8 @@ public:
 
         std::optional<double> since(Mark earlier, Mark later) const;   // 两个标记之间，毫秒；有一个没写就是空
         std::optional<double> uploadMs(void) const;      // kFrameStart 到 kUploadEnd
-        std::optional<double> compositeMs(void) const;   // 上传之后（这一拍不上传就是 kFrameStart）到 kFrameEnd
+        std::optional<double> warpMs(void) const;        // 上传之后（这一拍不上传就是 kFrameStart）到 kWarpEnd；不重投影的拍是空
+        std::optional<double> compositeMs(void) const;   // 重投影之后（没有就是上传之后，再没有就是 kFrameStart）到 kFrameEnd
         double frameMs(void) const;                      // kFrameStart 到 kFrameEnd
     };
 

@@ -28,6 +28,9 @@ public:
     vk::Format format(void) const { return m_format; }
     vk::Extent2D extent(void) const { return m_extent; }
 
+    // 读回缓冲里的像素，RGBA 的顺序，每像素 4 个字节。调用之前要先等带读回通道的那一帧 fence 完成。
+    std::vector<uint8_t> readPixels(void) const;
+
     // 读回缓冲里的像素写成 PNG。调用之前要先等带读回通道的那一帧 fence 完成。
     void savePng(const std::string& path);
 
