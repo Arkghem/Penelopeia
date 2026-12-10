@@ -12,13 +12,19 @@
 //   5. 引擎相机的记录：ACK 的回显按 chunk 累乘，一轮的第一个 chunk 从单位矩阵起算，帧号对到隐帧；
 //      没带回显的 chunk 之后位姿未知；重开中止的 chunk 不算。相机归零时记下归零前的位姿，
 //      和上一轮的帧比的时候把相机换回那一轮的基准
+//   6. 重投影（只做旋转）：lake 的内参是上游文件里的那四个数；位姿一样时不做；向右转 θ 时画面中心的来源是
+//      cx + fx·tan θ，向下看是 cy + fy·tan φ（手算的期望，钉住方向）；平移不参与；落在帧相机背后的射线
+//      没有来源；超过上限的转角被钳到上限，绕的是同一个轴
 //
 // 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 //
 // `penelopeia_camera_test delta`：从标准输入读每行 7 个数（forward strafe vertical pitch yaw roll
 // seconds），每行打出引擎公式的 16 个数（行主序的 JSON 数组）。
 // `penelopeia_camera_test constants`：打出一行 JSON，相机的常数和默认配置。
-// 两个都是给 mock/test_camera_cpp.py 用的：它拿引擎自己的规划器和常数来对拍。
+// `penelopeia_camera_test warp`：从标准输入读每行 38 个数（帧的位姿 16 个、玩家相机的位姿 16 个，都是
+// 行主序；fx fy cx cy；输出像素 u v），每行打出一行 JSON：这个输出像素取自源帧的 (u, v)，射线落在
+// 帧相机背后时 behind 为真。不钳制，差角再小也算。
+// 三个都是给 mock/test_camera_cpp.py 用的：它拿引擎自己的规划器、内参和射线公式来对拍。
 
 #include <algorithm>
 #include <array>
@@ -29,10 +35,12 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "Clock.h"
 #include "camera/Camera.h"
 #include "camera/EngineTrack.h"
+#include "camera/Reproject.h"
 #include "net/Wire.h"
 
 namespace {
@@ -97,6 +105,23 @@ std::array<double, 16> level(double yawDeg, double pitchDeg) {
              0.0, 0.0, 0.0, 1.0 };
 }
 
+// 行主序的 16 个数换成 dmat4，第四列（位置）换成给定的
+glm::dmat4 mat4Of(const std::array<double, 16>& rows, const glm::dvec3& position = { 0.0, 0.0, 0.0 }) {
+    glm::dmat4 m(1.0);
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            m[col][row] = rows[static_cast<size_t>(row * 4 + col)];
+        }
+    }
+    m[3] = glm::dvec4(position, 1.0);
+    return m;
+}
+
+// 一个像素（像素中心在 +0.5 的连续坐标）在相机里的射线，不归一化
+glm::dvec3 rayThrough(const cam::Intrinsics& k, const glm::dvec2& pixel) {
+    return glm::dvec3((pixel.x - k.cx) / k.fx, (pixel.y - k.cy) / k.fy, 1.0);
+}
+
 struct Run {
     cam::ClientCamera camera;
     int64_t endNs;
@@ -141,10 +166,58 @@ int constantsMode() {
     std::printf("{\"k_slots\":%d, \"slot_seconds\":%.17g, \"slot_max_deg\":%.17g, \"deg_per_second\":%.17g, "
                 "\"mouse_deg_per_pixel\":%.17g, \"mouse_pixels_per_full_rate\":%.17g, "
                 "\"max_deg_per_second\":%.17g, \"key_deg_per_second\":%.17g, \"pitch_limit_deg\":%.17g, "
-                "\"settle_seconds\":%.17g, \"walk_scale\":%.17g, \"run_scale\":%.17g}\n",
+                "\"settle_seconds\":%.17g, \"walk_scale\":%.17g, \"run_scale\":%.17g, "
+                "\"lake_fx\":%.17g, \"lake_fy\":%.17g, \"lake_cx\":%.17g, \"lake_cy\":%.17g}\n",
                 cam::kSlots, cam::kSlotSeconds, cam::kSlotMaxDeg, cam::kDegPerSecond, c.mouseDegPerPixel,
                 cam::kMousePixelsPerFullRate, c.maxDegPerSecond, c.keyDegPerSecond, c.pitchLimitDeg,
-                c.settleSeconds, c.walkScale, c.runScale);
+                c.settleSeconds, c.walkScale, c.runScale,
+                cam::kLakeIntrinsics.fx, cam::kLakeIntrinsics.fy, cam::kLakeIntrinsics.cx, cam::kLakeIntrinsics.cy);
+    return 0;
+}
+
+int warpMode() {
+    constexpr int kNumbers = 38;     // 帧的位姿 16、相机的位姿 16、fx fy cx cy、u v
+    const cam::ReprojectConfig noClamp{ .maxDeg = 180.0, .epsilonDeg = 0.0 };
+    while (true) {
+        double v[kNumbers];
+        int got = 0;
+        while (got < kNumbers) {
+            const int r = std::scanf("%lf", &v[got]);
+            if (r == 0) {
+                std::fprintf(stderr, "warp：这一行的第 %d 个数读不懂（每行 %d 个数）\n", got + 1, kNumbers);
+                return 1;
+            }
+            if (r == EOF) {
+                break;
+            }
+            ++got;
+        }
+        if (got == 0) {
+            break;                   // 输入到头了
+        }
+        if (got != kNumbers) {
+            std::fprintf(stderr, "warp：每行要 %d 个数，只读到 %d 个\n", kNumbers, got);
+            return 1;
+        }
+        std::array<double, 16> rows{};
+        for (int i = 0; i < 16; ++i) {
+            rows[static_cast<size_t>(i)] = v[i];
+        }
+        const glm::dmat4 frameC2w = mat4Of(rows);
+        for (int i = 0; i < 16; ++i) {
+            rows[static_cast<size_t>(i)] = v[16 + i];
+        }
+        const glm::dmat4 cameraC2w = mat4Of(rows);
+        const cam::Intrinsics k{ v[32], v[33], v[34], v[35] };
+        const cam::Warp w = *cam::reproject(frameC2w, cameraC2w, noClamp);
+        const std::optional<glm::dvec2> src = cam::sourcePixel(w, k, glm::dvec2(v[36], v[37]));
+        if (src.has_value()) {
+            std::printf("{\"u\":%.17g, \"v\":%.17g, \"behind\":false, \"asked_deg\":%.17g}\n",
+                        src->x, src->y, w.askedDeg);
+        } else {
+            std::printf("{\"u\":null, \"v\":null, \"behind\":true, \"asked_deg\":%.17g}\n", w.askedDeg);
+        }
+    }
     return 0;
 }
 
@@ -178,6 +251,9 @@ int main(int argc, char** argv) {
     }
     if (argc > 1 && std::string(argv[1]) == "constants") {
         return constantsMode();
+    }
+    if (argc > 1 && std::string(argv[1]) == "warp") {
+        return warpMode();
     }
 
     // ---- 1. 引擎的单步公式 ----
@@ -715,6 +791,125 @@ int main(int argc, char** argv) {
         EXPECT_SAME(fresh.poseInBase(0), fresh.pose(), 1e-12, "没有可记的归零前的位姿：换算等于不换算");
         const cam::PoseView unknown = cam::poseView(fresh, t2, 99, 0);
         CHECK(!unknown.frame.has_value() && unknown.deltaDeg == 0.0, "帧的位姿未知时 poseView 不给差值");
+        CHECK(!unknown.frameC2w.has_value() && !unknown.cameraInBase.has_value(), "帧的位姿未知时也不给重投影要的位姿");
+    }
+
+    // ---- 6. 重投影 ----
+    {
+        const cam::Intrinsics k = cam::kLakeIntrinsics;
+        const cam::Intrinsics file{ 415.529785f, 415.6922f * 464.0 / 480.0, 415.777863f, 239.777786f * 464.0 / 480.0 };
+        CHECK(near(k.fx, file.fx, 1e-9) && near(k.fy, file.fy, 1e-9) && near(k.cx, file.cx, 1e-9) &&
+              near(k.cy, file.cy, 1e-9),
+              "lake 的内参是上游 examples/03 的那四个数，fy、cy 乘了 464/480");
+        CHECK(near(2.0 * glm::degrees(std::atan(416.0 / k.fx)), 90.0, 0.1) &&
+              near(2.0 * glm::degrees(std::atan(232.0 / k.fy)), 60.0, 0.01),
+              "换算以后是水平 90°、竖直 60° 的针孔相机");
+        const cam::Intrinsics half = cam::scaledTo(k, 416u, 232u);
+        CHECK(near(half.fx, k.fx / 2.0, 1e-9) && near(half.fy, k.fy / 2.0, 1e-9) &&
+              near(half.cx, k.cx / 2.0, 1e-9) && near(half.cy, k.cy / 2.0, 1e-9),
+              "scaledTo：帧缩到一半，内参跟着缩到一半");
+
+        const glm::dmat4 eye(1.0);
+        const glm::dvec2 centre(k.cx, k.cy);         // 连续坐标 (cx, cy) 正对光轴
+        const cam::ReprojectConfig free{ .maxDeg = 180.0 };
+        CHECK(!cam::reproject(eye, eye).has_value(), "两个位姿一样：不用重投影");
+        CHECK(!cam::reproject(eye, mat4Of(level(0.005, 0.0))).has_value(), "差角不到 0.01°：不重投影");
+        CHECK(cam::reproject(eye, mat4Of(level(0.02, 0.0))).has_value(), "差角过了 0.01°：重投影");
+
+        // 帧是按锚点生成的，玩家向右转了 θ：画面中心看到的是原来右边 fx·tan θ 处的东西，原画面向左移
+        for (const double theta : { 1.0, 10.0, 44.0 }) {
+            const cam::Warp w = *cam::reproject(eye, mat4Of(level(theta, 0.0)), free);
+            const glm::dvec2 src = *cam::sourcePixel(w, k, centre);
+            CHECK(near(src.x, k.cx + k.fx * std::tan(glm::radians(theta)), 1e-9) && near(src.y, k.cy, 1e-9),
+                  "向右转 θ：画面中心取自 cx + fx·tan θ");
+            CHECK(near(w.askedDeg, theta, 1e-9) && near(w.appliedDeg, theta, 1e-9) && !w.clamped,
+                  "没超上限：要转多少就用多少");
+        }
+        // 反过来：帧生成时相机已经在右边（玩家后来左转了 θ），画面中心取自左边
+        {
+            const cam::Warp w = *cam::reproject(mat4Of(level(10.0, 0.0)), eye, free);
+            const glm::dvec2 src = *cam::sourcePixel(w, k, centre);
+            CHECK(near(src.x, k.cx - k.fx * std::tan(glm::radians(10.0)), 1e-9), "帧在右边：画面中心取自 cx − fx·tan θ");
+        }
+        // 向下看 φ：画面中心取自下面，原画面向上移；反过来取自上面
+        {
+            const glm::dvec2 down = *cam::sourcePixel(*cam::reproject(eye, mat4Of(level(0.0, 20.0)), free), k, centre);
+            CHECK(near(down.x, k.cx, 1e-9) && near(down.y, k.cy + k.fy * std::tan(glm::radians(20.0)), 1e-9),
+                  "向下看 φ：画面中心取自 cy + fy·tan φ");
+            const glm::dvec2 up = *cam::sourcePixel(*cam::reproject(mat4Of(level(0.0, 20.0)), eye, free), k, centre);
+            CHECK(near(up.x, k.cx, 1e-9) && near(up.y, k.cy - k.fy * std::tan(glm::radians(20.0)), 1e-9),
+                  "帧在下面：画面中心取自 cy − fy·tan φ");
+        }
+
+        // 偏心的像素、又转又俯仰：输出像素的射线转到帧相机里，和 sourcePixel 给的源像素的射线是同一条。
+        // 两个位姿带着不同的平移，平移不参与
+        const glm::dmat4 frame = mat4Of(level(20.0, -10.0), { 3.0, -1.0, 2.0 });
+        const glm::dmat4 player = mat4Of(level(-35.0, 25.0), { -7.0, 4.0, 0.5 });
+        const cam::Warp both = *cam::reproject(frame, player, free);
+        CHECK(near(both.askedDeg, cam::rotationBetweenDeg(frame, player), 1e-9), "要转的角度就是两个位姿的转角");
+        const glm::dmat3 rFrame(frame);
+        const glm::dmat3 rPlayer(player);
+        const glm::dvec3 frameForward = rFrame[2];      // 帧相机的 z 轴，向前
+        double worst = 1.0;
+        int inFront = 0;
+        for (const double u : { 60.0, 300.0, k.cx, 540.0, 780.0 }) {
+            for (const double v : { 40.0, 150.0, k.cy, 330.0, 430.0 }) {
+                const glm::dvec2 out(u, v);
+                const glm::dvec3 world = glm::normalize(rPlayer * rayThrough(k, out));
+                const std::optional<glm::dvec2> src = cam::sourcePixel(both, k, out);
+                if (glm::dot(world, frameForward) <= 0.0) {
+                    // 位姿差有六十多度，角落上的像素面朝帧相机的背后
+                    CHECK(!src.has_value(), "世界方向不在帧相机的前半面里：没有来源");
+                    continue;
+                }
+                ++inFront;
+                CHECK(src.has_value(), "世界方向在帧相机的前半面里：有来源");
+                if (!src.has_value()) {
+                    continue;
+                }
+                const glm::dvec3 got = glm::normalize(rFrame * rayThrough(k, *src));
+                worst = std::min(worst, glm::dot(world, got));
+            }
+        }
+        CHECK(inFront >= 20, "25 个像素里至少 20 个在帧相机的前半面里，下面的比较才有意义");
+        CHECK(worst > 1.0 - 1e-12, "输出像素的射线和源像素的射线是同一个世界方向（最差的一个）");
+        const glm::dvec2 moved = *cam::sourcePixel(*cam::reproject(frame, mat4Of(level(-35.0, 25.0), { 90.0, 90.0, 90.0 }), free),
+                                                   k, glm::dvec2(300.0, 150.0));
+        const glm::dvec2 before = *cam::sourcePixel(both, k, glm::dvec2(300.0, 150.0));
+        CHECK(near(moved.x, before.x, 1e-9) && near(moved.y, before.y, 1e-9), "只挪相机的位置，不改变重投影");
+
+        // 玩家背对着帧的相机：画面中心的射线落在帧相机的背后，没有来源
+        const cam::Warp around = *cam::reproject(eye, mat4Of(level(170.0, 0.0)), free);
+        CHECK(!cam::sourcePixel(around, k, centre).has_value(), "射线落在帧相机的背后：没有来源");
+        // 转了 60°（不钳制）：水平视场是 90°，输出里正左方 45° 的那条射线离帧相机的前方 60° − 45° = 15°，
+        // 还在前面；正右方 45° 的是 60° + 45° = 105°，到了背后
+        const cam::Warp tight = *cam::reproject(eye, mat4Of(level(60.0, 0.0)), free);
+        const glm::dvec2 leftEdge = *cam::sourcePixel(tight, k, glm::dvec2(k.cx - k.fx, k.cy));
+        CHECK(near(leftEdge.x, k.cx + k.fx * std::tan(glm::radians(15.0)), 1e-9),
+              "转了 60°：左边 45° 处的像素取自帧里离中心 15° 的地方");
+        CHECK(!cam::sourcePixel(tight, k, glm::dvec2(k.cx + k.fx, k.cy)).has_value(), "转了 60°：右边 45° 处的射线在背后");
+
+        // 钳制：默认最多转 15°，绕的是同一个轴
+        {
+            const cam::Warp w = *cam::reproject(eye, mat4Of(level(40.0, 0.0)));
+            const glm::dvec2 src = *cam::sourcePixel(w, k, centre);
+            CHECK(near(w.askedDeg, 40.0, 1e-9) && near(w.appliedDeg, 15.0, 1e-9) && w.clamped, "要转 40°：只转了 15°，记下钳制");
+            CHECK(near(src.x, k.cx + k.fx * std::tan(glm::radians(15.0)), 1e-9) && near(src.y, k.cy, 1e-9),
+                  "钳制以后还是绕竖直轴：画面中心取自 cx + fx·tan 15°");
+            const glm::dvec2 leftSrc = *cam::sourcePixel(*cam::reproject(eye, mat4Of(level(-40.0, 0.0))), k, centre);
+            CHECK(near(leftSrc.x, k.cx - k.fx * std::tan(glm::radians(15.0)), 1e-9), "向左也一样，方向不变");
+            const glm::dvec2 downSrc = *cam::sourcePixel(*cam::reproject(eye, mat4Of(level(0.0, 40.0))), k, centre);
+            CHECK(near(downSrc.x, k.cx, 1e-9) && near(downSrc.y, k.cy + k.fy * std::tan(glm::radians(15.0)), 1e-9),
+                  "俯仰超限：只转 15°，还是绕相机的横轴");
+            // 斜着转：绕原来的轴只转 15°。用四元数独立算一遍
+            const glm::dmat4 diagPlayer = mat4Of(level(30.0, 30.0));
+            const cam::Warp diag = *cam::reproject(eye, diagPlayer);
+            CHECK(diag.clamped && near(diag.appliedDeg, 15.0, 1e-9), "斜着转 40° 多：钳到 15°");
+            const glm::dquat full(glm::inverse(glm::dmat3(eye)) * glm::dmat3(diagPlayer));
+            const glm::dmat3 want(glm::angleAxis(glm::radians(15.0), glm::axis(full)));
+            EXPECT_SAME(glm::dmat4(diag.rotation), glm::dmat4(want), 1e-12, "钳制是绕原来的那个轴转 15°");
+            CHECK(cam::reproject(eye, mat4Of(level(14.0, 0.0)))->clamped == false, "没到上限就不钳");
+        }
     }
 
     if (g_failures == 0) {

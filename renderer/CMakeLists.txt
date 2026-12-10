@@ -62,10 +62,11 @@ target_link_libraries(penelopeia_video PUBLIC penelopeia_net libjpeg-turbo::turb
 target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
 
 # 客户端相机：按键和鼠标变成相机轨迹，再切出每个 chunk 的 4 个相对位姿；引擎相机从 ACK 的回显
-# 记下来。纯数学，不开窗口。
+# 记下来；重投影的数学（只做旋转）。纯数学，不开窗口。
 add_library(penelopeia_camera STATIC
     src/camera/Camera.cpp
     src/camera/EngineTrack.cpp
+    src/camera/Reproject.cpp
 )
 target_include_directories(penelopeia_camera PUBLIC src)
 target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)

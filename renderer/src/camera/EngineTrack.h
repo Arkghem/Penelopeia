@@ -62,6 +62,9 @@ struct PoseView {
     std::optional<Look> frame;          // 上屏的这一帧生成时的朝向；位姿未知时为空
     glm::dvec3 framePos{ 0.0 };
     double deltaDeg = 0.0;              // 两者之间的转角，也就是重投影要盖住的角度
+    // 同样的两个位姿，原样留给重投影（Reproject.h）：4×4 才拿得到完整的旋转。位姿未知时都是空
+    std::optional<glm::dmat4> frameC2w;
+    std::optional<glm::dmat4> cameraInBase;   // 玩家此刻的相机，换到这一帧所属那一轮的基准里
 };
 
 PoseView poseView(const ClientCamera& camera, const EngineTrack& track, uint32_t chunk, uint16_t idx);

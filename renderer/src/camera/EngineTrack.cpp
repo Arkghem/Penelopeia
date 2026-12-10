@@ -96,7 +96,10 @@ PoseView poseView(const ClientCamera& camera, const EngineTrack& track, uint32_t
         v.frame = lookOf(*pose);
         v.framePos = glm::dvec3((*pose)[3]);
         // 这一帧可能来自上一轮：相机要先换回那一轮的基准
-        v.deltaDeg = rotationBetweenDeg(*pose, camera.poseInBase(*rollout));
+        const glm::dmat4 cameraInBase = camera.poseInBase(*rollout);
+        v.deltaDeg = rotationBetweenDeg(*pose, cameraInBase);
+        v.frameC2w = *pose;
+        v.cameraInBase = cameraInBase;
     }
     return v;
 }
