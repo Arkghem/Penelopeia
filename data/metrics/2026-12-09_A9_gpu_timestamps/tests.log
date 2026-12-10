@@ -1,26 +1,43 @@
-=== 2026-12-09 18:41:49 ctest（提交 3803f2a 的代码）===
+=== 2026-12-10 15:05:03 ctest（工作区的代码：提交 80a04eb 之后只改了 GpuTimer.h 文件开头的注释，重新构建后跑）===
+Test project /Users/cuishiyue/Developer/Penelopeia/renderer/build
+    Start 1: wire_cpp
+1/8 Test #1: wire_cpp .........................   Passed    0.10 sec
     Start 2: net_cpp
-2/8 Test #2: net_cpp ..........................   Passed    1.51 sec
+2/8 Test #2: net_cpp ..........................   Passed    1.29 sec
     Start 3: camera_cpp
-3/8 Test #3: camera_cpp .......................   Passed    0.11 sec
+3/8 Test #3: camera_cpp .......................   Passed    0.04 sec
     Start 4: pacer
 4/8 Test #4: pacer ............................   Passed    0.00 sec
     Start 5: camera
-5/8 Test #5: camera ...........................   Passed    0.01 sec
+5/8 Test #5: camera ...........................   Passed    0.00 sec
     Start 6: framebuffer
-6/8 Test #6: framebuffer ......................   Passed    0.04 sec
+6/8 Test #6: framebuffer ......................   Passed    0.00 sec
     Start 7: decoder
-7/8 Test #7: decoder ..........................   Passed    0.08 sec
+7/8 Test #7: decoder ..........................   Passed    0.06 sec
     Start 8: gpu_timer
-8/8 Test #8: gpu_timer ........................   Passed    1.77 sec
+8/8 Test #8: gpu_timer ........................   Passed    1.24 sec
 
 100% tests passed out of 8
 
-Total Test time (real) =   3.73 sec
+Total Test time (real) =   2.75 sec
 
 === python3 -m unittest discover -s mock ===
+warm-up done at chunk 7: streaming from now on
+.warm-up done at chunk 7: streaming from now on
+..warm-up done at chunk 6: streaming from now on
+.the client asked to quit and --exit-on-quit is set: stopping
+.warm-up done at chunk 6: streaming from now on
+.warm-up done at chunk 6: streaming from now on
+send queue over 20 frames: dropped chunk 6 (16 frames)
+.warm-up done at chunk 6: streaming from now on
+.warm-up done at chunk 6: streaming from now on
+../Users/cuishiyue/Developer/Penelopeia/third_party/lingbot-world-v2-realtime/lingbot/cli.py:20: ResourceWarning: unclosed file <_io.TextIOWrapper name='/Users/cuishiyue/Developer/Penelopeia/third_party/lingbot-world-v2-realtime/examples/03/prompt.txt' mode='r' encoding='utf-8'>
+  PROMPT = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), EXAMPLE, "prompt.txt")).read().strip()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....
+单步公式对引擎的规划器：705 组轴，最大差 5.00e-10
 ..................................
 ----------------------------------------------------------------------
-Ran 48 tests in 35.578s
+Ran 48 tests in 21.691s
 
 OK

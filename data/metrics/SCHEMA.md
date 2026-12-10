@@ -31,7 +31,7 @@
 
 B2（12 月 9 日）多出 `cam_*` 到 `pose_delta_deg` 这 11 列。旧文件没有这几列，读的时候按列名取。相机每拍都算，所以 `cam_*` 总有；`frame_*` 和 `pose_delta_deg` 要渲染器开 `--poses`。一轮生成的第一个 chunk 的 ACK 比画面回到首帧早一秒多，这期间上屏的还是上一轮的帧，`pose_delta_deg` 已经把相机换算回那一轮的基准。
 
-A9（12 月 9 日）再多出最后 3 列。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上留空；结果比提交晚两拍才取到，会话的最后两拍之外都有。标记自己有代价，首尾两个让 GPU 每拍多花十到二十微秒，比它还小的段不作数，见 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`。
+A9（12 月 9 日）再多出最后 3 列。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上留空；结果比提交晚两拍才取到，会话的最后两拍之外都有。标记自己有代价，首尾两个让 GPU 每拍多花十几到四十微秒（测不准），比它还小的段不作数，见 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`。
 
 ## 2. `client_session.csv`：会话总结
 

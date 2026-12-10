@@ -30,3 +30,22 @@ sleep_until           ：235 拍，p50 0.00 p95 105.55 p99 114.45 最大 115.55 
  1109  31.0 /Library/Input Methods/BaiduIM.app/Contents/MacOS/BaiduIM
 17374  15.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
 55083   7.8 nvim
+
+== 2026-12-10 14:45:40 重测时的状态：机器空着，用的是电池（14:40 到 14:45 测的，这里是测完记的） ==
+ -InternalBattery-0 (id=7143523)	24%; discharging; (no estimate) present: true
+14:45  up 49 days, 18:05, 5 users, load averages: 2.97 3.92 3.40
+--- 占 CPU 最多的
+  PID  %CPU COMM
+  167  44.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 1109  28.9 /Library/Input Methods/BaiduIM.app/Contents/MacOS/BaiduIM
+18473  23.5 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper (Renderer).app/Contents/MacOS/ZCode Helper (Renderer)
+18361   9.7 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper
+  184   7.1 /usr/sbin/coreaudiod
+55083   6.6 nvim
+--- 游戏
+没在跑
+--- 只做 sleep_until 的 60 Hz 空循环
+sleep_until：240 拍，p50 16.67 p95 18.67 p99 19.70 最大 20.58 毫秒
+sleep_until：240 拍，p50 16.66 p95 19.51 p99 20.49 最大 23.25 毫秒
+--- 纯自旋 3 秒
+自旋 3 秒：最大间隔 0.949 毫秒；超过 1 毫秒的间隔 0 次，合计 0.0 毫秒

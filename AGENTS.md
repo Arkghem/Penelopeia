@@ -13,7 +13,7 @@
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日）只在 Mac 上对着引擎的 CPU 假模型跑通过，还没有对真模型验证过。它排在 G2（12 月 11 日），清单在 `docs/sessions/G2-桥接v0.md`，预计 3.5 小时，其中 50 分钟是重装。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
-- A9 GPU 时间戳（12 月 9 日）做完了：每拍在命令缓冲里打三个标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。**性能数字还没有**：测的时候 Mac 在用电池、上面有游戏在跑，节拍和 GPU 的时间都不可信。功能核对和校准的数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，重测的命令在它的最后一节。
+- A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打三个标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - pod 现在是关着的（12 月 9 日核对，连接被拒）。重开实例由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -112,7 +112,7 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **桥接的协议和网络不依赖引擎。** `bridge/bridge.py` 的 `BridgeServer` 只管消息和 socket，测试用假帧源驱动；`torch` 和 `lingbot` 只在 `build_source()` 里导入，所以 `--help` 和测试都不需要它们。
 - **`LiveSource` 构造时就把钩子装好并开始生成。** 要包它的钩子只能在构造之后，所以 v0 的包层都在 `build_source()` 返回以后装。真模型的首 chunk 要编译好几秒，赶得上；CPU 假模型一起来就采样，赶不上，所以假模型下把第一个 chunk 算作预热。
 - **背压用 `src.throttle`。** 它在生成线程上、每个 chunk 之前调用，可以阻塞，按客户端反馈的缓冲深度节流。
-- **GPU 的时间只打在通道边界上。** 每一拍在命令缓冲的开头、上传之后、末尾打三个标记（`render/GpuTimer.h`），o-5M 的渲染图没有动。加一个渲染通道时在 `GpuTimer::Mark` 加一项、`client_frames.csv` 加一列、HUD 加一个数。不要在 rendering 里面打标记：MoltenVK 把它挪到渲染实例结束才取样，分不开两次绘制，所以合成和 HUD 只能是一个数。每个标记让 GPU 多花十来微秒，比它还小的段量了不作数。
+- **GPU 的时间只打在通道边界上。** 每一拍在命令缓冲的开头、上传之后、末尾打三个标记（`render/GpuTimer.h`），o-5M 的渲染图没有动。加一个渲染通道时在 `GpuTimer::Mark` 加一项、`client_frames.csv` 加一列、HUD 加一个数。不要在 rendering 里面打标记：MoltenVK 把它挪到渲染实例结束才取样，分不开两次绘制，所以合成和 HUD 只能是一个数。命令缓冲首尾的标记让 GPU 每拍多花十几到四十微秒，比它还小的段量了不作数。
 
 ## Mac 上的 Vulkan
 
@@ -122,7 +122,7 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - 设备扩展要按设备支持的来启用。MoltenVK 需要 `VK_KHR_portability_subset`，KosmicKrisp 没有它，无条件启用会在建设备时报 `ErrorExtensionNotPresent`。`o5m_core` 在两个运行时上都能跑（12 月 7 日和 8 日实测）。经 `O5MInstance` 建设备的程序两个运行时都能用；四个旧测试自己建设备、无条件启用这个扩展，所以只在 MoltenVK 上全过。
 - 这台 Mac 是 Apple M5、24 GB 内存、macOS 26.6。两个运行时都装了：MoltenVK 1.4.1（Vulkan 1.4.334）和 KosmicKrisp（Mesa 26.2.0-devel，Vulkan 1.3.350）。默认枚举顺序里 MoltenVK 在前，用 `VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/<清单>` 可以单独指定一个。
 - **时间戳查询只有 MoltenVK 支持。** 12 月 9 日用 `vulkaninfo` 和 `penelopeia_gpu_timer_test` 实测：MoltenVK 1.4.1 的 `timestampComputeAndGraphics` 是真，周期 1 纳秒，有效 64 位；KosmicKrisp（Mesa 26.2.0-devel）是假，`timestampValidBits` 是 0。GPU 的时间只能在 MoltenVK 上量。两个运行时都列了 `VK_KHR_calibrated_timestamps` 和 `VK_EXT_host_query_reset`，没有用上。
-- **MoltenVK 上 `vkCmdWriteTimestamp` 的几个事实**（`data/metrics/2026-12-09_A9_gpu_timestamps/`）。时间戳是真实的 GPU 时间：长拷贝下它和墙钟之比 0.88 到 0.98。取结果时一个查询一个查询地取：一段里混着没写过的查询，整次 `vkGetQueryPoolResults` 都返回 `VK_NOT_READY`，带可用性标志也一样。GPU 的时钟随负载和电源状态变，同一组测量的绝对值前后能差一倍多，要互相比的放在同一段里交替着测。
+- **MoltenVK 上 `vkCmdWriteTimestamp` 的几个事实**（`data/metrics/2026-12-09_A9_gpu_timestamps/`）。时间戳是真实的 GPU 时间：长拷贝下它和墙钟之比 0.91 到 0.98。取结果时一个查询一个查询地取：一段里混着没写过的查询，整次 `vkGetQueryPoolResults` 都返回 `VK_NOT_READY`，带可用性标志也一样。这台 Mac 上 GPU 的时间随系统状态整段变：同样的活在不同次运行里是 0.10 到 2.6 毫秒，所以本机的数只看量级，要互相比的放在同一次运行里。换显卡或驱动时先用 `penelopeia_gpu_timer_test` 重新校准。
 - 构建工具已齐：cmake、ninja、glfw、glm 用 Homebrew 装好了（`cmake` 在 PATH 上先碰到的是 pip 装的 3.31，`/opt/homebrew/bin/cmake` 是 4.4.3）；Vulkan SDK 1.4.350.1 在 `~/VulkanSDK/`，头文件、加载器和 shaderc 也装到了 `/usr/local`。
 
 ## 云端 pod 连接
@@ -139,7 +139,8 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **改动要随时提交。** 每完成一个有意义的单元（写完一个文件、改通一个功能、记录一次数据）就 commit，不要攒。推送不强制，提交信息用中文，说清楚改了什么、为什么。
 - **pod 按小时计费，动它之前要用户明确同意。** 实例现在关着，重开和释放都由用户本人做。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
-- **量之前先看机器空不空。** 关掉游戏等占 GPU 和 CPU 的程序，最好插上电。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）。
+- **不量本机的 GPU 性能。** 12 月 10 日用户定下的：A9 这类工具功能正常、套件跑通即可。最终运行的平台不只有这台 Mac，本机的 GPU 时间只用来确认量级和列是对的，不花时间反复测、比较和分析。到了目标平台再用同一套工具量。
+- **量之前先看机器空不空，电源状态照记录写。** 延迟、节拍、欠载这些量和机器状态有关：测之前关掉游戏等占 GPU 和 CPU 的程序，动手前跑一次 `pmset -g batt` 和 `uptime` 存进数据目录，写文档时照抄，不要凭印象写（12 月 10 日我把用电池测的数写成了“插着电时测的”，翻记录才发现）。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）；12 月 10 日同样用电池、游戏关掉以后节拍就是 60.0 帧/秒，所以原因是游戏，不是电池。
 - **不提交模型权重。** 权重约 15 GB，用下载脚本或可配置路径。
 - **优先级**：性能优化第一，和传统实时渲染的适配第二，玩法只求满足评分要求。进度落后时按路线图文档第 10 节的顺序砍需求。
 - **完成的定义**见路线图文档第 11 节，其中包括更新 `AI_Usage_Log.md`。

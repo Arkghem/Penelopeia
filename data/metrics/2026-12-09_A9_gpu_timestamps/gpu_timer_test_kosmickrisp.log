@@ -1,4 +1,4 @@
-=== KosmicKrisp（VK_ICD_FILENAMES=.../libkosmickrisp_icd.json）===
+=== KosmicKrisp（VK_ICD_FILENAMES=.../libkosmickrisp_icd.json），2026-12-10 14:40:27 ===
 设备：Apple M5
 时间戳查询：timestampComputeAndGraphics 假，timestampPeriod 1 纳秒，timestampValidBits 0
 [跳过] 这个运行时不支持时间戳查询，渲染器在它上面不量 GPU 时间

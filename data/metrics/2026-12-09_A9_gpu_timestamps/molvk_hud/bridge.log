@@ -1,4 +1,4 @@
-18:41:10 mock bridge listening on 127.0.0.1:9000  (832x464 @ 16 fps, 16 frames/chunk, jpeg, gen 1000 ms, jitter 0 ms, replay data/recordings/g1_lake (recorded))
-18:41:10 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
-18:41:12 client ('127.0.0.1', 53904) connected (1 connected)
-18:41:22 client ('127.0.0.1', 53904) disconnected
+14:41:09 mock bridge listening on 127.0.0.1:9000  (832x464 @ 16 fps, 16 frames/chunk, jpeg, gen 1000 ms, jitter 0 ms, replay data/recordings/g1_lake (recorded))
+14:41:09 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
+14:41:12 client ('127.0.0.1', 50657) connected (1 connected)
+14:41:25 client ('127.0.0.1', 50657) disconnected
