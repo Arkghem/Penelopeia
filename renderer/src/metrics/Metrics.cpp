@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -80,6 +81,43 @@ std::string sysctlString(const char* name) {
     }
     return out;
 }
+#elif defined(__linux__)
+// Linux 上没有 sysctl。发行版的名字在 /etc/os-release 里，是 PRETTY_NAME="..." 这样的一行。
+std::string osReleaseName(const char* path) {
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        constexpr std::string_view kKey = "PRETTY_NAME=";
+        if (line.rfind(kKey, 0) != 0) {
+            continue;
+        }
+        std::string value = line.substr(kKey.size());
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+            value = value.substr(1, value.size() - 2);
+        }
+        return value;
+    }
+    return {};
+}
+
+// CPU 的型号在 /proc/cpuinfo 里，是第一行 "model name\t: ..."。不是每种 CPU 都有这一行，Arm 上就没有。
+std::string cpuInfoModelName(const char* path) {
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        constexpr std::string_view kKey = "model name";
+        if (line.rfind(kKey, 0) != 0) {
+            continue;
+        }
+        const size_t colon = line.find(':');
+        const size_t begin = colon == std::string::npos ? std::string::npos : line.find_first_not_of(" \t", colon + 1);
+        if (begin == std::string::npos) {
+            continue;
+        }
+        return line.substr(begin);
+    }
+    return {};
+}
 #endif
 
 } // namespace
@@ -96,6 +134,19 @@ std::string Metrics::detectClientMachine(void) {
     }
     if (!model.empty()) {
         return model;
+    }
+#elif defined(__linux__)
+    // 和 macOS 上同一种写法：系统加 CPU 的型号，比如 "Ubuntu 22.04.5 LTS (AMD Ryzen 9 7950X)"。
+    const std::string osName = osReleaseName("/etc/os-release");
+    const std::string cpu = cpuInfoModelName("/proc/cpuinfo");
+    if (!osName.empty() && !cpu.empty()) {
+        return osName + " (" + cpu + ")";
+    }
+    if (!cpu.empty()) {
+        return cpu;
+    }
+    if (!osName.empty()) {
+        return osName;
     }
 #endif
     return "unknown";

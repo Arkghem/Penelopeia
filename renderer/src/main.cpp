@@ -502,6 +502,8 @@ int run(const Args& args) {
         .colorFormat = targetFormat,
         .minImageCount = std::max(2u, kFramesInFlight),
         .imageCount = std::max(2u, targetImageCount),
+        .monoFontPath = args.fontMonoPath,
+        .cjkFontPath = args.fontCjkPath,
     });
     DeviceIdleGuard idleGuard{ device };
 

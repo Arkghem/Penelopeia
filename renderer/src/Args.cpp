@@ -21,6 +21,8 @@ const char* kUsage =
     "  --buffer-ms 毫秒     抖动缓冲的目标深度，默认 500\n"
     "  --validate           开 Vulkan 验证层\n"
     "  --no-hud             不画 HUD\n"
+    "  --font-mono 路径    HUD 的等宽字体文件。默认按平台找系统字体，找不到用内置字体\n"
+    "  --font-cjk 路径      HUD 的中文字体文件，和等宽的合并。默认按平台找系统字体，找不到时 HUD 用英文\n"
     "  --headless           不开窗口，离屏按 60 Hz 跑\n"
     "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒）\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
@@ -145,6 +147,10 @@ Args parseArgs(int argc, char** argv) {
             args.validate = true;
         } else if (arg == "--no-hud") {
             args.noHud = true;
+        } else if (const auto v = valueOf(arg, "font-mono", i, argc, argv)) {
+            args.fontMonoPath = std::string(*v);
+        } else if (const auto v = valueOf(arg, "font-cjk", i, argc, argv)) {
+            args.fontCjkPath = std::string(*v);
         } else if (arg == "--headless") {
             args.headless = true;
         } else if (const auto v = valueOf(arg, "screenshot", i, argc, argv)) {

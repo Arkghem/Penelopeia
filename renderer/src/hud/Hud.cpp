@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 
@@ -92,29 +93,62 @@ Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
     io.IniFilename = nullptr;   // 不在工作目录写 imgui.ini
     io.LogFilename = nullptr;
 
-    // 字体：macOS 上用等宽 SFNSMono 配中文字体合并，Retina 上由 v1.93 的动态字图按缩放光栅化；
-    // 找不到系统字体时回退到内置字体。
-    constexpr float kFontPx = 11.5f;
-    if (fileExists("/System/Library/Fonts/SFNSMono.ttf")) {
-        io.Fonts->AddFontFromFileTTF("/System/Library/Fonts/SFNSMono.ttf", kFontPx);
-    } else {
-        io.Fonts->AddFontDefault();
-    }
-    const char* cjkCandidates[] = {
+    // 字体：一个等宽的拉丁字体，配一个带中文字形的字体合并进来；Retina 上由 v1.93 的动态字图按缩放光栅化。
+    // 候选路径按平台给，Init 里指定的排在最前。等宽的都找不到时回退到内置字体；
+    // 中文的都找不到时 m_hasCjkFont 是 false，HUD 改用英文的标签。
+    std::initializer_list<const char*> monoCandidates;
+    std::initializer_list<const char*> cjkCandidates;
+#if defined(__APPLE__)
+    monoCandidates = {"/System/Library/Fonts/SFNSMono.ttf"};
+    cjkCandidates = {
         "/System/Library/Fonts/STHeiti Medium.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     };
-    for (const char* path : cjkCandidates) {
-        if (fileExists(path)) {
-            ImFontConfig cfg;
-            cfg.MergeMode = true;
-            cfg.PixelSnapH = true;
-            if (io.Fonts->AddFontFromFileTTF(path, kFontPx + 0.5f, &cfg) != nullptr) {
-                m_hasCjkFont = true;
-                break;
+#elif defined(__linux__)
+    // Debian 和 Ubuntu 上常见的几个包：fonts-dejavu-core、fonts-liberation、fonts-noto-cjk、
+    // fonts-wqy-microhei、fonts-droid-fallback。ImGui 只认 TrueType 的轮廓，所以不列 Noto 的 .otf。
+    // NotoSansCJK-Regular.ttc 取的是第一个字面，汉字都有，个别字的写法偏日式；要简体的字形就用
+    // --font-cjk 指定别的字体。
+    monoCandidates = {
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+    };
+    cjkCandidates = {
+        "/usr/share/fonts/opentype-noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    };
+#endif
+    // 先试 Init 里指定的那一个，再按顺序试候选路径。返回加载成功的字体的指针，都不行就是空。
+    const auto loadFirst = [&io](const std::string& overridePath, std::initializer_list<const char*> candidates,
+                                 float px, const ImFontConfig* cfg) -> ImFont* {
+        const auto tryLoad = [&](const char* path) -> ImFont* {
+            // 文件不存在就不去加载：ImGui 对打不开的字体文件是断言。
+            return fileExists(path) ? io.Fonts->AddFontFromFileTTF(path, px, cfg) : nullptr;
+        };
+        if (!overridePath.empty()) {
+            if (ImFont* font = tryLoad(overridePath.c_str())) {
+                return font;
+            }
+            std::fprintf(stderr, "HUD：加载不了字体 %s，改用系统字体\n", overridePath.c_str());
+        }
+        for (const char* path : candidates) {
+            if (ImFont* font = tryLoad(path)) {
+                return font;
             }
         }
+        return nullptr;
+    };
+    constexpr float kFontPx = 11.5f;
+    if (loadFirst(init.monoFontPath, monoCandidates, kFontPx, nullptr) == nullptr) {
+        io.Fonts->AddFontDefault();
+    }
+    {
+        ImFontConfig cfg;
+        cfg.MergeMode = true;
+        cfg.PixelSnapH = true;
+        m_hasCjkFont = loadFirst(init.cjkFontPath, cjkCandidates, kFontPx + 0.5f, &cfg) != nullptr;
     }
 
     ImGui::StyleColorsDark();

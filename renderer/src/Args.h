@@ -11,6 +11,8 @@ struct Args {
     double bufferMs = 500.0;         // 抖动缓冲的目标深度
     bool validate = false;           // 开 Vulkan 验证层
     bool noHud = false;
+    std::string fontMonoPath;      // HUD 的等宽字体文件；空：按平台找系统字体，找不到用内置字体
+    std::string fontCjkPath;       // HUD 的中文字体文件；空：按平台找系统字体，找不到时 HUD 用英文
     bool headless = false;           // 不开窗口，离屏按 60 Hz 跑完
     std::string screenshotPath;      // 非空：离屏跑完把最后一帧存成 PNG（隐含 --headless）
     double durationSeconds = 0.0;    // 0：一直跑到 Esc（带 --screenshot 时默认 2 秒）

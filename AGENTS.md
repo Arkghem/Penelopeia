@@ -20,7 +20,7 @@
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的两件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定。内参取自上游 `examples/03`，12 月 11 日在 G2 里对过，pod 上是同一个文件。平移的重投影、转出画面那一侧的补全没有做。
 - pod：12 月 11 日 15:00 用户重开做了 G2，15:37 数据拉回，之后由用户释放（再连被拒就是释放了或者关着）。重开和释放实例都由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
-- 渲染器要移植到 Linux（B10，12 月 11 日定，还没动手）。macOS 专用的代码量过，只在四个文件里，要改的是三处：`renderer/src/metrics/Metrics.cpp` 里三处 `#ifdef __APPLE__`（取机器型号，Linux 上现在写的是 unknown）、`renderer/src/hud/Hud.cpp` 里按 macOS 路径加载的字体（HUD 是中文，Linux 上要装中文字体）、`renderer/CMakeLists.txt` 里按 Homebrew 找的依赖。打算先在 Mac 上的 Linux 容器里编：Docker 的命令行装了，Docker Desktop 没开，要用户开。细节在路线图冲刺 2 的 B10 下面。
+- 渲染器移植到 Linux（B10，12 月 11 日定）。**第一步 12 月 11 日在 Mac 上做完了，但 Linux 的分支至今没有在 Linux 上编过。** macOS 专用的代码只在四个文件里，改了三处：`renderer/src/metrics/Metrics.cpp` 的 `detectClientMachine`（Linux 上读 `/etc/os-release` 和 `/proc/cpuinfo`）；`renderer/src/hud/Hud.cpp` 的字体（Linux 有一组候选路径，另有 `--font-mono`、`--font-cjk` 两个开关，一个都找不到时 HUD 用英文）；`renderer/CMakeLists.txt` 里 libjpeg-turbo 两种找法（先 CMake 配置，没有再 pkg-config）。第四处 `renderer/src/platform/WindowVisibility.cpp` 从渲染器骨架起就有别的平台的实现，不用改。Mac 上验证过的：原路径全量重编零警告，9 个 ctest 和 53 条 Python 测试全过；强制走 pkg-config 那条路能编出解码测试，链接的是同一个库；Linux 取机器型号的解析逻辑把条件编译翻开、在 Mac 上用样例文件对过六项。第二步是在 Linux 上真编一遍（Mac 上的 Linux 容器；Docker 的命令行装了，Docker Desktop 初始化过但没开，要用户开），然后 G4 在目标机器上构建和校准。细节在路线图冲刺 2 的 B10 下面。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
 - 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
@@ -75,10 +75,12 @@ ssh penelopeia-pod 'pkill -TERM -f "[b]ridge.py"'   # 停桥接：它收尾并�
 ```bash
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 /opt/homebrew/bin/cmake --build renderer/build
+PKG_CONFIG_PATH=/opt/homebrew/opt/libjpeg-turbo/lib/pkgconfig /opt/homebrew/bin/cmake -S renderer -B /tmp/pj_pkgconfig -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE   # 单独试 libjpeg-turbo 走 pkg-config 的那条路（Linux 的包没有 CMake 配置时用的就是它）；配完编一个目标就够，比如 --target penelopeia_decoder_test
 /opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 9 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder、gpu_timer、warp
 renderer/build/penelopeia_gpu_timer_test        # 校准时间戳并量 Composer 的通道，要显卡，带“[量]”的行是数；KosmicKrisp 上自己跳过。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_warp_test              # 重投影通道的 GPU 逐像素测试，要显卡；开验证层也是加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
+renderer/build/penelopeia_renderer --port 9000 --font-mono 路径 --font-cjk 路径     # 指定 HUD 的等宽和中文字体文件；不给就按平台找系统字体
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --duration-s 30 --headless --metrics-dir /tmp/m
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --validate --screenshot /tmp/frame.png
 VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750
@@ -142,6 +144,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **`LiveSource` 构造时就把钩子装好并开始生成。** 要包它的钩子只能在构造之后，所以 v0 的包层都在 `build_source()` 返回以后装。真模型的首 chunk 要编译好几秒，赶得上；CPU 假模型一起来就采样，赶不上，所以假模型下把第一个 chunk 算作预热。
 - **背压用 `src.throttle`。** 它在生成线程上、每个 chunk 之前调用，可以阻塞，按客户端反馈的缓冲深度节流。
 - **GPU 的时间只打在通道边界上。** 每一拍在命令缓冲的开头、上传之后、重投影之后（只有重投影的拍上有）、末尾打标记（`render/GpuTimer.h`），o-5M 的渲染图没有动。加一个渲染通道时在 `GpuTimer::Mark` 加一项、`client_frames.csv` 加一列、HUD 加一个数。不要在 rendering 里面打标记：MoltenVK 把它挪到渲染实例结束才取样，分不开两次绘制，所以合成和 HUD 只能是一个数。命令缓冲首尾的标记让 GPU 每拍多花十几到四十微秒，比它还小的段量了不作数。
+- **渲染器在 macOS 和 Linux 上都要能编。** 最终跑在 Linux 上（路线图的 B10），开发在 Mac 上，新代码不要再引入平台专用的 API。平台相关的代码现在只在三处：`renderer/src/platform/WindowVisibility.{h,cpp,mm}`（被挡住时不出帧，别的平台一律当作可见）、`Metrics.cpp` 里按 `__APPLE__` 和 `__linux__` 分支取的机器型号、`Hud.cpp` 里按平台的字体候选路径。和窗口、系统打交道的差异放进 `renderer/src/platform/`。依赖只用 CMake 的包来找（`glfw3`、`glm`、Vulkan、libjpeg-turbo），不写 Homebrew 的路径。
 
 ## Mac 上的 Vulkan
 

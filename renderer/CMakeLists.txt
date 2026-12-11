@@ -49,8 +49,22 @@ target_include_directories(penelopeia_net PUBLIC src)
 target_compile_options(penelopeia_net PRIVATE -Wall -Wextra)
 
 # 客户端的帧通路里不开窗口、不用 GPU 的部分：抖动缓冲、节拍器、解码、解码线程。
-# libjpeg-turbo 在 Homebrew 里带 CMake 配置，目标 libjpeg-turbo::turbojpeg。
-find_package(libjpeg-turbo CONFIG REQUIRED)
+# libjpeg-turbo：Homebrew 的包带 CMake 配置，目标 libjpeg-turbo::turbojpeg；Debian 和 Ubuntu 的包里
+# 不一定有这份配置，找不到就用 pkg-config。模块名要各试一次：Debian 和 Ubuntu 的文件叫 turbojpeg.pc，
+# Homebrew 和上游的叫 libturbojpeg.pc（pkg_check_modules 的 REQUIRED 对列出的模块是“都要有”，不能当候选）。
+# 两种找法都收成 penelopeia_turbojpeg 一个目标。
+# 要单独试后面一条路：-DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE。
+find_package(libjpeg-turbo CONFIG QUIET)
+if(TARGET libjpeg-turbo::turbojpeg)
+    add_library(penelopeia_turbojpeg ALIAS libjpeg-turbo::turbojpeg)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PENELOPEIA_TURBOJPEG QUIET IMPORTED_TARGET turbojpeg)
+    if(NOT PENELOPEIA_TURBOJPEG_FOUND)
+        pkg_check_modules(PENELOPEIA_TURBOJPEG REQUIRED IMPORTED_TARGET libturbojpeg)
+    endif()
+    add_library(penelopeia_turbojpeg ALIAS PkgConfig::PENELOPEIA_TURBOJPEG)
+endif()
 add_library(penelopeia_video STATIC
     src/video/FrameBuffer.cpp
     src/video/Pacer.cpp
@@ -58,7 +72,7 @@ add_library(penelopeia_video STATIC
     src/video/DecodeLoop.cpp
 )
 target_include_directories(penelopeia_video PUBLIC src)
-target_link_libraries(penelopeia_video PUBLIC penelopeia_net libjpeg-turbo::turbojpeg)
+target_link_libraries(penelopeia_video PUBLIC penelopeia_net penelopeia_turbojpeg)
 target_compile_options(penelopeia_video PRIVATE -Wall -Wextra)
 
 # 客户端相机：按键和鼠标变成相机轨迹，再切出每个 chunk 的 4 个相对位姿；引擎相机从 ACK 的回显

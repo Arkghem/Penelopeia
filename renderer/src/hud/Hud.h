@@ -113,6 +113,8 @@ public:
         vk::Format colorFormat = vk::Format::eUndefined;
         uint32_t minImageCount = 2;
         uint32_t imageCount = 2;
+        std::string monoFontPath;      // 空：按平台找等宽的字体，都找不到时用 ImGui 的内置字体
+        std::string cjkFontPath;       // 空：按平台找带中文字形的字体，都找不到时 HUD 用英文
     };
 
     explicit Hud(const Init& init);

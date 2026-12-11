@@ -61,7 +61,7 @@ B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列�
 | `gpu_upload_ms_p50`、`gpu_composite_ms_p50`、`gpu_frame_ms_p50`、`gpu_frame_ms_p95`、`gpu_frame_ms_p99` | GPU 时间的分位数，只统计预热之后提交、而且取到了结果的拍。上传的中位数只在换了神经帧的那些拍上算 |
 | `warped_frames` | 预热之后重投影的拍数。B4 起有 |
 | `gpu_warp_ms_p50` | 重投影通道在 GPU 上的时间的中位数，只在重投影的拍上算。一拍都没重投影、或者运行时不支持时间戳查询时留空。B4 起有 |
-| `client_machine`、`client_build` | Mac 的型号和渲染器的版本 |
+| `client_machine`、`client_build` | 客户端机器和渲染器的版本。Mac 上是机型加 CPU，比如 `Mac17,3 (Apple M5)`；Linux 上是发行版加 CPU，比如 `Ubuntu 22.04.5 LTS (AMD Ryzen 9 7950X)` |
 
 ## 3. `engine_chunks.csv`：引擎逐 chunk
 
