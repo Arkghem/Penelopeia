@@ -4,7 +4,7 @@
 
 **项目定位**：一个适配层，把 16 FPS、延迟约 2 秒的神经视频流接进 Vulkan 实时渲染器，作为一层背景使用；外加一个最小的可玩闭环。
 
-**最终平台**（12 月 11 日定）：一台有 RTX 5090 的真机，不用云端实例；云端 pod 只是开发期的过渡。要做的事和还没定的四件在路线图第 9 节“目标机器”和第 13 节。
+**最终平台**（12 月 11 日定）：一台有 RTX 5090 的 Linux 真机，不用云端实例；云端 pod 只是开发期的过渡，G3（12 月 15 日）是最后一次租用。那台机器 12 月 18 日（G4）起能用，引擎、桥接和渲染器都搬过去，桥接到渲染器走本机回环；它和 Mac 不在同一个局域网。渲染器移植到 Linux 是 B10，要在 G4 之前做完。要做的事在路线图第 9 节“目标机器”，还没定的两件在第 13 节（从 Mac 上怎么连到那台机器；它是不是 18 日以后一直能用）。
 
 **报告**（12 月 11 日定）：英文写，TeX 排版，SIGGRAPH 的会议格式（ACM 的 `acmart` 类，`sigconf` 选项），4 到 6 页。源文件放 `paper/`，中文的 `docs/报告草稿.md` 是底稿。这台 Mac 上 TeX Live 2026、`acmart`、`latexmk`、`bibtex` 和 matplotlib 都已经装好。
 
@@ -18,8 +18,9 @@
 - 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
-- B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的三件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定；内参取自上游 `examples/03`，pod 上那份要到 G3 对。平移的重投影、转出画面那一侧的补全没有做。
+- B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的两件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定。内参取自上游 `examples/03`，12 月 11 日在 G2 里对过，pod 上是同一个文件。平移的重投影、转出画面那一侧的补全没有做。
 - pod：12 月 11 日 15:00 用户重开做了 G2，15:37 数据拉回，之后由用户释放（再连被拒就是释放了或者关着）。重开和释放实例都由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
+- 渲染器要移植到 Linux（B10，12 月 11 日定，还没动手）。macOS 专用的代码量过，只有四处：`renderer/src/platform/WindowVisibility.mm`（别的平台没有实现，Linux 上链接会缺 `windowHasVisiblePart`）、`renderer/src/metrics/Metrics.cpp` 里三处 `#ifdef __APPLE__`（取机器型号）、`renderer/src/hud/Hud.cpp` 里按 macOS 路径加载的字体（HUD 是中文，Linux 上要装中文字体）、`renderer/CMakeLists.txt` 里按 Homebrew 找的依赖。打算先在 Mac 上的 Linux 容器里编：Docker 的命令行装了，Docker Desktop 没开，要用户开。细节在路线图冲刺 2 的 B10 下面。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
 - 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
@@ -102,11 +103,11 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
+| `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
-| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）。平移的重投影与后处理待补 |
-| `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
+| `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）。平移的重投影与后处理待补 |
+| `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | CLIP 判定；深度估计与 RIFE。还没有代码 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
@@ -122,7 +123,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **chunk 的长度不固定，帧是陆续到的。** 一轮生成的第一个 chunk 是 13 帧，之后每个 16 帧。帧 4 个一组到达，第一组大约在 chunk 进行到一半时就来了。判断 chunk 边界用 `idx == 0`，不要假设固定 16 帧。
 - **引擎的 CPU 假模型能在 Mac 上跑。** 这台 Mac 的 Python 3.12 里有 torch、numpy 和 Pillow。桥接的接线可以先在本机对 `DryPipe` 验证，不用花云端时间。真模型只能在云端跑。
 - **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy（只取了 `examples/03/intrinsics.npy`，重投影的内参从它来）、论文 PDF。
-- **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。
+- **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。Linux 上能装：云端 pod，和 G4 起的目标机器。
 - **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
 - **相机位姿由客户端计算，渲染器开 `--poses` 时才发。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传：引擎自己的采样照常跑，最新一条 CONTROL 带位姿就把交给模型的换成客户端的，个数不是 4 就不用。不开 `--poses` 时两个桥接都和 v0 一样，客户端只发按键。
 - **CONTROL 里的 4 个位姿是一段窗口的四等分，不是把此刻的速度保持 4 个隐帧。** 窗口从上一个被消费的窗口的末尾到发这条 CONTROL 的时刻，所以 ACK 必须回显被消费的那条的 `t_client`（`applied_t_client`）和实际用的位姿：差一条 CONTROL 就每秒丢掉一段运动。客户端的每一段运动恰好被引擎用一次，两边不会渐渐错开。
@@ -165,7 +166,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 ## 操作规则
 
 - **改动要随时提交。** 每完成一个有意义的单元（写完一个文件、改通一个功能、记录一次数据）就 commit，不要攒。推送不强制，提交信息用中文，说清楚改了什么、为什么。
-- **pod 按小时计费，动它之前要用户明确同意。** 实例现在关着，重开和释放都由用户本人做。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
+- **pod 按小时计费，动它之前要用户明确同意。** G3（12 月 15 日）还要开一次，那以后改用目标机器；重开和释放都由用户本人做，释放过的话容器盘已清空，要重装。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
 - **不量本机的 GPU 性能。** 12 月 10 日用户定下的：A9 这类工具功能正常、套件跑通即可。最终运行的平台是有 RTX 5090 的真机（12 月 11 日定），不是这台 Mac；本机的 GPU 时间只用来确认量级和列是对的，不花时间反复测、比较和分析。到了目标平台再用同一套工具量，换平台先跑 `penelopeia_gpu_timer_test` 校准。报告里的每个数都注明是在哪台机器上量的。
 - **量之前先看机器空不空，电源状态照记录写。** 延迟、节拍、欠载这些量和机器状态有关：测之前关掉游戏等占 GPU 和 CPU 的程序，动手前跑一次 `pmset -g batt` 和 `uptime` 存进数据目录，写文档时照抄，不要凭印象写（12 月 10 日我把用电池测的数写成了“插着电时测的”，翻记录才发现）。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）；12 月 10 日同样用电池、游戏关掉以后节拍就是 60.0 帧/秒，所以原因是游戏，不是电池。
