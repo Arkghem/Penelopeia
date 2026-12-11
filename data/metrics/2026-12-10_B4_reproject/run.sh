@@ -77,18 +77,19 @@ echo "== 引擎自己重开一轮：--rollout-frames 361，跑 30 秒"
 MOCK_EXTRA="--rollout-frames 361"
 scene warp_reset --poses --script-look 10 --headless --duration-s 30
 MOCK_EXTRA=""
-echo "== 截图：2.30 秒那一拍，相机已经在 10 度、上屏的帧位姿还是 0"
-# 四张截图要停在同一帧上。--duration-s 从主循环开头算起，比第一个上屏的帧早约 0.68 秒。按录制的节奏，带着
-# 旧位姿（0 度）的帧 c7 从 0.82 秒放到 1.68 秒（都以第一个帧为 0），帧都不长，只有末尾的 f12 有 115 毫秒
-# （1.57 到 1.68 秒），所以取 2.30 秒：落在 f12 的正中间，离两边各约 55 毫秒。几次运行的起点有十几毫秒的
-# 抖动，1.35 秒那种取法停在了没有位姿的 c6 上（12 月 11 日第一次）。仍然可能差一个帧边界，最多重试三次。
+echo "== 截图：上屏到第 25 个神经帧（c7 f12）就停。相机已经在 10 度，这一帧的位姿还是 0"
+# 四张截图要停在同一帧上。按录制的节奏，带着旧位姿（0 度）的 c7 是上屏的第 13 到 25 个神经帧，每一帧都被
+# 重投影 10 度。用 --until-frame 25 停在 c7 f12 上：按帧号停，不看时钟。按时钟停（--duration-s 2.30）在机器
+# 空着时六次都落在这一帧；12 月 11 日负载高、电量低的一次里，同样 2.30 秒上屏的帧数从 26 到 37 不等，三组
+# 截图都没对上，也就是主循环起点到第一个帧上屏的间隔会变。--duration-s 10 只是万一帧号没到时的保险。
+# 节拍器跳过帧时帧号会越过 25，那一次停在 26 上，四张就不一样，所以仍留着重试。
 # 帧号里的空格去掉（c7f12）：下面按空格拆开数，留着空格会把一个帧号算成两个。
 shot_frame_of() { grep -o "c[0-9]* f[0-9]*" "$OUT/$1/renderer.out" | head -1 | tr -d ' '; }
 shots() {
-  scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_on.png"
-  scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_off.png"
-  scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 2.30 --screenshot "$OUT/shot2x_on.png"
-  scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 2.30 --screenshot "$OUT/shot2x_off.png"
+  scene shot_on --poses --script-look 10 --no-hud --window 832x464 --until-frame 25 --duration-s 10 --screenshot "$OUT/shot_on.png"
+  scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --until-frame 25 --duration-s 10 --screenshot "$OUT/shot_off.png"
+  scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --until-frame 25 --duration-s 10 --screenshot "$OUT/shot2x_on.png"
+  scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --until-frame 25 --duration-s 10 --screenshot "$OUT/shot2x_off.png"
 }
 for attempt in 1 2 3; do
   shots

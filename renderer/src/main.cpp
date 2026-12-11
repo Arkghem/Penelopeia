@@ -678,6 +678,9 @@ int run(const Args& args) {
             now - startNs >= static_cast<int64_t>(durationSeconds * static_cast<double>(kNsPerSecond))) {
             break;
         }
+        if (args.untilFrame > 0 && pacer.shown() != Pacer::kNoFrame && pacer.shown() >= args.untilFrame) {
+            break;      // --until-frame：这一帧已经上屏了（上一拍），截图取的就是它
+        }
         if (bridge.disconnected()) {
             break;
         }

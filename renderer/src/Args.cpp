@@ -24,6 +24,8 @@ const char* kUsage =
     "  --headless           不开窗口，离屏按 60 Hz 跑\n"
     "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒）\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
+    "  --until-frame N      上屏到第 N 个神经帧（从 0 数）就退出，默认不设。按时钟退出的 --duration-s 停在哪一帧\n"
+    "                      上随机器状态变：主循环起点到第一个帧上屏的间隔不是常数。要截指定的一帧就用它\n"
     "  --source mock|engine 指标里记的帧来源，默认 mock\n"
     "  --session 名字       指标里的会话名，默认 A4\n"
     "  --metrics-dir 目录   把三份 CSV 写到这里，默认不写\n"
@@ -150,6 +152,8 @@ Args parseArgs(int argc, char** argv) {
             args.headless = true;
         } else if (const auto v = valueOf(arg, "duration-s", i, argc, argv)) {
             args.durationSeconds = real(*v, "duration-s", 0.0, 86400.0);
+        } else if (const auto v = valueOf(arg, "until-frame", i, argc, argv)) {
+            args.untilFrame = number<uint64_t>(*v, "until-frame", 1, 1000000000);
         } else if (const auto v = valueOf(arg, "source", i, argc, argv)) {
             if (*v != "mock" && *v != "engine") {
                 bad("source", "只能是 mock 或 engine");
