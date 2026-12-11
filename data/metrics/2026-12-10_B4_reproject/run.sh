@@ -77,7 +77,8 @@ echo "== 截图：2.30 秒那一拍，相机已经在 10 度、上屏的帧位�
 # 旧位姿（0 度）的帧 c7 从 0.82 秒放到 1.68 秒（都以第一个帧为 0），帧都不长，只有末尾的 f12 有 115 毫秒
 # （1.57 到 1.68 秒），所以取 2.30 秒：落在 f12 的正中间，离两边各约 55 毫秒。几次运行的起点有十几毫秒的
 # 抖动，1.35 秒那种取法停在了没有位姿的 c6 上（12 月 11 日第一次）。仍然可能差一个帧边界，最多重试三次。
-shot_frame_of() { grep -o "c[0-9]* f[0-9]*" "$OUT/$1/renderer.out" | head -1; }
+# 帧号里的空格去掉（c7f12）：下面按空格拆开数，留着空格会把一个帧号算成两个。
+shot_frame_of() { grep -o "c[0-9]* f[0-9]*" "$OUT/$1/renderer.out" | head -1 | tr -d ' '; }
 shots() {
   scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_on.png"
   scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_off.png"
@@ -86,12 +87,14 @@ shots() {
 }
 for attempt in 1 2 3; do
   shots
-  frames="$(shot_frame_of shot_on) $(shot_frame_of shot_off) $(shot_frame_of shot2x_on) $(shot_frame_of shot2x_off)"
-  if [ "$(echo $frames | tr ' ' '\n' | sort -u | wc -l)" -eq 1 ]; then
-    echo "四张截图都是第 $(shot_frame_of shot_on) 帧"
+  # 四个帧号都要有（渲染器没写出截图行时是空的），而且相同。
+  ids=($(shot_frame_of shot_on) $(shot_frame_of shot_off) $(shot_frame_of shot2x_on) $(shot_frame_of shot2x_off))
+  unique=$(printf '%s\n' "${ids[@]}" | sort -u | wc -l | tr -d ' ')
+  if [ "${#ids[@]}" -eq 4 ] && [ "$unique" -eq 1 ]; then
+    echo "四张截图都是第 $(shot_frame_of shot_on | sed 's/f/ f/') 帧"
     break
   fi
-  echo "第 $attempt 次：四张截图上的帧不一样（$frames），重试"
+  echo "第 ${attempt} 次：四张截图上的帧不一样（${ids[*]}），重试"
 done
 
 python3 $HERE/compare_shots.py "$OUT" | tee "$OUT/compare_shots.txt"
