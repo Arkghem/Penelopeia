@@ -1,5 +1,7 @@
 #include "camera/Reproject.h"
 
+#include <glm/gtc/quaternion.hpp>
+
 #include "camera/Camera.h"
 
 namespace cam {
@@ -12,8 +14,11 @@ std::optional<Warp> reproject(const glm::dmat4& frameC2w, const glm::dmat4& came
     }
     Warp w;
     w.askedDeg = asked;
-    // A⁻¹·B：玩家相机里的方向换到帧相机里。boundPose 绕同一个轴把转角限到上限，平移这里不用
-    const glm::dmat4 bounded = boundPose(glm::inverse(frameC2w) * cameraC2w, config.maxDeg);
+    // A⁻¹·B：玩家相机里的方向换到帧相机里。帧的位姿带着 float32 的噪声，不是严格的旋转，所以旋转部分先
+    // 归一到最接近的旋转，交给着色器的才是干净的。boundPose 绕同一个轴把转角限到上限，平移这里不用。
+    glm::dmat4 relative = glm::inverse(frameC2w) * cameraC2w;
+    relative = glm::dmat4(glm::dmat3(glm::normalize(glm::quat_cast(glm::dmat3(relative)))));
+    const glm::dmat4 bounded = boundPose(relative, config.maxDeg);
     w.rotation = glm::dmat3(bounded);
     w.appliedDeg = rotationBetweenDeg(glm::dmat4(1.0), glm::dmat4(w.rotation));
     w.clamped = asked > config.maxDeg;

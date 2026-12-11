@@ -137,6 +137,9 @@ Look lookOf(const glm::dmat4& c2w);
 // 两个 c2w 之间的转角（度）：a⁻¹·b 的旋转部分转了多少。
 double rotationBetweenDeg(const glm::dmat4& a, const glm::dmat4& b);
 
+// 一个旋转矩阵的转角（度）。矩阵可以带一点噪声（float32 的位姿乘出来的，矩阵元差 10⁻⁷），量出来还是准的。
+double rotationDeg(const glm::dmat3& rotation);
+
 // 行主序的 16 个数，协议里位姿的排法。
 void toRowMajor(const glm::dmat4& pose, float out[16]);
 

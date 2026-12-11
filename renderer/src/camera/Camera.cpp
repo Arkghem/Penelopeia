@@ -239,10 +239,20 @@ Look lookOf(const glm::dmat4& c2w) {
                  glm::degrees(std::asin(std::clamp(forward.y, -1.0, 1.0))) };
 }
 
+double rotationDeg(const glm::dmat3& r) {
+    // 不能用迹算：(tr − 1)/2 = cos θ 里，迹偏离 3 的量是转角的平方，矩阵元带着 ε 的噪声时会算出 √ε 大小的
+    // 假转角。帧的位姿是 float32 的相对位姿乘出来的，矩阵元的噪声是 10⁻⁷，迹的公式把它放大成 0.02 度
+    // （2026-12-11 实测 0.0114 度，转向结束以后差角越过重投影的门槛，每拍都白重采样一次）。转成四元数、
+    // 归一，再用 2·atan2(|v|, w)：它对噪声是一阶的，同样的位姿算出来是 10⁻⁷ 度。
+    glm::dquat q = glm::normalize(glm::quat_cast(r));
+    if (q.w < 0.0) {
+        q = -q;        // 四元数的两种写法是同一个旋转，取转角在 180° 以内的那个
+    }
+    return glm::degrees(2.0 * std::atan2(glm::length(glm::dvec3(q.x, q.y, q.z)), q.w));
+}
+
 double rotationBetweenDeg(const glm::dmat4& a, const glm::dmat4& b) {
-    const glm::dmat3 r = glm::inverse(glm::dmat3(a)) * glm::dmat3(b);
-    const double cosine = std::clamp((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0, -1.0, 1.0);
-    return glm::degrees(std::acos(cosine));
+    return rotationDeg(glm::inverse(glm::dmat3(a)) * glm::dmat3(b));
 }
 
 void toRowMajor(const glm::dmat4& pose, float out[16]) {

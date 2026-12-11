@@ -878,6 +878,54 @@ int main(int argc, char** argv) {
         const glm::dvec2 before = *cam::sourcePixel(both, k, glm::dvec2(300.0, 150.0));
         CHECK(near(moved.x, before.x, 1e-9) && near(moved.y, before.y, 1e-9), "只挪相机的位置，不改变重投影");
 
+        // 帧的位姿在引擎那边是 float32 的相对位姿乘出来的，带着 10⁻⁷ 的噪声。相机停下来以后它和相机的朝向
+        // 其实相同（差 10⁻⁷ 度）：转角要量得出来这么小，重投影也要认出“不用转”。2026-12-11 之前用迹算转角，
+        // 同样的位姿量出 0.01 度上下，转向结束以后每拍都越过门槛重投影。四段窗口的落点全试一遍。
+        {
+            constexpr int kSteps = 14;
+            std::vector<glm::dmat4> path;
+            for (int i = 0; i <= kSteps; ++i) {
+                path.push_back(mat4Of(level(-6.0 * i / kSteps, 8.0 * i / kSteps)));
+            }
+            const glm::dmat4 rest = path.back();
+            const double restAngle = cam::rotationBetweenDeg(glm::dmat4(1.0), rest);
+            double worstEqual = 0.0;
+            double worstAngle = 0.0;
+            int patterns = 0;
+            int warped = 0;
+            for (int a = 1; a < kSteps; ++a) {
+                for (int b = a; b < kSteps; ++b) {
+                    for (int c = b; c < kSteps; ++c) {
+                        // 四段窗口：[0,a]、[a,b]、[b,c]、[c,末尾]，每一段的相对位姿过一遍 float32，再乘回去
+                        glm::dmat4 frame(1.0);
+                        int start = 0;
+                        for (const int end : { a, b, c, kSteps }) {
+                            glm::dmat4 relative = glm::inverse(path[static_cast<size_t>(start)]) *
+                                                  path[static_cast<size_t>(end)];
+                            float flat[16];
+                            cam::toRowMajor(relative, flat);          // 协议里带的就是这 16 个 float32
+                            for (int col = 0; col < 4; ++col) {
+                                for (int row = 0; row < 4; ++row) {
+                                    relative[static_cast<size_t>(col)][static_cast<size_t>(row)] = flat[row * 4 + col];
+                                }
+                            }
+                            frame = frame * relative;
+                            start = end;
+                        }
+                        ++patterns;
+                        worstEqual = std::max(worstEqual, cam::rotationBetweenDeg(frame, rest));
+                        worstAngle = std::max(worstAngle,
+                                              std::fabs(cam::rotationBetweenDeg(glm::dmat4(1.0), frame) - restAngle));
+                        warped += cam::reproject(frame, rest).has_value() ? 1 : 0;
+                    }
+                }
+            }
+            CHECK(patterns > 300, "四段窗口的落点试了三百多种");
+            CHECK(worstEqual < 1e-5, "float32 乘出来的帧位姿和相机的朝向相同：转角在 10⁻⁵ 度以内");
+            CHECK(worstAngle < 1e-5, "同一个朝向的转角不因为带着 float32 的噪声而变");
+            CHECK(warped == 0, "朝向相同就不重投影，不管窗口的落点在哪");
+        }
+
         // 玩家背对着帧的相机：画面中心的射线落在帧相机的背后，没有来源
         const cam::Warp around = *cam::reproject(eye, mat4Of(level(170.0, 0.0)), free);
         CHECK(!cam::sourcePixel(around, k, centre).has_value(), "射线落在帧相机的背后：没有来源");

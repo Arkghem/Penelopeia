@@ -42,7 +42,14 @@ scene() {
   sleep 0.7
   # bash 3.2 在 UTF-8 下会把紧跟变量名的多字节字符的第一个字节吞进变量名，所以写成 ${name}
   grep -E "^渲染：|^播放：|^相机：|^GPU：|^重投影：" "$dir/renderer.out" | sed "s/^/${name}：/"
-  grep -q "^渲染：.*平均 60.0 帧/秒" "$dir/renderer.out" || echo "${name}：⚠ 不是 60.0 帧/秒，机器不空，这一次的数不能用"
+  # 节拍：平均 59.5 帧/秒以上、间隔的 p95 在 25 毫秒以内才算数（12 月 9 日晚上开着游戏时是 19 帧/秒、p95 105 毫秒）。
+  # 短的运行按一位小数四舍五入会显示 59.9，所以不卡 60.0 这个字面。
+  local fps p95
+  fps=$(grep "^渲染：" "$dir/renderer.out" | sed -E 's/.*平均 ([0-9.]+) 帧\/秒.*/\1/')
+  p95=$(grep "^渲染：" "$dir/renderer.out" | sed -E 's/.*p95 ([0-9.]+).*/\1/')
+  if ! awk -v f="$fps" -v p="$p95" 'BEGIN { exit !(f >= 59.5 && p <= 25.0) }'; then
+    echo "${name}：⚠ 平均 ${fps} 帧/秒、间隔 p95 ${p95} 毫秒，机器不空，这一次的数不能用"
+  fi
   [ $code -eq 0 ] || echo "${name}：⚠ 渲染器以 $code 退出"
 }
 
@@ -65,11 +72,25 @@ echo "== 引擎自己重开一轮：--rollout-frames 361，跑 30 秒"
 MOCK_EXTRA="--rollout-frames 361"
 scene warp_reset --poses --script-look 10 --headless --duration-s 30
 MOCK_EXTRA=""
-echo "== 截图：2 秒那一拍，相机已经在 10 度、帧的位姿还是 0"
-scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 2 --screenshot "$OUT/shot_on.png"
-scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 2 --screenshot "$OUT/shot_off.png"
-scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 2 --screenshot "$OUT/shot2x_on.png"
-scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 2 --screenshot "$OUT/shot2x_off.png"
+echo "== 截图：1.35 秒那一拍，相机已经在 10 度、上屏的帧位姿还是 0"
+# 四张截图要停在同一帧上。按录制的节奏，带着旧位姿的帧从 0.82 秒上屏到 1.6 秒，帧边界在 1.32 和 1.38 秒，
+# 所以取 1.35 秒：离两边各 30 毫秒。几次运行的起点有十几毫秒的抖动，仍然可能差一个帧边界，最多重试三次。
+shot_frame_of() { grep -o "c[0-9]* f[0-9]*" "$OUT/$1/renderer.out" | head -1; }
+shots() {
+  scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 1.35 --screenshot "$OUT/shot_on.png"
+  scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 1.35 --screenshot "$OUT/shot_off.png"
+  scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 1.35 --screenshot "$OUT/shot2x_on.png"
+  scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 1.35 --screenshot "$OUT/shot2x_off.png"
+}
+for attempt in 1 2 3; do
+  shots
+  frames="$(shot_frame_of shot_on) $(shot_frame_of shot_off) $(shot_frame_of shot2x_on) $(shot_frame_of shot2x_off)"
+  if [ "$(echo $frames | tr ' ' '\n' | sort -u | wc -l)" -eq 1 ]; then
+    echo "四张截图都是第 $(shot_frame_of shot_on) 帧"
+    break
+  fi
+  echo "第 $attempt 次：四张截图上的帧不一样（$frames），重试"
+done
 
 python3 $HERE/compare_shots.py "$OUT" | tee "$OUT/compare_shots.txt"
 {
