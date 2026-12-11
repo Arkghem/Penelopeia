@@ -2,7 +2,7 @@
 # B4 重投影的端到端实测：假桥接回放 g1_lake 的真帧，渲染器离屏连它。机器要空着：每个场景都看“渲染：”
 # 那一行的帧率是不是 60.0，不是的话那一次的数不能用（见 AGENTS.md 的操作规则）。
 #
-# 用法：bash data/metrics/2026-12-10_B4_reproject/run.sh          先构建好渲染器；约 2 分钟
+# 用法：bash data/metrics/2026-12-10_B4_reproject/run.sh          先构建好渲染器；约 3 分钟
 # 产物都在这个目录里：每个场景一个子目录（renderer.out、renderer.err、三份 CSV、假桥接的日志），
 # machine_state.txt，四张截图，以及 compare_shots.txt 和 check_runs.txt（核对脚本的输出）。
 cd "$(dirname "$0")/../../.."
@@ -62,6 +62,11 @@ echo "== 钳制：要转 12 度，上限 5 度"
 scene warp_clamp5 --poses --script-look 12 --warp-max-deg 5 --headless --duration-s 6
 echo "== 偏航和俯仰一起：(-6, 8) 度"
 scene warp_pitch --poses --script-look "-6,8" --headless --duration-s 6
+echo "== 稳态：流的第一个 chunk 过去以后再转（--script-look-delay 3），转到偏航 10 度"
+# 前几个场景里转向落在 c6 里，那是流的第一个 chunk，在客户端发出第一条带位姿的 CONTROL 之前就开始了，ACK 没有
+# 回显，帧的位姿未知，所以画面要到 c7 上屏才跟上。这里把转向推到 3 秒以后，落在位姿已知的 chunk 里，
+# 看的是稳态：转向的第一拍画面就跟上，一直转到带新位姿的帧上屏。
+scene warp_steady --poses --script-look 10 --script-look-delay 3 --headless --duration-s 8
 echo "== 验证层"
 scene warp_validate --poses --script-look 20 --headless --duration-s 5 --validate
 echo "warp_validate：验证信息的行数，标准输出 $(grep -ci 'VVL\|validation' $OUT/warp_validate/renderer.out)，标准错误 $(grep -ci 'VVL\|validation' $OUT/warp_validate/renderer.err)"
@@ -99,7 +104,7 @@ done
 
 python3 $HERE/compare_shots.py "$OUT" | tee "$OUT/compare_shots.txt"
 {
-  python3 $HERE/check_run.py "$OUT/warp_on" "$OUT/warp_pitch" "$OUT/warp_validate" "$OUT/warp_kk" "$OUT/warp_reset" "$OUT/shot_on"
+  python3 $HERE/check_run.py "$OUT/warp_on" "$OUT/warp_steady" "$OUT/warp_pitch" "$OUT/warp_validate" "$OUT/warp_kk" "$OUT/warp_reset" "$OUT/shot_on"
   python3 $HERE/check_run.py --max-deg 5 "$OUT/warp_clamp5"
   python3 $HERE/check_run.py --no-warp "$OUT/warp_off" "$OUT/shot_off"
 } | tee "$OUT/check_runs.txt"

@@ -749,7 +749,8 @@ int run(const Args& args) {
             }
         }
         if (args.scriptLook && !window && !lookDone) {
-            // --script-look：第一个神经帧上屏 0.1 秒以后，把相机转到给定的朝向，到了就不再动。每拍最多转
+            // --script-look：第一个神经帧上屏 args.scriptLookDelaySeconds 秒以后（默认 0.1），把相机转到给定的
+            // 朝向，到了就不再动。每拍最多转
             // 0.75 度，就是方向键（每秒 45 度）在 60 Hz 下一拍的量，所以看起来和按住方向键一样。给法用鼠标
             // 位移，不用方向键：位移不随这一拍的长短变，落点正好是要的朝向，按住方向键则一拍被拖长就过头。
             // 符号照引擎的映射：向右的鼠标让偏航增加（向右），向下的鼠标让俯仰减小（抬头）。
@@ -757,7 +758,8 @@ int run(const Args& args) {
                 lookStarted = true;
                 lookStartNs = now;
             }
-            if (lookStarted && now - lookStartNs >= kNsPerSecond / 10) {
+            if (lookStarted &&
+                now - lookStartNs >= static_cast<int64_t>(args.scriptLookDelaySeconds * static_cast<double>(kNsPerSecond))) {
                 const cam::Look look = camera.look();
                 const double yawLeft = args.scriptYawDeg - look.yawDeg;           // 还差多少度
                 const double pitchLeft = args.scriptPitchDeg - look.pitchDeg;

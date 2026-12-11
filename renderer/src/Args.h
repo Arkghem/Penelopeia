@@ -28,6 +28,7 @@ struct Args {
     double cx = 0.0;
     double cy = 0.0;
     bool scriptLook = false;         // 没有窗口时把相机转到给定的朝向，到了就不再动
+    double scriptLookDelaySeconds = 0.1;   // 第一个神经帧上屏多少秒以后开始转
     double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
     double scriptPitchDeg = 0.0;
 };

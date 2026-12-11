@@ -34,6 +34,10 @@ const char* kUsage =
     "  --script-look 度[,度]\n"
     "                      没有窗口时把相机转到这个朝向（偏航[,俯仰]，度）：第一个神经帧之后 0.1 秒开始，\n"
     "                      每拍 0.75 度（方向键在 60 Hz 下一拍的量），到了就不再动\n"
+    "  --script-look-delay 秒\n"
+    "                      --script-look 从第一个神经帧上屏多少秒以后开始转，默认 0.1。刚连上时流的第一个\n"
+    "                      chunk 没有位姿回显（它在客户端发出第一条 CONTROL 之前就开始生成了），要在那之后\n"
+    "                      的 chunk 里转，就把它调大\n"
     "  --intrinsics fx,fy,cx,cy\n"
     "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
     "  --help               这段说明\n"
@@ -169,6 +173,8 @@ Args parseArgs(int argc, char** argv) {
             args.scriptPitchDeg = comma == std::string_view::npos
                 ? 0.0 : real(v->substr(comma + 1), "script-look", -45.0, 45.0);
             args.scriptLook = true;
+        } else if (const auto v = valueOf(arg, "script-look-delay", i, argc, argv)) {
+            args.scriptLookDelaySeconds = real(*v, "script-look-delay", 0.0, 3600.0);
         } else if (const auto v = valueOf(arg, "intrinsics", i, argc, argv)) {
             const std::array<double, 4> k = quadruple(*v, "intrinsics");
             if (k[0] <= 0.0 || k[1] <= 0.0 || k[2] <= 0.0 || k[2] >= 832.0 || k[3] <= 0.0 || k[3] >= 464.0) {
