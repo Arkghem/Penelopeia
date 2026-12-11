@@ -1,0 +1,79 @@
+#!/bin/bash
+# B4 重投影的端到端实测：假桥接回放 g1_lake 的真帧，渲染器离屏连它。机器要空着：每个场景都看“渲染：”
+# 那一行的帧率是不是 60.0，不是的话那一次的数不能用（见 AGENTS.md 的操作规则）。
+#
+# 用法：bash data/metrics/2026-12-10_B4_reproject/run.sh          先构建好渲染器；约 2 分钟
+# 产物都在这个目录里：每个场景一个子目录（renderer.out、renderer.err、三份 CSV、假桥接的日志），
+# machine_state.txt，四张截图，以及 compare_shots.txt 和 check_runs.txt（核对脚本的输出）。
+cd "$(dirname "$0")/../../.."
+export LC_ALL=en_US.UTF-8
+OUT=data/metrics/2026-12-10_B4_reproject
+HERE=$OUT
+# 这份脚本的完整输出也留在数据目录里：每个场景的退出汇总，和“不是 60.0 帧/秒”的提醒
+exec > >(tee "$OUT/run_log.txt") 2>&1
+PORT=9137
+R=renderer/build/penelopeia_renderer
+REPLAY="--replay data/recordings/g1_lake --replay-timing recorded"
+MOCK_EXTRA=""
+
+{
+  echo "测量时的电源和负载（$(date '+%Y-%m-%d %H:%M:%S')）"
+  pmset -g batt | grep InternalBattery
+  uptime
+  echo "--- Steam 的游戏（列出 steamapps/common 下在跑的）"
+  steam=$(pgrep -fl "steamapps/common" | cut -c1-150)
+  if [ -n "$steam" ]; then echo "$steam"; else echo "没在跑"; fi
+  echo "--- 占 CPU 最多的"
+  ps -Ao %cpu=,comm= -r | head -6 | cut -c1-150
+} > "$OUT/machine_state.txt"
+
+# scene 名字 渲染器的参数…：起假桥接（额外参数在 MOCK_EXTRA 里），跑一次渲染器，打印退出汇总的几行。
+scene() {
+  local name=$1; shift
+  local dir=$OUT/$name
+  rm -rf "$dir"; mkdir -p "$dir"
+  python3 mock/mock_bridge.py --port $PORT $REPLAY $MOCK_EXTRA > "$dir/mock.log" 2>&1 &
+  local mock=$!
+  sleep 1.5
+  $R --port $PORT --buffer-ms 750 --metrics-dir "$dir" "$@" > "$dir/renderer.out" 2> "$dir/renderer.err"
+  local code=$?
+  echo "exit $code" > "$dir/exit_code.txt"
+  kill $mock 2>/dev/null; wait $mock 2>/dev/null
+  sleep 0.7
+  # bash 3.2 在 UTF-8 下会把紧跟变量名的多字节字符的第一个字节吞进变量名，所以写成 ${name}
+  grep -E "^渲染：|^播放：|^相机：|^GPU：|^重投影：" "$dir/renderer.out" | sed "s/^/${name}：/"
+  grep -q "^渲染：.*平均 60.0 帧/秒" "$dir/renderer.out" || echo "${name}：⚠ 不是 60.0 帧/秒，机器不空，这一次的数不能用"
+  [ $code -eq 0 ] || echo "${name}：⚠ 渲染器以 $code 退出"
+}
+
+echo "== 开着重投影：第一个神经帧之后转到偏航 10 度"
+MOCK_EXTRA=""
+scene warp_on --poses --script-look 10 --headless --duration-s 6
+echo "== 关着重投影（--no-warp），同一个转向"
+scene warp_off --poses --script-look 10 --no-warp --headless --duration-s 6
+echo "== 钳制：要转 12 度，上限 5 度"
+scene warp_clamp5 --poses --script-look 12 --warp-max-deg 5 --headless --duration-s 6
+echo "== 偏航和俯仰一起：(-6, 8) 度"
+scene warp_pitch --poses --script-look "-6,8" --headless --duration-s 6
+echo "== 验证层"
+scene warp_validate --poses --script-look 20 --headless --duration-s 5 --validate
+echo "warp_validate：验证信息的行数，标准输出 $(grep -ci 'VVL\|validation' $OUT/warp_validate/renderer.out)，标准错误 $(grep -ci 'VVL\|validation' $OUT/warp_validate/renderer.err)"
+echo "== KosmicKrisp"
+VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json \
+  scene warp_kk --poses --script-look 10 --headless --duration-s 6
+echo "== 引擎自己重开一轮：--rollout-frames 361，跑 30 秒"
+MOCK_EXTRA="--rollout-frames 361"
+scene warp_reset --poses --script-look 10 --headless --duration-s 30
+MOCK_EXTRA=""
+echo "== 截图：2 秒那一拍，相机已经在 10 度、帧的位姿还是 0"
+scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 2 --screenshot "$OUT/shot_on.png"
+scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 2 --screenshot "$OUT/shot_off.png"
+scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 2 --screenshot "$OUT/shot2x_on.png"
+scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 2 --screenshot "$OUT/shot2x_off.png"
+
+python3 $HERE/compare_shots.py "$OUT" | tee "$OUT/compare_shots.txt"
+{
+  python3 $HERE/check_run.py "$OUT/warp_on" "$OUT/warp_pitch" "$OUT/warp_validate" "$OUT/warp_kk" "$OUT/warp_reset" "$OUT/shot_on"
+  python3 $HERE/check_run.py --max-deg 5 "$OUT/warp_clamp5"
+  python3 $HERE/check_run.py --no-warp "$OUT/warp_off" "$OUT/shot_off"
+} | tee "$OUT/check_runs.txt"

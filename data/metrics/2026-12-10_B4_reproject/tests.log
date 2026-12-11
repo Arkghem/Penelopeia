@@ -1,0 +1,22 @@
+== 2026-12-10 19:28:57 B4 重投影的测试：单元测试（penelopeia_camera_test 的第 6 项）、和引擎的规划器与射线公式对拍（mock/test_camera_cpp.py）==
+--- renderer/build/penelopeia_camera_test
+[PASS] camera: 726 checks
+--- python3 mock/test_camera_cpp.py
+.....
+单步公式对引擎的规划器：705 组轴，最大差 5.00e-10
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.224s
+
+OK
+重投影对引擎的射线公式：363 个在帧相机前方的像素，最差的方向点积 1.000000000000000；画面中心的来源 u = 693.42600，手算 693.42599
+--- /opt/homebrew/bin/ctest --test-dir renderer/build
+
+100% tests passed out of 9
+
+Total Test time (real) =   5.03 sec
+--- python3 -m unittest discover -s mock
+Ran 53 tests in 36.120s
+
+OK
+重投影对引擎的射线公式：363 个在帧相机前方的像素，最差的方向点积 1.000000000000000；画面中心的来源 u = 693.42600，手算 693.42599

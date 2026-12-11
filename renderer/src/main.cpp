@@ -950,6 +950,9 @@ int run(const Args& args) {
         ++presented;
     }
 
+    // 节拍和会话的时长算到主循环结束：离屏截图那一帧多一个读回通道，不计进来
+    const int64_t loopEndNs = nowNs();
+
     // 5. 离屏截图：带读回通道再画一帧当前画面（含 HUD），等它完成再存 PNG。
     if (!args.screenshotPath.empty() && offscreen) {
         const size_t frameSlot = presented % kFramesInFlight;
@@ -994,9 +997,14 @@ int run(const Args& args) {
             throw std::runtime_error("等截图读回 fence 失败");
         }
         offscreen->savePng(args.screenshotPath);
-        printf("截图已保存：%s（%u x %u，神经帧 %s）\n",
+        // 画面上是哪一帧：拿截图和录制的原始帧比时要用
+        const uint32_t shotChunk = activeFrameMeta ? activeFrameMeta->chunk : 0;
+        const uint16_t shotIdx = activeFrameMeta ? activeFrameMeta->idx : 0;
+        printf("截图已保存：%s（%u x %u，神经帧 %s，c%u f%u，重投影 %s）\n",
                args.screenshotPath.c_str(), offscreen->extent().width, offscreen->extent().height,
-               pacer.shown() == Pacer::kNoFrame ? "无" : std::to_string(pacer.shown()).c_str());
+               pacer.shown() == Pacer::kNoFrame ? "无" : std::to_string(pacer.shown()).c_str(),
+               activeFrameMeta ? shotChunk : 0, activeFrameMeta ? shotIdx : 0,
+               warp.has_value() ? (std::to_string(warp->appliedDeg) + " 度").c_str() : "没有");
     }
 
     // 6. 礼貌地告诉桥接要退出了，停网络线程。
@@ -1026,14 +1034,14 @@ int run(const Args& args) {
         ? std::optional<uint32_t>(snap.latestStats->droppedChunks)
         : std::nullopt;
     const std::string writtenDir = metrics.finish(
-        endNs, pacer.stats(), frameBuffer->overflowed(),
+        loopEndNs, pacer.stats(), frameBuffer->overflowed(),
         snap.bestRttNs.has_value(), snap.offsetNs, finalServerDropped);
     if (!writtenDir.empty()) {
         printf("指标已写入：%s\n", writtenDir.c_str());
     }
 
     std::sort(frameMs.begin(), frameMs.end());
-    const double seconds = static_cast<double>(endNs - startNs) / kNsPerSecond;
+    const double seconds = static_cast<double>(loopEndNs - startNs) / kNsPerSecond;
     const Pacer::Stats& ps = pacer.stats();
     printf("渲染：%llu 拍，%.1f 秒，平均 %.1f 帧/秒；间隔 p50 %.2f 毫秒，p95 %.2f，p99 %.2f；挡住 %llu 拍\n",
            static_cast<unsigned long long>(presented), seconds,

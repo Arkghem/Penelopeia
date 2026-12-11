@@ -238,6 +238,8 @@ class CameraCppTests(unittest.TestCase):
         answer = self.cpp_warp([list(frame.reshape(-1)) + list(player.reshape(-1)) + [fx, fy, cx, cy, cx, cy]])[0]
         self.assertAlmostEqual(answer["v"], cy, delta=0.01)
         self.assertAlmostEqual(answer["u"], cx + fx * math.tan(math.radians(33.75)), delta=0.01)
+        print(f"重投影对引擎的射线公式：{checked} 个在帧相机前方的像素，最差的方向点积 {worst:.15f}；"
+              f"画面中心的来源 u = {answer['u']:.5f}，手算 {cx + fx * math.tan(math.radians(33.75)):.5f}")
 
     def held_for_a_second(self, keys: list[str], **mouse) -> dict:
         """The engine's axes for keys held for one chunk, with the clock driven by the test."""
