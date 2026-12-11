@@ -73,7 +73,7 @@
 - **决定二：最终跑在一台有 RTX 5090 的真机上，不用云端实例。** 云端 pod 只是开发期的过渡。写进路线图的有：决策表、架构一节的“部署”、第 9 节的“目标机器”（装引擎和桥接、渲染器搬不搬、换平台要重做的测量、云端会话的取舍、每个数注明平台）、风险表的一行、预算；B8 和 G6 改成在目标机器上做。
 - **当时还没定的四件，本人在同一个会话里答了：** 那台机器是 Linux；12 月 18 日（G4）起能用；渲染器也搬过去，和桥接跑在同一台机器上；它和 Mac 不在同一个局域网。
 - **按这四条改了计划：** 路线图加了一项 B10“渲染器移植到 Linux”（必须有，估 6 小时，要在 G4 之前做完；“必须有”的合计从 84 小时变成 90）；G3 留在云端，是最后一次租用；G4 到 G6 都在目标机器上做，G4 的开头要先装机；风险表加“渲染器在 Linux 上编不过”一行。还剩两件要本人给：从 Mac 上怎么连到那台机器（不在同一个局域网，现在 `ssh penelopeia-pod` 的办法用不上）；它是不是 18 日以后一直能用。
-- **为写 B10 量了移植的范围，没有写代码：** macOS 专用的只有四处。`renderer/src/platform/WindowVisibility.mm` 是唯一一个苹果专有的源文件，头文件写着别的平台一律当作可见，但别的平台的实现没有，Linux 上链接会缺 `windowHasVisiblePart`；`renderer/src/metrics/Metrics.cpp` 里三处 `#ifdef __APPLE__` 用 sysctl 取机器型号；`renderer/src/hud/Hud.cpp` 按 macOS 的绝对路径加载字体，HUD 是中文，Linux 上要装中文字体；`renderer/CMakeLists.txt` 里依赖按 Homebrew 的找法。着色器是内嵌的 GLSL、运行时经 shaderc 编译，两个平台一样。这台 Mac 有 Docker 的命令行，Docker Desktop 没开：想先在 Linux 容器里把编译问题清掉，要本人开一次。
+- **为写 B10 量了移植的范围，没有写代码：** macOS 专用的代码只在四个文件里，要改的是三处。`renderer/src/platform/WindowVisibility.mm` 是唯一一个苹果专有的源文件，别的平台的实现 `WindowVisibility.cpp`（一律当作可见）从渲染器骨架起就有，不用改（我先写成了“没有这个实现”：grep 的通配符没展开，漏看了这个文件，提交以后发现并更正）；`renderer/src/metrics/Metrics.cpp` 里三处 `#ifdef __APPLE__` 用 sysctl 取机器型号；`renderer/src/hud/Hud.cpp` 按 macOS 的绝对路径加载字体，HUD 是中文，Linux 上要装中文字体；`renderer/CMakeLists.txt` 里依赖按 Homebrew 的找法。着色器是内嵌的 GLSL、运行时经 shaderc 编译，两个平台一样。这台 Mac 有 Docker 的命令行，Docker Desktop 没开：想先在 Linux 容器里把编译问题清掉，要本人开一次。
 - **一条按我的判断定的默认：** 旁路也搬到那台机器上，用 PyTorch（Mac 上 MPS，真机上 CUDA）。原计划是 Mac 上的 MPS 或 MLX；MLX 只有 Apple 平台有，渲染器搬走以后留在 Mac 上的旁路要跨网络收帧，闭环就多一处对网络的依赖。本人不同意就改。
 
 ### 阻塞和风险
