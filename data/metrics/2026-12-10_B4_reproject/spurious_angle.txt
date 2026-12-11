@@ -1,0 +1,11 @@
+== 2026-12-11 09:03:24 假转角：帧的位姿带 float32 噪声时，迹公式和四元数公式各量出多大的转角 ==
+位姿：客户端相机沿 --script-look "-6,8" 的路径走 14 步，每一拍的位姿是起点朝向 (−6·i/14, 8·i/14) 度。
+帧的位姿照 EngineTrack 的办法算：窗口的四段（落点 a ≤ b ≤ c ≤ 14，共 455 种）各自的相对位姿过一遍 float32
+（cam::toRowMajor 的排法）再乘回来；相机此刻在终点。两者本该是同一个旋转，量出来的转角就是假的。
+--- 旧公式：(tr − 1)/2 = cos θ，矩阵元带 10⁻⁷ 的噪声时，迹偏离 3 的量是 θ²，算出来是 √ε ≈ 0.01 度
+--- 新公式：cam::rotationDeg，四元数归一以后 2·atan2(|v|, w)，对噪声是一阶的
+--- spurious_angle.cpp（同目录），渲染器 2d2f0da 里的 camera/Camera.cpp
+clang++ -std=c++20 -O2 -I renderer/src -I /opt/homebrew/include \
+    data/metrics/2026-12-10_B4_reproject/spurious_angle.cpp renderer/src/camera/Camera.cpp -o /tmp/spurious_angle && /tmp/spurious_angle
+455 种落点：旧的迹公式 最大的假转角 0.025855 度（338 种超过 10⁻⁵ 度）；新公式 3.59e-07 度
+--- camera_test 第 6 项的回归块（renderer/build/penelopeia_camera_test，见 tests.log）：同样的位姿，新公式下 455 种都不重投影

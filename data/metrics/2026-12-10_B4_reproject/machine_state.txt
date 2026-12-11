@@ -1,0 +1,12 @@
+测量时的电源和负载（2026-12-11 09:17:47）
+ -InternalBattery-0 (id=7143523)	8%; discharging; 0:22 remaining present: true
+ 9:17  up 50 days, 12:37, 4 users, load averages: 4.91 5.44 5.32
+--- Steam 的游戏（列出 steamapps/common 下在跑的）
+90488 /Users/cuishiyue/Library/Application Support/Steam/steamapps/common/Chill with You Lo-Fi Story/Chill With You.app/Contents/MacOS/Chill With You
+--- 占 CPU 最多的
+ 56.2 /Users/cuishiyue/Library/Application Support/Steam/steamapps/common/Chill with You Lo-Fi Story/Chill With You.app/Contents/MacOS/Chill With You
+ 42.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 39.0 /Library/Input Methods/BaiduIM.app/Contents/MacOS/BaiduIM
+ 16.0 /Applications/Arc.app/Contents/Frameworks/ArcCore.framework/Helpers/Browser Helper (Aperitif Renderer).app/Contents/MacOS/Browser Helper (Aperit
+  8.2 /Applications/Arc.app/Contents/Frameworks/ArcCore.framework/Helpers/Browser Helper (Aperitif).app/Contents/MacOS/Browser Helper (Aperitif)
+  7.2 /usr/sbin/coreaudiod
