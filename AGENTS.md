@@ -13,7 +13,8 @@
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日）只在 Mac 上对着引擎的 CPU 假模型跑通过，还没有对真模型验证过。它排在 G2（12 月 11 日），清单在 `docs/sessions/G2-桥接v0.md`，预计 3.5 小时，其中 50 分钟是重装。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
-- A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打三个标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
+- A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
+- B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的三件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定；内参取自上游 `examples/03`，pod 上那份要到 G3 对。平移的重投影、转出画面那一侧的补全没有做。
 - pod 现在是关着的（12 月 9 日核对，连接被拒）。重开实例由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -24,7 +25,7 @@
 在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，48 条，约 20 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，53 条，约 40 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -68,13 +69,28 @@ ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'    # 在脚本按键和客户�
 ```bash
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 /opt/homebrew/bin/cmake --build renderer/build
-/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 8 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder、gpu_timer
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 9 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder、gpu_timer、warp
 renderer/build/penelopeia_gpu_timer_test        # 校准时间戳并量 Composer 的通道，要显卡，带“[量]”的行是数；KosmicKrisp 上自己跳过。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
+renderer/build/penelopeia_warp_test              # 重投影通道的 GPU 逐像素测试，要显卡；开验证层也是加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --duration-s 30 --headless --metrics-dir /tmp/m
 renderer/build/penelopeia_renderer --port 9000 --window 1664x928 --buffer-ms 750 --validate --screenshot /tmp/frame.png
 VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750
 ```
+
+重投影（B4）。假桥接用 `--replay` 回放真帧时也会回显位姿，所以对着回放就能跑：
+
+```bash
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --headless --duration-s 6 --buffer-ms 750 --metrics-dir /tmp/warp     # 第一个神经帧之后把相机转到偏航 10 度；帧的位姿跟上来之前，画面每拍被转过去
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look 12 --warp-max-deg 5 --headless --duration-s 6     # 钳制：要转 12 度，只转 5 度，warp_clamped 是 1
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look "-6,8" --headless --duration-s 6                   # 偏航和俯仰一起
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --no-warp --headless --duration-s 6            # 关掉重投影，对照
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --script-look-delay 3 --headless --duration-s 8  # 稳态：流的第一个 chunk 过去以后再转，转向的第一拍画面就跟上
+renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --no-hud --window 1664x928 --until-frame 25 --screenshot /tmp/warp.png     # 截图停在上屏的第 25 个神经帧上，不带 HUD，用来量位移
+bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场景加四张截图，约 4 分钟；每个场景核对节拍，产物写回这个目录
+```
+
+`--script-look` 只在没有窗口时起作用，每拍转 0.75 度（方向键在 60 Hz 下一拍的量），用鼠标位移给，落点不随这一拍的长短变；`--script-look-delay 秒` 是从第一个神经帧上屏多少秒以后开始转，默认 0.1。`--until-frame N` 是上屏到第 N 个神经帧就退出，截图要停在指定的帧上用它，不用 `--duration-s`：按时钟停在哪一帧上随机器状态变。`--intrinsics fx,fy,cx,cy` 换内参（按 832x464 给）。
 
 ## 规划的目录
 
@@ -84,9 +100,9 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 | `bridge/` | 云端 pod | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
-| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口。重投影与后处理待补 |
+| `renderer/` | Mac | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）。平移的重投影与后处理待补 |
 | `sidecar/` | Mac | Python，MPS 或 MLX | CLIP 判定；深度估计与 RIFE。还没有代码 |
-| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
+| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
 | `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
@@ -99,7 +115,7 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **协议的编解码只有一份。** Python 这边都导入 `protocol/wire.py`，C++ 渲染器按 `protocol/PROTOCOL.md` 实现。改协议时三处一起改：`wire.py`、`PROTOCOL.md`、`mock/test_protocol.py`。文档和代码不一致时以 `wire.py` 为准，然后修文档。
 - **chunk 的长度不固定，帧是陆续到的。** 一轮生成的第一个 chunk 是 13 帧，之后每个 16 帧。帧 4 个一组到达，第一组大约在 chunk 进行到一半时就来了。判断 chunk 边界用 `idx == 0`，不要假设固定 16 帧。
 - **引擎的 CPU 假模型能在 Mac 上跑。** 这台 Mac 的 Python 3.12 里有 torch、numpy 和 Pillow。桥接的接线可以先在本机对 `DryPipe` 验证，不用花云端时间。真模型只能在云端跑。
-- **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy、论文 PDF。
+- **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy（只取了 `examples/03/intrinsics.npy`，重投影的内参从它来）、论文 PDF。
 - **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。
 - **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
 - **相机位姿由客户端计算，渲染器开 `--poses` 时才发。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传：引擎自己的采样照常跑，最新一条 CONTROL 带位姿就把交给模型的换成客户端的，个数不是 4 就不用。不开 `--poses` 时两个桥接都和 v0 一样，客户端只发按键。
@@ -107,12 +123,18 @@ VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json renderer/
 - **重开时两边重新对齐。** 一轮生成的第一个 chunk，云端把 4 个位姿全换成单位矩阵，ACK 带 FIRST。客户端按 R 时相机立刻归零；收到一个不在当前这一轮里的 FIRST（引擎 361 帧到头自己重开）也归零。FIRST 的 ACK 比画面回到首帧早一秒多，这期间上屏的帧属于上一轮，和它们比要用 `ClientCamera::poseInBase` 把相机换回那一轮的基准。
 - **相机的约定照引擎的 `CameraMotionPlanner`，朝向比它多一条“没有滚转”。** `cam::deltaFromAxes` 是引擎的单步公式，常数（0.25 秒一个隐帧、每秒 45 度、步行 0.5、每秒 1200 像素等于全速转向）和按键映射都取自引擎的 `control.py`，`mock/test_camera_cpp.py` 拿引擎自己的规划器和 `InputState` 对拍。改相机的数学后要跑它。朝向客户端是偏航绕世界的竖直轴、俯仰绕相机自己的横轴；引擎是每一步右乘在相机自身上，俯视 45° 再右转 90° 地平线会歪 45°。转向的符号照引擎的映射（ArrowUp 向下看、鼠标往下抬头），对不对要 G3 在真模型上试；要改是 `ClientCamera::step` 里一处符号。
 - **o-5M 只在 `third_party/o-5M/` 里改，改了要在提交信息里写明。** 从完整快照往回拿文件时保持逐字节相同。报告里要把这份引擎和本项目的代码分开说明，所以它的改动得能从 git 历史里数出来。接入时已知的问题在 `third_party/o-5M/接入说明.md` 的“要改的地方”。
+- **重投影只做旋转，数学是针孔模型。** `cam::reproject(帧的 c2w, 玩家相机的 c2w)` 给出 `R_帧⁻¹·R_玩家`，两者要在同一套基准里（`cam::poseView` 给的就是）。逐像素三步：像素换成射线 `((u−cx)/fx, (v−cy)/fy, 1)`，乘这个旋转，再换回像素；和引擎 `get_plucker_embeddings` 同一条。内参必须有：常数取自上游 `examples/03/intrinsics.npy`（lake 场景，提交 `89e8b7f`）换算到 832x464，在 `camera/Reproject.h`，`--intrinsics` 可以换；引擎源码快照里也有这个文件。方向的自检：向右转 θ，画面中心的来源是 `u = cx + fx·tan θ`，画面向左移。改了数学要跑三样：`penelopeia_camera_test` 的第 6 项、`mock/test_camera_cpp.py`（拿引擎的规划器和射线公式对拍）、`penelopeia_warp_test`（GPU 逐像素比）。连续像素坐标 u 对应的纹理坐标是 `u/宽`，不是 `(u−0.5)/宽`。
+- **重投影的通道和中间图。** 中间图每个帧槽一张，8 位 sRGB，和目标图一样大（`render/WarpTarget`），alpha 是“取自神经帧内部”的有效位。单位旋转时和原来的合成逐字节相同；RGBA16F 反而差 0.075% 的字节。差角不到 0.01 度不重投影，那一拍走原来的路、不重采样；超过 `--warp-max-deg` 用 `cam::boundPose` 钳制。转出源画面的部分钳到边缘，是拉伸的条纹，只有旋转、没有补全时改不了，写进失败案例分析。
+- **假桥接的回放也回显位姿。** 发出去的第一个 chunk、客户端 RESET 之后和 `--rollout-frames` 之后的 chunk 标 FIRST、只发 13 帧、回显单位位姿，其余 chunk 回显客户端的位姿。画面是录制的，不倒带，所以对着回放只能验证重投影的几何自洽，验证不了“真模型按注入的位姿出图”。
+- **量旋转的转角用四元数，不用矩阵的迹。** 帧的位姿是 float32 的相对位姿乘出来的，矩阵元带 10⁻⁷ 的噪声。迹的公式 (tr − 1)/2 = cos θ 对噪声是二阶的，会算出 0.01 到 0.03 度的假转角，压在重投影 0.01 度的门槛上（12 月 11 日实测踩到：转向结束以后每拍白重投影一次）。`cam::rotationDeg` 用归一四元数的 2·atan2(|v|, w)，对噪声是一阶的；交给着色器的旋转也先归一（`cam::reproject` 里做了）。
+- **连上以后的第一个 chunk 没有位姿。** 它在客户端发出第一条带位姿的 CONTROL 之前就开始生成了，ACK 无从回显，`EngineTrack` 把它记成位姿未知，它的帧不能重投影。离屏量“转向到画面跟上”要用 `--script-look-delay` 把转向推到第一个 chunk 之后。之后每轮重开的首 chunk 回显单位位姿，不受影响。
+- **截图按帧号停，不按时钟。** `--until-frame N` 用节拍器的计数；`--duration-s` 停在哪一帧上随机器状态变（主循环起点到第一个帧上屏的间隔不是常数），机器空着时碰巧稳定，不能依赖。
 - **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。
 - **ACK 取自 `control.consumed`，不调 `sample()`。** `InputState.sample()` 有副作用，会消费按键和鼠标，桥接自己调它就抢了模型的输入。做法是包一层 `pipe.pose_provider`：调用前记 `t_sample`，调用后读 `consumed[-1]`。
 - **桥接的协议和网络不依赖引擎。** `bridge/bridge.py` 的 `BridgeServer` 只管消息和 socket，测试用假帧源驱动；`torch` 和 `lingbot` 只在 `build_source()` 里导入，所以 `--help` 和测试都不需要它们。
 - **`LiveSource` 构造时就把钩子装好并开始生成。** 要包它的钩子只能在构造之后，所以 v0 的包层都在 `build_source()` 返回以后装。真模型的首 chunk 要编译好几秒，赶得上；CPU 假模型一起来就采样，赶不上，所以假模型下把第一个 chunk 算作预热。
 - **背压用 `src.throttle`。** 它在生成线程上、每个 chunk 之前调用，可以阻塞，按客户端反馈的缓冲深度节流。
-- **GPU 的时间只打在通道边界上。** 每一拍在命令缓冲的开头、上传之后、末尾打三个标记（`render/GpuTimer.h`），o-5M 的渲染图没有动。加一个渲染通道时在 `GpuTimer::Mark` 加一项、`client_frames.csv` 加一列、HUD 加一个数。不要在 rendering 里面打标记：MoltenVK 把它挪到渲染实例结束才取样，分不开两次绘制，所以合成和 HUD 只能是一个数。命令缓冲首尾的标记让 GPU 每拍多花十几到四十微秒，比它还小的段量了不作数。
+- **GPU 的时间只打在通道边界上。** 每一拍在命令缓冲的开头、上传之后、重投影之后（只有重投影的拍上有）、末尾打标记（`render/GpuTimer.h`），o-5M 的渲染图没有动。加一个渲染通道时在 `GpuTimer::Mark` 加一项、`client_frames.csv` 加一列、HUD 加一个数。不要在 rendering 里面打标记：MoltenVK 把它挪到渲染实例结束才取样，分不开两次绘制，所以合成和 HUD 只能是一个数。命令缓冲首尾的标记让 GPU 每拍多花十几到四十微秒，比它还小的段量了不作数。
 
 ## Mac 上的 Vulkan
 
