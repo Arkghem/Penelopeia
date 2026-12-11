@@ -19,7 +19,7 @@
 | `t_submit_ns` | 提交这一帧的绘制 |
 | `buffer_depth_enqueue`、`buffer_depth_dequeue` | 这两个时刻缓冲里的帧数 |
 | `repeated` | 1 表示这是欠载后重复显示的上一帧 |
-| `warped` | 1 表示这一帧做了重投影 |
+| `warped` | 1 表示这一拍做了重投影。B4 起是真的：帧的位姿已知、没开 `--no-warp`、差角不小于 0.01 度 |
 | `interpolated` | 1 表示这是插值出来的中间帧 |
 | `t_gen_start_srv_ns`、`t_ready_srv_ns`、`t_send_srv_ns` | 云端时间戳，原始值，未换算 |
 | `clock_offset_ns` | 当时采用的时钟偏移，云端时钟减 Mac 时钟 |
@@ -27,11 +27,16 @@
 | `cam_x`、`cam_y`、`cam_z` | 玩家此刻的相机位置，在当前这一轮生成的基准里（一轮开始时是原点，y 向下）。单位是引擎的平移单位：全速走一个隐帧是 1，也就是每秒 4 |
 | `frame_yaw_deg`、`frame_pitch_deg`、`frame_x`、`frame_y`、`frame_z` | 上屏的这一帧生成时引擎相机的朝向和位置，来自 ACK 回显的位姿，在它所属那一轮的基准里。渲染器不开 `--poses` 时云端不回显，留空 |
 | `pose_delta_deg` | 上屏的这一帧的位姿到玩家此刻相机的转角，两者先放到同一套基准里再比。它就是重投影要盖住的角度。帧的位姿未知时留空 |
-| `gpu_upload_ms`、`gpu_composite_ms`、`gpu_frame_ms` | 这一拍 GPU 的时间，来自命令缓冲里的时间戳（`renderer/src/render/GpuTimer.h`）。上传：神经帧从上传缓冲搬进纹理，只在这一拍换了神经帧时有。合成：上传之后到这一拍结束，包括 HUD。帧：命令缓冲的第一个标记到最后一个标记，也就是 GPU 花在这一拍命令上的时间，不含等垂直同步和呈现，和 CPU 侧的帧间隔（约 16.7 毫秒）不是一回事。A9 起有 |
+| `gpu_upload_ms`、`gpu_composite_ms`、`gpu_frame_ms` | 这一拍 GPU 的时间，来自命令缓冲里的时间戳（`renderer/src/render/GpuTimer.h`）。上传：神经帧从上传缓冲搬进纹理，只在这一拍换了神经帧时有。合成：重投影之后（这一拍不重投影就是上传之后）到这一拍结束，包括 HUD。帧：命令缓冲的第一个标记到最后一个标记，也就是 GPU 花在这一拍命令上的时间，不含等垂直同步和呈现，和 CPU 侧的帧间隔（约 16.7 毫秒）不是一回事。A9 起有 |
+| `warp_applied_deg` | 这一拍重投影实际转了多少度。没重投影的拍上是 0 |
+| `warp_clamped` | 1 表示要转的比上限（`--warp-max-deg`）多，只转了上限。没重投影的拍上是 0 |
+| `gpu_warp_ms` | 重投影通道在 GPU 上的时间，只在重投影的拍上有；运行时不支持时间戳查询时留空。B4 起有 |
 
 B2（12 月 9 日）多出 `cam_*` 到 `pose_delta_deg` 这 11 列。旧文件没有这几列，读的时候按列名取。相机每拍都算，所以 `cam_*` 总有；`frame_*` 和 `pose_delta_deg` 要渲染器开 `--poses`。一轮生成的第一个 chunk 的 ACK 比画面回到首帧早一秒多，这期间上屏的还是上一轮的帧，`pose_delta_deg` 已经把相机换算回那一轮的基准。
 
-A9（12 月 9 日）再多出最后 3 列。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上留空；结果比提交晚两拍才取到，会话的最后两拍之外都有。标记自己有代价，首尾两个让 GPU 每拍多花十几到四十微秒（测不准），比它还小的段不作数，见 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`。
+A9（12 月 9 日）再多出 3 列 `gpu_*`。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上留空；结果比提交晚两拍才取到，会话的最后两拍之外都有。标记自己有代价，首尾两个让 GPU 每拍多花十几到四十微秒（测不准），比它还小的段不作数，见 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`。
+
+B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列。重投影的拍上 `warp_applied_deg` 等于 `pose_delta_deg`，被钳制时等于上限；逐行的数见 `data/metrics/2026-12-10_B4_reproject/`。
 
 ## 2. `client_session.csv`：会话总结
 
@@ -54,6 +59,8 @@ A9（12 月 9 日）再多出最后 3 列。只有 MoltenVK 支持时间戳查�
 | `rtt_ms_p50`、`rtt_ms_min`、`clock_offset_ns` | 网络往返和采用的时钟偏移 |
 | `gen_ms_p50`、`encode_ms_p50`、`net_ms_p50`、`buffer_ms_p50`、`display_ms_p50` | 五段延迟的中位数 |
 | `gpu_upload_ms_p50`、`gpu_composite_ms_p50`、`gpu_frame_ms_p50`、`gpu_frame_ms_p95`、`gpu_frame_ms_p99` | GPU 时间的分位数，只统计预热之后提交、而且取到了结果的拍。上传的中位数只在换了神经帧的那些拍上算 |
+| `warped_frames` | 预热之后重投影的拍数。B4 起有 |
+| `gpu_warp_ms_p50` | 重投影通道在 GPU 上的时间的中位数，只在重投影的拍上算。一拍都没重投影、或者运行时不支持时间戳查询时留空。B4 起有 |
 | `client_machine`、`client_build` | Mac 的型号和渲染器的版本 |
 
 ## 3. `engine_chunks.csv`：引擎逐 chunk
