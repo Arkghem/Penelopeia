@@ -1,0 +1,8 @@
+G2 的测量条件（Mac 这边，2026-12-11 15:05:09 记；测量从 15:04 开始）
+ -InternalBattery-0 (id=7143523)	66%; charging; 2:03 remaining present: true
+15:05  up 50 days, 18:24, 5 users, load averages: 7.77 7.44 6.05
+--- Steam 的游戏（列出 steamapps/common 下在跑的）
+90488 /Users/cuishiyue/Library/Application Support/Steam/steamapps/common/Chill with You Lo-Fi Story/Chill With You.app/
+--- 隧道吞吐（15:04，20 MB 从 pod 经 SSH 隧道发到 Mac）
+Mac 这头收到：20971520 字节（20.0 MB）用了 5.09 秒，3.93 MB/s（含建连和慢启动）
+pod 那头发出：sent 20 MB in 4.05 s

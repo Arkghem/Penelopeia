@@ -1,0 +1,131 @@
+07:18:40 WARNING bridge listening on 127.0.0.1:9001 (832x464, jpeg, keys from script); model built in 2.2 s, warming up
+07:18:40 INFO warm-up done at chunk 1 (0.3 s since first chunk)
+07:18:40 WARNING warm-up done at chunk 1: streaming from now on
+07:18:41 INFO rollout 1 done; looping (seed 43)
+07:18:41 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:41 INFO ACK chunk=3 seq=1 forward=+0.37 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 1
+07:18:41 INFO ACK chunk=4 seq=None forward=+0.25 strafe=+0.00 yaw=+0.00 onset=none
+07:18:42 INFO rollout 2 done; looping (seed 44)
+07:18:42 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:43 INFO rollout 3 done; looping (seed 45)
+07:18:43 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:43 INFO ACK chunk=10 seq=2 forward=+0.08 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+07:18:43 INFO ACK chunk=11 seq=None forward=+0.50 strafe=+0.00 yaw=+0.00 onset=none
+07:18:43 INFO CHUNK chunk=10 rollout=3 frames=0/16 kb=- enc_ms=- s_per_chunk=0.309 queue=0 dropped=0 ack_forward=+0.08
+07:18:44 INFO rollout 4 done; looping (seed 46)
+07:18:44 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:44 INFO ACK chunk=12 seq=None forward=+0.03 strafe=+0.00 yaw=+0.00 onset=none
+07:18:44 WARNING keys now come from the client
+07:18:45 INFO rollout 5 done; looping (seed 47)
+07:18:45 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:46 INFO rollout 6 done; looping (seed 48)
+07:18:46 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:47 INFO CHUNK chunk=20 rollout=6 frames=0/16 kb=- enc_ms=- s_per_chunk=0.339 queue=0 dropped=0 ack_forward=+0.00
+07:18:47 INFO rollout 7 done; looping (seed 49)
+07:18:47 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:48 INFO rollout 8 done; looping (seed 50)
+07:18:48 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:49 INFO rollout 9 done; looping (seed 51)
+07:18:49 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:50 INFO rollout 10 done; looping (seed 52)
+07:18:50 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:50 INFO CHUNK chunk=30 rollout=10 frames=0/13 kb=- enc_ms=- s_per_chunk=0.346 queue=0 dropped=0 ack_forward=+0.00
+07:18:50 INFO rollout 11 done; looping (seed 53)
+07:18:50 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:51 INFO rollout 12 done; looping (seed 54)
+07:18:51 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:53 INFO rollout 13 done; looping (seed 55)
+07:18:53 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:53 INFO CHUNK chunk=40 rollout=13 frames=0/16 kb=- enc_ms=- s_per_chunk=0.359 queue=0 dropped=0 ack_forward=+0.00
+07:18:54 INFO rollout 14 done; looping (seed 56)
+07:18:54 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:55 INFO rollout 15 done; looping (seed 57)
+07:18:55 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:56 INFO rollout 16 done; looping (seed 58)
+07:18:56 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:57 INFO CHUNK chunk=50 rollout=16 frames=0/16 kb=- enc_ms=- s_per_chunk=0.322 queue=0 dropped=0 ack_forward=+0.00
+07:18:57 INFO rollout 17 done; looping (seed 59)
+07:18:57 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:57 INFO rollout 18 done; looping (seed 60)
+07:18:57 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:58 INFO rollout 19 done; looping (seed 61)
+07:18:58 INFO empty_cache at the start of a rollout: 0.0 ms
+07:18:59 INFO rollout 20 done; looping (seed 62)
+07:18:59 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:00 INFO CHUNK chunk=60 rollout=20 frames=0/13 kb=- enc_ms=- s_per_chunk=0.326 queue=0 dropped=0 ack_forward=+0.00
+07:19:01 INFO rollout 21 done; looping (seed 63)
+07:19:01 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:01 INFO rollout 22 done; looping (seed 64)
+07:19:01 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:02 INFO rollout 23 done; looping (seed 65)
+07:19:02 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:03 INFO CHUNK chunk=70 rollout=23 frames=0/16 kb=- enc_ms=- s_per_chunk=0.311 queue=0 dropped=0 ack_forward=+0.00
+07:19:03 INFO rollout 24 done; looping (seed 66)
+07:19:03 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:04 INFO rollout 25 done; looping (seed 67)
+07:19:04 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:05 INFO rollout 26 done; looping (seed 68)
+07:19:05 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:06 INFO CHUNK chunk=80 rollout=26 frames=0/16 kb=- enc_ms=- s_per_chunk=0.341 queue=0 dropped=0 ack_forward=+0.00
+07:19:06 INFO rollout 27 done; looping (seed 69)
+07:19:06 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:07 INFO rollout 28 done; looping (seed 70)
+07:19:07 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:08 INFO rollout 29 done; looping (seed 71)
+07:19:08 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:09 INFO rollout 30 done; looping (seed 72)
+07:19:09 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:10 INFO CHUNK chunk=90 rollout=30 frames=0/13 kb=- enc_ms=- s_per_chunk=0.336 queue=0 dropped=0 ack_forward=+0.00
+07:19:10 INFO rollout 31 done; looping (seed 73)
+07:19:10 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:11 INFO rollout 32 done; looping (seed 74)
+07:19:11 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:12 INFO rollout 33 done; looping (seed 75)
+07:19:12 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:13 INFO CHUNK chunk=100 rollout=33 frames=0/16 kb=- enc_ms=- s_per_chunk=0.299 queue=0 dropped=0 ack_forward=+0.00
+07:19:13 INFO rollout 34 done; looping (seed 76)
+07:19:13 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:14 INFO rollout 35 done; looping (seed 77)
+07:19:14 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:15 INFO rollout 36 done; looping (seed 78)
+07:19:15 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:16 INFO CHUNK chunk=110 rollout=36 frames=0/16 kb=- enc_ms=- s_per_chunk=0.321 queue=0 dropped=0 ack_forward=+0.00
+07:19:16 INFO rollout 37 done; looping (seed 79)
+07:19:16 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:17 INFO rollout 38 done; looping (seed 80)
+07:19:17 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:18 INFO rollout 39 done; looping (seed 81)
+07:19:18 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:19 INFO rollout 40 done; looping (seed 82)
+07:19:19 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:19 INFO CHUNK chunk=120 rollout=40 frames=0/13 kb=- enc_ms=- s_per_chunk=0.335 queue=0 dropped=0 ack_forward=+0.00
+07:19:20 INFO rollout 41 done; looping (seed 83)
+07:19:20 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:21 INFO rollout 42 done; looping (seed 84)
+07:19:21 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:22 INFO rollout 43 done; looping (seed 85)
+07:19:22 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:22 INFO CHUNK chunk=130 rollout=43 frames=0/16 kb=- enc_ms=- s_per_chunk=0.325 queue=0 dropped=0 ack_forward=+0.00
+07:19:23 INFO rollout 44 done; looping (seed 86)
+07:19:23 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:24 INFO rollout 45 done; looping (seed 87)
+07:19:24 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:25 INFO rollout 46 done; looping (seed 88)
+07:19:25 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:25 INFO CHUNK chunk=140 rollout=46 frames=0/16 kb=- enc_ms=- s_per_chunk=0.320 queue=0 dropped=0 ack_forward=+0.00
+07:19:25 INFO rollout 47 done; looping (seed 89)
+07:19:25 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:26 INFO rollout 48 done; looping (seed 90)
+07:19:26 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:27 INFO rollout 49 done; looping (seed 91)
+07:19:27 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:28 INFO rollout 50 done; looping (seed 92)
+07:19:28 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:29 INFO CHUNK chunk=150 rollout=50 frames=0/13 kb=- enc_ms=- s_per_chunk=0.328 queue=0 dropped=0 ack_forward=+0.00
+07:19:29 INFO rollout 51 done; looping (seed 93)
+07:19:29 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:30 INFO rollout 52 done; looping (seed 94)
+07:19:30 INFO empty_cache at the start of a rollout: 0.0 ms
+07:19:31 INFO rollout 53 done; looping (seed 95)
+07:19:31 INFO empty_cache at the start of a rollout: 0.0 ms
+BRIDGE chunks=159 frames=0 sent=0.0MB enc_ms_p50=None kb_p50=None s_per_chunk_median=0.32730991701828316 dropped_engine=0 dropped_bridge=0 rollouts=54 warm_dropped=13 clients=0 served=51.7s error=None

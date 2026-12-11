@@ -1,0 +1,18 @@
+== 2026-12-11 G2：真模型的桥接收不到 SIGUSR1（切换按键来源的信号）。没有查到根因，下面是做过的检查和看到的结果 ==
+现象
+  桥接 --keys script 起来（真模型）以后，从 Mac 上发
+    ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'
+  pkill 的退出码是 0，/proc/<pid>/status 里 SigPnd、ShdPnd 都是 0（信号送到了、没有被挂起），但日志里没有
+  “keys now come from the client”，输入面板的 ACK 仍是脚本节奏（forward +0.20），让 penelopeia_net_test
+  按住 W 和 Shift 也是 +0.20。一共发了 4 次，跨越 15:11 到 15:16，没有一次生效。
+对照一：同一个 pod、同样的任务脚本（pod_job.sh）、同样的 pkill，对 CPU 假模型的桥接
+  bridge.py --dry --port 9001 --keys script：信号一发，日志里立刻有“keys now come from the client”。环境没问题。
+对照二：SIGTERM
+  对真模型的桥接发 SIGTERM，4 秒内退出并打出 BRIDGE 汇总。同一个进程里 Python 层的信号处理函数是会跑的。
+对照三：按桥接的导入顺序一步一步来（g2_sigusr1.py，在引擎的 venv 里跑，模型没有生成、没有预热）
+  纯 Python、import torch、import cv2/numpy/PIL、import lingbot.cli、import lingbot.play.live、build_pipe 之后：
+  SIGUSR1 在 C 层的处理函数地址始终是 Python 的那一个（0x18355c0），每次 os.kill(os.getpid(), SIGUSR1) 都收到。
+  所以不是哪个库在导入或加载模型时换掉了处理函数。
+没有做的：LiveSource 起来、torch.compile 预热以后的那一段没有单独查（那要在云端起生成）；没有看线程栈。
+  推测是生成线程起来以后，信号被别的线程接走或者主线程迟迟不处理，但没有证据。
+绕法：需要客户端按键时就用 --keys client 起桥接，不在运行中切换。记进 B1。
