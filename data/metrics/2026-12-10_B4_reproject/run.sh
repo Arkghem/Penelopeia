@@ -72,15 +72,17 @@ echo "== 引擎自己重开一轮：--rollout-frames 361，跑 30 秒"
 MOCK_EXTRA="--rollout-frames 361"
 scene warp_reset --poses --script-look 10 --headless --duration-s 30
 MOCK_EXTRA=""
-echo "== 截图：1.35 秒那一拍，相机已经在 10 度、上屏的帧位姿还是 0"
-# 四张截图要停在同一帧上。按录制的节奏，带着旧位姿的帧从 0.82 秒上屏到 1.6 秒，帧边界在 1.32 和 1.38 秒，
-# 所以取 1.35 秒：离两边各 30 毫秒。几次运行的起点有十几毫秒的抖动，仍然可能差一个帧边界，最多重试三次。
+echo "== 截图：2.30 秒那一拍，相机已经在 10 度、上屏的帧位姿还是 0"
+# 四张截图要停在同一帧上。--duration-s 从主循环开头算起，比第一个上屏的帧早约 0.68 秒。按录制的节奏，带着
+# 旧位姿（0 度）的帧 c7 从 0.82 秒放到 1.68 秒（都以第一个帧为 0），帧都不长，只有末尾的 f12 有 115 毫秒
+# （1.57 到 1.68 秒），所以取 2.30 秒：落在 f12 的正中间，离两边各约 55 毫秒。几次运行的起点有十几毫秒的
+# 抖动，1.35 秒那种取法停在了没有位姿的 c6 上（12 月 11 日第一次）。仍然可能差一个帧边界，最多重试三次。
 shot_frame_of() { grep -o "c[0-9]* f[0-9]*" "$OUT/$1/renderer.out" | head -1; }
 shots() {
-  scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 1.35 --screenshot "$OUT/shot_on.png"
-  scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 1.35 --screenshot "$OUT/shot_off.png"
-  scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 1.35 --screenshot "$OUT/shot2x_on.png"
-  scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 1.35 --screenshot "$OUT/shot2x_off.png"
+  scene shot_on --poses --script-look 10 --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_on.png"
+  scene shot_off --poses --script-look 10 --no-warp --no-hud --window 832x464 --duration-s 2.30 --screenshot "$OUT/shot_off.png"
+  scene shot2x_on --poses --script-look 10 --no-hud --window 1664x928 --duration-s 2.30 --screenshot "$OUT/shot2x_on.png"
+  scene shot2x_off --poses --script-look 10 --no-warp --no-hud --window 1664x928 --duration-s 2.30 --screenshot "$OUT/shot2x_off.png"
 }
 for attempt in 1 2 3; do
   shots

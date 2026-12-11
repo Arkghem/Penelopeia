@@ -23,7 +23,7 @@ const char* kUsage =
     "  --no-hud             不画 HUD\n"
     "  --headless           不开窗口，离屏按 60 Hz 跑\n"
     "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒）\n"
-    "  --duration-s 秒      播放这么久以后自动退出，默认 0（不自动退出）\n"
+    "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
     "  --source mock|engine 指标里记的帧来源，默认 mock\n"
     "  --session 名字       指标里的会话名，默认 A4\n"
     "  --metrics-dir 目录   把三份 CSV 写到这里，默认不写\n"
@@ -145,7 +145,7 @@ Args parseArgs(int argc, char** argv) {
             args.screenshotPath = std::string(*v);
             args.headless = true;
         } else if (const auto v = valueOf(arg, "duration-s", i, argc, argv)) {
-            args.durationSeconds = number<uint32_t>(*v, "duration-s", 0, 86400);
+            args.durationSeconds = real(*v, "duration-s", 0.0, 86400.0);
         } else if (const auto v = valueOf(arg, "source", i, argc, argv)) {
             if (*v != "mock" && *v != "engine") {
                 bad("source", "只能是 mock 或 engine");
