@@ -10,12 +10,12 @@
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
 - 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）、客户端相机（`renderer/src/camera/`）和桥接 v0（`bridge/bridge.py`）。桥接的暂停和按缓冲深度节流还没有，旁路也没有。
-- G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上，实例重启或释放就没了，重装按清单第 3 步，约 50 分钟。
-- 桥接 v0（A5，12 月 9 日）只在 Mac 上对着引擎的 CPU 假模型跑通过，还没有对真模型验证过。它排在 G2（12 月 11 日），清单在 `docs/sessions/G2-桥接v0.md`，预计 3.5 小时，其中 50 分钟是重装。
+- G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上：关机不清空（12 月 11 日实测，关了三天重开，环境、权重和 `~/g1` 都在，不用重装；停机期间磁盘多半照旧计费），释放才清空。清空了就重装，按 G1 清单第 3 步，约 50 分钟。
+- 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的三件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定；内参取自上游 `examples/03`，pod 上那份要到 G3 对。平移的重投影、转出画面那一侧的补全没有做。
-- pod 现在是关着的（12 月 9 日核对，连接被拒）。重开实例由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
+- pod：12 月 11 日 15:00 用户重开做了 G2，15:37 数据拉回，之后由用户释放（再连被拒就是释放了或者关着）。重开和释放实例都由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
 - 每天的进展、发现和阻塞记在 `JOURNAL.md`，动手前先看最近一天的记录。
@@ -61,7 +61,8 @@ bash bridge/pod_job.sh log <名字>
 DIR=/root/g2 bash bridge/pod_job.sh start bridge '. ~/lingbot-world-v2-realtime/.venv/bin/activate && cd ~/Penelopeia && python bridge/bridge.py --port 9000 --keys script --out ~/g2/bridge'
 ssh -N -L 9000:127.0.0.1:9000 penelopeia-pod        # Mac 上，单独一个终端
 renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine --session G2 --metrics-dir data/metrics/<日期>_G2/
-ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'    # 在脚本按键和客户端按键之间切换，模型不重新加载
+ssh penelopeia-pod 'pkill -USR1 -f "[b]ridge.py"'    # 在脚本按键和客户端按键之间切换，模型不重新加载。只在 CPU 假模型的桥接上灵：真模型的桥接上 12 月 11 日实测不生效，原因没查到（data/metrics/2026-12-11_G2/sigusr1_check.txt）。要客户端按键就用 --keys client 起桥接
+ssh penelopeia-pod 'pkill -TERM -f "[b]ridge.py"'   # 停桥接：它收尾并在日志末尾打一行 BRIDGE 汇总（真模型上也灵）
 ```
 
 渲染器的构建、测试和运行（以 `renderer/` 为构建根，不建顶层 CMakeLists）：
@@ -150,7 +151,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 ## 云端 pod 连接
 
 - 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
-- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例重启后容器盘清空，要重来一遍。2026-12-07 开通；12 月 8 日的显存测试之后用户把它关了，12 月 9 日核对时连接被拒。实例可能被回收，连不上时先向用户确认实例是否还在。
+- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空，清空了要重来一遍。2026-12-07 开通；12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，之后由用户释放。实例可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
 - **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍。走代理时：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆握手失败，压缩包停滞。绕过代理时：pypi.nvidia.cn 11.2 MB/s（走代理是 0.78）、PyTorch 的 wheel 约 10 MB/s、GitHub 的压缩包 6 MB/s。所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定；301 跳转之后的域名也要在 `NO_PROXY` 里。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取，逐个下载并和 GitHub API 的哈希比对。PyTorch 这一组用 `bridge/fetch_wheels.py`：uv 把下载全压在一条长连接上，在 pod 上一次次塌掉，所以改成 uv 解析出锁文件、curl 逐个下载并按 sha256 校验、uv 再从本地安装。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
@@ -163,6 +164,8 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
 - **不量本机的 GPU 性能。** 12 月 10 日用户定下的：A9 这类工具功能正常、套件跑通即可。最终运行的平台不只有这台 Mac，本机的 GPU 时间只用来确认量级和列是对的，不花时间反复测、比较和分析。到了目标平台再用同一套工具量。
 - **量之前先看机器空不空，电源状态照记录写。** 延迟、节拍、欠载这些量和机器状态有关：测之前关掉游戏等占 GPU 和 CPU 的程序，动手前跑一次 `pmset -g batt` 和 `uptime` 存进数据目录，写文档时照抄，不要凭印象写（12 月 10 日我把用电池测的数写成了“插着电时测的”，翻记录才发现）。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）；12 月 10 日同样用电池、游戏关掉以后节拍就是 60.0 帧/秒，所以原因是游戏，不是电池。
+- **长的测量前看电量，低于 20% 先提醒用户接电源。** 12 月 11 日在电量 8% 时开跑，截图那一段 Mac 自己睡了，之后一直睡到接上电源，中间白了三个多小时。
+- **经 ssh 往 pod 传脚本用文件，不用内联的多行。** 命令字符串里的换行会丢，远端的 heredoc 没有结尾，shell 一直在等输入，那条 ssh 也不返回（12 月 11 日）。脚本写成文件 `scp` 上去再跑。一条 ssh 里也不要把状态信息和压缩包放在同一条输出流里，`tar` 会认不出来。
 - **不提交模型权重。** 权重约 15 GB，用下载脚本或可配置路径。
 - **优先级**：性能优化第一，和传统实时渲染的适配第二，玩法只求满足评分要求。进度落后时按路线图文档第 10 节的顺序砍需求。
 - **完成的定义**见路线图文档第 11 节，其中包括更新 `AI_Usage_Log.md`。
