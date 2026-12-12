@@ -24,9 +24,10 @@ REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO / "third_party" / "lingbot-world-v2-realtime"
 
 # Smallest i2v DiT that keeps the engine's layout: 36 input channels (16 latent + 20 y), patch (1, 2, 2),
-# rope heads (dim / heads even, and its three parts add up), a KV window of 6 latents with a 2-latent sink.
+# rope heads (dim / heads even, and its three parts add up). The attention window is the real model's (18
+# latents, a 6-latent sink: 1.5 chunks), so what the trainer does with the cache is exercised as at full size.
 TINY = dict(model_type="i2v", patch_size=(1, 2, 2), text_len=32, in_dim=36, dim=32, ffn_dim=64, freq_dim=16,
-            text_dim=24, out_dim=16, num_heads=4, num_layers=2, local_attn_size=6, sink_size=2)
+            text_dim=24, out_dim=16, num_heads=4, num_layers=2, local_attn_size=18, sink_size=6)
 
 
 def _stub_t5() -> types.ModuleType:

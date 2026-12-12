@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""The training step on the tiny model, against references that let the engine do the bookkeeping its
+own way: chunks written in order on a fresh cache, the eviction inside the forward, no checkpointing.
+What is left of the difference is the intended approximation (a truncated context), so the comparisons
+are made where there is none. CPU only:
+
+    python3 -m unittest discover -s train -v
+"""
+from __future__ import annotations
+
+import unittest
+import warnings
+
+import torch
+
+from depth_adapter import DEPTH_CHANNELS, DepthAdapter, sequence_condition
+from engine_lite import dit_forward, plucker, tiny_model
+from test_depth_adapter import random_depth_weights
+from trainer import Rollout, Trainer
+
+warnings.filterwarnings("ignore", message="CUDA is not available")
+
+LAT_H, LAT_W, F, N = 4, 6, 4, 12
+IMG_H, IMG_W = LAT_H * 8, LAT_W * 8
+SCHED = dict(t=[torch.tensor([t]) for t in (999, 937, 833, 625)], t_zero=torch.tensor([0]),
+             sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1))   # [i] gives [1, 1, 1, 1], as in the engine
+
+
+def noise(c):
+    return torch.randn(16, F, LAT_H, LAT_W, generator=torch.Generator().manual_seed(100 + c))
+
+
+def make_rollout(seed=0, n=N):
+    g = torch.Generator().manual_seed(seed)
+    rel = torch.eye(4).repeat(F, 1, 1)
+    rel[1:, 2, 3] = 0.5
+    Ks = torch.tensor([[30.0, 30.0, 24.0, 16.0]]).repeat(F, 1)
+    cam = plucker(rel, Ks, IMG_H, IMG_W, LAT_H, LAT_W)[0][0]                    # [384, F, H, W]
+    x0 = torch.randn(n, 16, F, LAT_H, LAT_W, generator=g)
+    y0 = torch.randn(20, F, LAT_H, LAT_W, generator=g)
+    q = torch.rand(n, F, LAT_H, LAT_W, generator=g) * 0.6
+    return Rollout(x0, y0, cam[None].expand(n, *cam.shape).clone(),
+                   torch.stack([sequence_condition(q[i]) for i in range(n)]), name=f"synthetic-{seed}")
+
+
+def make_trainer(checkpoint=True, seed=3):
+    m = tiny_model().eval().requires_grad_(False)
+    adapter = random_depth_weights(DepthAdapter(m), seed=seed)
+    ctx = torch.randn(m.text_len, m.text_dim, generator=torch.Generator().manual_seed(11))
+    return Trainer(adapter, ctx, SCHED, LAT_H, LAT_W, checkpoint=checkpoint)
+
+
+def chunk_j(tr, ro, j):
+    """What chunk j brings: its own y only for the first, no depth condition only for the first."""
+    return ro.x0[j], ro.y0 if j == 0 else tr.zero_y, ro.plucker[j], tr.no_information if j == 0 else ro.cond[j]
+
+
+def replay_from_the_start(tr, ro, upto):
+    """Chunks 0..upto-1 written in order on a fresh cache, contiguously, the engine evicting by itself."""
+    with torch.no_grad():
+        tr._reset()
+        for j in range(upto):
+            tr._write(*chunk_j(tr, ro, j), j * tr.chunk, tr.chunk)
+
+
+def query(tr, ro, c, sigma_idx, eps, cond=None):
+    """Chunk c denoised once on whatever the cache holds; the engine evicts by itself if it must."""
+    sigma = SCHED["sigma_x0"][sigma_idx]
+    tr.model.set_condition(ro.cond[c] if cond is None else cond)
+    out = dit_forward(tr.model, (1 - sigma) * ro.x0[c] + sigma * eps, tr.t[sigma_idx], tr.ctx, tr.zero_y,
+                      {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, tr.kv, tr.cross, c * tr.chunk * tr.fs,
+                      tr.window_tokens)
+    return (out.float() - (eps - ro.x0[c])).square().mean()
+
+
+class TestCache(unittest.TestCase):
+
+    def setUp(self):
+        self.ro = make_rollout()
+        self.tr = make_trainer()
+
+    def test_layout_follows_the_model(self):
+        tr = self.tr
+        self.assertEqual(tr.full_context, 3)        # (18 latents of window - 6 of sink) / 4 per chunk
+        self.assertEqual((tr.chunk_tokens, tr.sink_tokens, tr.window_tokens), (24, 36, 108))
+
+    def test_the_sink_reaches_into_chunk_1_and_is_reused(self):
+        ro, tr = self.ro, self.tr
+        tr.fill(ro, c=7, context=3)
+        self.assertIsNotNone(ro.sink)
+        self.assertEqual(tuple(ro.sink[0][0].shape), (1, tr.sink_tokens, tr.model.num_heads, tr.model.dim // tr.model.num_heads))
+        for c in tr.kv:                      # the window is full and room for the query chunk has been made
+            self.assertEqual((c["global_end_int"], c["local_end_int"]), (7 * tr.chunk_tokens, tr.window_tokens - tr.chunk_tokens))
+        first = tr.kv[0]["k"].clone()
+        tr.fill(ro, c=9, context=3)                         # a later chunk of the same rollout
+        self.assertTrue(torch.equal(tr.kv[0]["k"][:, :tr.sink_tokens], first[:, :tr.sink_tokens]))
+        self.assertFalse(torch.equal(tr.kv[0]["k"][:, tr.sink_tokens:], first[:, tr.sink_tokens:]))
+
+    def test_dropped_context_leaves_the_sink_alone_in_the_window(self):
+        ro, tr = self.ro, self.tr
+        tr.fill(ro, c=7, context=0)
+        self.assertEqual(tr.kv[0]["local_end_int"], tr.sink_tokens)
+        tr.fill(ro, c=7, context=2)
+        self.assertEqual(tr.kv[0]["local_end_int"], tr.sink_tokens + 2 * tr.chunk_tokens)
+        with self.assertRaises(ValueError):
+            tr.fill(ro, c=7, context=4)
+
+    def test_the_sink_does_not_depend_on_the_adapters_weights(self):
+        ro = self.ro
+        make_trainer(seed=3).fill(ro, c=7, context=3)
+        sink_a = ro.sink
+        ro.sink = None
+        make_trainer(seed=9).fill(ro, c=7, context=3)
+        for ka, kb in zip(sink_a[0], ro.sink[0]):
+            self.assertTrue(torch.equal(ka, kb))
+
+
+class TestStep(unittest.TestCase):
+
+    def setUp(self):
+        self.ro = make_rollout()
+
+    def test_where_the_context_is_whole_it_matches_the_engine_replaying_from_the_start(self):
+        for c, context in [(1, 0), (1, 1), (2, 1), (3, 2), (4, 3)]:
+            with self.subTest(c=c, context=context):
+                tr = make_trainer()
+                loss = tr.loss(self.ro, c, context, 0, eps=noise(c))
+                ref = make_trainer(checkpoint=False)
+                replay_from_the_start(ref, self.ro, c)
+                expected = query(ref, self.ro, c, 0, noise(c))
+                self.assertTrue(torch.allclose(loss, expected, rtol=1e-4, atol=1e-7),
+                                f"{loss.item():.6g} vs {expected.item():.6g}")
+                loss.backward()
+                self.assertIsNotNone(tr.model.depth_weight.grad)
+
+    def test_making_room_before_the_forward_is_what_the_engine_does_inside_it(self):
+        c = 4                                # three chunks of context: the query does not fit until 4 latents go
+        mine = make_trainer()
+        loss = mine.loss(self.ro, c, 3, 0, eps=noise(c))
+        self.assertEqual(mine.kv[0]["local_end_int"], mine.window_tokens)
+        engine = make_trainer()
+        engine._make_room = lambda n_tokens: None      # the forward finds a full window and evicts itself
+        same = engine.loss(self.ro, c, 3, 0, eps=noise(c))
+        self.assertTrue(torch.allclose(loss, same, rtol=1e-4, atol=1e-7), f"{loss.item():.6g} vs {same.item():.6g}")
+        self.assertEqual(engine.kv[0]["local_end_int"], engine.window_tokens)
+
+    def test_the_sink_snapshot_is_transparent(self):
+        c = 7
+        ro = self.ro
+        snapshot = make_trainer()
+        a = snapshot.loss(ro, c, 3, 0, eps=noise(c))
+        direct = make_trainer()              # the same cache, filled by hand with no snapshot in between
+        with torch.no_grad():
+            direct._reset()
+            direct._write(*chunk_j(direct, ro, 0), 0, 4)
+            direct._write(ro.x0[1], direct.zero_y, ro.plucker[1], direct.no_information, 4, 2)
+            for cache in direct.kv:          # the next chunk is 4: the cache appends after what it holds
+                cache["global_end_int"] = 4 * direct.chunk * direct.fs
+            for j in (4, 5, 6):
+                direct._write(*chunk_j(direct, ro, j), j * direct.chunk, direct.chunk)
+            direct._make_room(direct.chunk_tokens)
+        b = query(direct, ro, c, 0, noise(c))
+        self.assertTrue(torch.allclose(a, b, rtol=1e-4, atol=1e-7), f"{a.item():.6g} vs {b.item():.6g}")
+
+    def test_checkpointing_changes_neither_the_loss_nor_the_gradient_nor_the_cache(self):
+        results = []
+        for checkpoint in (False, True):
+            tr = make_trainer(checkpoint=checkpoint)
+            loss = tr.loss(self.ro, 7, 3, 0, eps=noise(7))
+            grad, = torch.autograd.grad(loss, tr.model.depth_weight)
+            results.append((loss, grad, tr.kv[0]["k"].clone(), tr.kv[1]["v"].clone()))
+        (l0, g0, k0, v0), (l1, g1, k1, v1) = results
+        self.assertTrue(torch.allclose(l0, l1, rtol=1e-4, atol=1e-7))
+        self.assertTrue(torch.allclose(g0, g1, rtol=1e-3, atol=1e-7))
+        self.assertTrue(torch.allclose(k0, k1, rtol=1e-4, atol=1e-6))     # the recomputation wrote in place
+        self.assertTrue(torch.allclose(v0, v1, rtol=1e-4, atol=1e-6))
+
+    def test_gradient_lands_on_the_depth_weights_only(self):
+        tr = make_trainer()
+        tr.loss(self.ro, 7, 3, 2, eps=noise(7)).backward()
+        self.assertEqual(sum(p.grad is not None for p in tr.model.parameters()), 1)
+        self.assertTrue(bool(torch.isfinite(tr.model.depth_weight.grad).all()))
+
+    def test_steps_run_on_and_move_the_weights(self):
+        tr = make_trainer()
+        opt = torch.optim.Adam(tr.trainable_parameters(), lr=1e-2)
+        before = tr.model.depth_weight.detach().clone()
+        losses = []
+        for step in range(12):                # both paths, every amount of context, all noise levels
+            loss = tr.loss(self.ro, 1 + step % 9, step % 4, step % 4, eps=noise(step))
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            losses.append(loss.item())
+        self.assertTrue(all(0 <= l < 1e3 for l in losses), losses)
+        self.assertFalse(torch.equal(before, tr.model.depth_weight))
+        self.assertTrue(all(p.grad is None for n, p in tr.model.named_parameters()
+                            if n != "base.patch_embedding.depth_conv.weight"))
+
+    def test_the_condition_can_be_replaced_and_a_chunk_out_of_range_is_refused(self):
+        tr = make_trainer()
+        own = tr.loss(self.ro, 7, 0, 1, eps=noise(7))
+        blind = tr.loss(self.ro, 7, 0, 1, eps=noise(7), cond=torch.zeros(DEPTH_CHANNELS, F, LAT_H, LAT_W))
+        self.assertFalse(torch.equal(own, blind))
+        with self.assertRaises(ValueError):
+            tr.loss(self.ro, 0, 0, 1)
+        with self.assertRaises(ValueError):
+            tr.loss(self.ro, N, 0, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
