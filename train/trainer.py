@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from contextlib import nullcontext
 
 from depth_adapter import DEPTH_CHANNELS
 from engine_lite import dit_forward, import_engine, init_text, make_caches
@@ -106,9 +107,12 @@ class Trainer:
     """The caches and one step, for one DiT (plain or under a DepthAdapter) and one text prompt."""
 
     def __init__(self, model, text_context, sched, lat_h, lat_w, chunk=4, checkpoint=True, dtype=None,
-                 device=None):
+                 device=None, autocast=None):
+        """autocast: a context-manager factory the engine's forwards run in (the pipeline runs its whole
+        loop under torch.amp.autocast('cuda', bfloat16)); None on the CPU, where everything is float32."""
         _, kvc, _ = import_engine()
         self.kvc, self.model, self.chunk, self.ctx = kvc, model, chunk, text_context
+        self.autocast = autocast or nullcontext
         param = next(model.parameters())
         self.dtype = dtype or param.dtype
         self.device = device or param.device
@@ -118,7 +122,8 @@ class Trainer:
         self.chunk_tokens = chunk * self.fs
         self.full_context = (model.local_attn_size - model.sink_size) // chunk
         self.kv, self.cross = make_caches(model, self.window_tokens, self.dtype, self.device)
-        init_text(model, text_context, self.cross)
+        with self.autocast():
+            init_text(model, text_context, self.cross)
         if checkpoint:                                             # after init_crossattn_cache, which walks the blocks
             install_checkpointing(model)
         self.t_zero, self.t, self.sigma = sched["t_zero"], sched["t"], sched["sigma_x0"]
@@ -142,9 +147,10 @@ class Trainer:
     def _write(self, x0, y, plucker, cond, start, n):
         """One cache fill, the engine's t=0 forward: latents [n] of a chunk starting at latent `start`."""
         self.model.set_condition(cond[:, :n])
-        dit_forward(self.model, x0[:, :n], self.t_zero, self.ctx, y[:, :n],
-                    {"c2ws_plucker_emb": [plucker[None, :, :n]]}, self.kv, self.cross, start * self.fs,
-                    self.window_tokens)
+        with self.autocast():
+            dit_forward(self.model, x0[:, :n], self.t_zero, self.ctx, y[:, :n],
+                        {"c2ws_plucker_emb": [plucker[None, :, :n]]}, self.kv, self.cross, start * self.fs,
+                        self.window_tokens)
 
     @torch.no_grad()
     def _fill_sink(self, ro: Rollout):
@@ -201,6 +207,13 @@ class Trainer:
             self._write(ro.x0[j], self.zero_y, ro.plucker[j], ro.cond[j], j * self.chunk, self.chunk)
         self._make_room(self.chunk_tokens)
 
+    @torch.no_grad()
+    def set_text(self, text_context):
+        """Another prompt: the cross-attention cache is the only thing in the trainer that depends on it."""
+        self.ctx = text_context
+        with self.autocast():
+            init_text(self.model, text_context, self.cross)
+
     # one step ------------------------------------------------------------------------------
 
     def loss(self, ro: Rollout, c: int, context: int, sigma_idx: int, cond=None, eps=None, generator=None):
@@ -217,9 +230,10 @@ class Trainer:
         target = (eps.float() - x0.float())
         x_t = (1 - sigma) * x0 + sigma * eps
         self.model.set_condition(ro.cond[c] if cond is None else cond)
-        out = dit_forward(self.model, x_t, self.t[sigma_idx], self.ctx, self.zero_y,
-                          {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross, c * self.chunk * self.fs,
-                          self.window_tokens)
+        with self.autocast():
+            out = dit_forward(self.model, x_t, self.t[sigma_idx], self.ctx, self.zero_y,
+                              {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
+                              c * self.chunk * self.fs, self.window_tokens)
         return (out.float() - target).square().mean()
 
     def trainable_parameters(self):

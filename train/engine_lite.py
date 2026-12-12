@@ -120,6 +120,17 @@ def plucker(rel_poses, Ks, img_h, img_w, lat_h, lat_w):
     return [rearrange(emb[None], "b (f h w) c -> b c f h w", f=rel_poses.shape[0], h=lat_h, w=lat_w)]
 
 
+def intrinsics(k, img_h, img_w):
+    """fx fy cx cy of the generated frame as the pipeline gets them (lingbot_world.py:376-378): k is [N, 4]
+    in pixels of the 480p image the engine's intrinsics.npy describes (every row the same); the pipeline
+    transforms them and keeps the first row. Returns [1, 4], the shape get_plucker_embeddings reads."""
+    import torch
+    import_engine()
+    from wan.utils.cam_utils import get_Ks_transformed
+    return get_Ks_transformed(torch.as_tensor(k).float(), height_org=480, width_org=832,
+                              height_resize=img_h, width_resize=img_w, height_final=img_h, width_final=img_w)[0][None]
+
+
 def dit_forward(model, x, t, context, y, dit_cond_dict, kv_cache, crossattn_cache, current_start, kv_size,
                 cam_cache=None):
     """One call to the DiT, written as the pipeline's loop writes it (lingbot_world.py:483-494 and 512-513).
