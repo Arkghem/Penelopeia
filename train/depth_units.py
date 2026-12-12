@@ -231,11 +231,12 @@ def scale_profile(pairs: Pairs, a: float, b: float, b_fixed=None) -> list:
     return [pairs.score(a * s, b_fixed if b_fixed is not None else b * s) for s in SCALE_STEPS]
 
 
-def camera_height(d: torch.Tensor, K, a: float, b: float, rows: int = 3) -> float:
+def camera_height(d: torch.Tensor, K, a: float, b: float, rows: int = 3, stride: int = VAE_STRIDE) -> float:
     """Height of the camera above what it sees at the bottom of the frame, in u, assuming the camera is
-    level: a ground point at pixel row v is (v - cy) / fy * z below it. NaN when the bottom is sky."""
+    level: a ground point at pixel row v is (v - cy) / fy * z below it. NaN when the bottom is sky.
+    `stride` is the frame's pixels per row of d (8 for the latent grid)."""
     q = (a * d + b).clamp_min(0)                                       # [n, lat_h, lat_w]
-    v = (torch.arange(d.shape[-2], dtype=torch.float64, device=d.device) + 0.5) * VAE_STRIDE
+    v = (torch.arange(d.shape[-2], dtype=torch.float64, device=d.device) + 0.5) * stride
     z = 1.0 / torch.where(q[:, -rows:] > SKY, q[:, -rows:], torch.full_like(q[:, -rows:], float("nan")))
     y = (v[-rows:, None] - float(K[3])) / float(K[1]) * z              # [n, rows, w]
     return float(y.nanmedian())

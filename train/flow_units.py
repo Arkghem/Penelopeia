@@ -17,12 +17,14 @@ d of an estimator the flow of frame i's pixel p into frame j = i + gap is predic
 and compared with what OpenCV's DIS flow measures, on the pixels where that is trusted (its
 forward-backward error is small) and where the estimator's content is the near half. The score is the
 mean flow error with the worst 30 per cent left out, as a fraction of the motion there is to explain.
-On a ground made here (test_flow_units.py) the flow is good to 0.35 px up to about 10 px of motion and
-poor beyond, so the pairs are neighbouring latents (a half unit apart) at half resolution.
-(a, b) is searched on a grid and polished (Nelder-Mead). Keep b at 0 (--fix-offset): a metric
-estimator's (pseudo_depth.py --units meters --tag _metric) zero is its own, a is metres per u; the
-relative model's zero is the sky (its raw disparity is 0 there), so b is 0 for it too. Left free, b
-absorbs the flow's noise floor (about 0.35 px of motion where there is none) by putting the far
+On a ground made here (train/g0_selfcheck.py; data/metrics/2026-12-12_D1_g0/synthetic.json) the flow is
+wrong by 0.2 to 0.45 px between 1 and 7 px of motion and collapses beyond 8, and under 1 px a perfect
+picture fails the gate: so the pairs are neighbouring latents at a quarter resolution, and a reading
+whose motion is under 1 px or over 7 is the instrument's, not the scene's.
+(a, b) is searched on a grid and polished (Nelder-Mead). b stays at 0 (the default; --free-offset fits
+it): a metric estimator's (pseudo_depth.py --units meters --tag _metric) zero is its own, a is metres
+per u; the relative model's zero is the sky (its raw disparity is 0 there), so b is 0 for it too. Left
+free, b absorbs the flow's noise floor (about 0.35 px of motion where there is none) by putting the far
 content nearer, and the fit lands on a depth map about twice as flat as the truth (test_flow_units.py).
 
 The gate is G0 of docs/深度条件训练方案.md: the score at most GATE_SCORE, and at most CONTROL_RATIO of
@@ -62,9 +64,9 @@ import cv2  # noqa: E402
 
 from depth_units import SCALE_RISE_MIN, SCALE_STEPS, SKY, TRIM, between, camera_height, chain, sample  # noqa: E402
 
-SCALE = 0.25                        # the resolution the translating pairs' flow is computed at: the
-                                    # near content of a walk moves 5 to 13 px at half resolution there
-                                    # (the wall), past what the flow gets right
+SCALE = 0.25                        # the resolution the translating pairs' flow is computed at: there the
+                                    # near content of a walk moves 4 to 6 px between neighbouring latents in
+                                    # the wall and stonehenge, inside what the flow gets right (the module)
 TURN_SCALE = 0.125                  # ... and the turning pairs' (see the module)
 PRESET = cv2.DISOPTICAL_FLOW_PRESET_MEDIUM
 FINEST = 1                          # DIS's finest scale: 1 was the most accurate of 1, 2, 3 on the

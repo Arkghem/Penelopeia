@@ -135,6 +135,7 @@ class Trainer:
         if checkpoint:                                             # after init_crossattn_cache, which walks the blocks
             install_checkpointing(model)
         self.t_zero, self.t, self.sigma = sched["t_zero"], sched["t"], sched["sigma_x0"]
+        self.sigma_noise = sched.get("sigma_noise")       # what the engine re-noises with between steps
         self.no_information = torch.zeros(DEPTH_CHANNELS, chunk, lat_h, lat_w, dtype=self.dtype, device=self.device)
         if not (0 < model.sink_size < model.local_attn_size):
             raise ValueError(f"sink {model.sink_size} and window {model.local_attn_size} latents: need 0 < sink < window")
@@ -244,6 +245,33 @@ class Trainer:
                               {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
                               c * self.chunk * self.fs, self.window_tokens)
         return (out.float() - target).square().mean()
+
+    @torch.no_grad()
+    def generate(self, ro: Rollout, c: int, context: int, cond=None, generator=None):
+        """Chunk c denoised from noise the way the engine does it (lingbot_world.py, the loop of
+        generate): each step x0 = x - sigma_x0 * v, and between the steps fresh noise at the next level,
+        x = (1 - sigma_noise) * x0 + sigma_noise * noise. Under the model as it is: eval_adapter.py (G2)
+        runs the same noise through the adapter with one condition or another. Returns the last x0,
+        [16, F, H, W] in the model's dtype."""
+        if self.sigma_noise is None:
+            raise ValueError("the schedule has no sigma_noise: generating needs the engine's own (real_model)")
+        if not 1 <= c < ro.n_chunks:
+            raise ValueError(f"chunk {c} is not in 1..{ro.n_chunks - 1}")
+        self.fill(ro, c, context)
+        self.model.set_condition(ro.cond[c] if cond is None else cond)
+        x = torch.randn(ro.x0[c].shape, dtype=torch.float32, device=self.device, generator=generator)
+        x0 = None
+        with self.autocast():
+            for k in range(len(self.t)):
+                out = dit_forward(self.model, x, self.t[k], self.ctx, ro.y[c],
+                                  {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
+                                  c * self.chunk * self.fs, self.window_tokens)
+                # the real model answers with a batch axis, the tiny one without: keep x's shape
+                x0 = (x.double() - self.sigma[k] * out.double().reshape(x.shape)).to(out.dtype)
+                if k < len(self.t) - 1:
+                    noise = torch.randn(x0.shape, generator=generator, device=x0.device, dtype=x0.dtype)
+                    x = (1 - self.sigma_noise[k]) * x0 + self.sigma_noise[k] * noise
+        return x0
 
     def trainable_parameters(self):
         if hasattr(self.model, "trainable_parameters"):

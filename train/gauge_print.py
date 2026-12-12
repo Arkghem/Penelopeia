@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import glob
 import json
+import os
 import sys
 
 
@@ -68,6 +69,6 @@ if __name__ == "__main__":
     for tag in tags:
         rows = []
         for pattern in sys.argv[1].split():
-            for rec in sorted(glob.glob(pattern)):
+            for rec in sorted(glob.glob(os.path.expanduser(pattern) + "/")):      # directories only
                 rows += show(rec, tag)
         pooled(rows, tag)

@@ -23,7 +23,8 @@ warnings.filterwarnings("ignore", message="CUDA is not available")
 LAT_H, LAT_W, F, N = 4, 6, 4, 12
 IMG_H, IMG_W = LAT_H * 8, LAT_W * 8
 SCHED = dict(t=[torch.tensor([t]) for t in (999, 937, 833, 625)], t_zero=torch.tensor([0]),
-             sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1))   # [i] gives [1, 1, 1, 1], as in the engine
+             sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1),   # [i] gives [1, 1, 1, 1], as in the engine
+             sigma_noise=torch.tensor([0.9375, 0.8333, 0.625]).reshape(3, 1, 1, 1, 1))
 
 
 def noise(c):
@@ -233,6 +234,38 @@ class TestStep(unittest.TestCase):
             tr.loss(self.ro, 0, 0, 1)
         with self.assertRaises(ValueError):
             tr.loss(self.ro, N, 0, 1)
+
+
+class TestGenerate(unittest.TestCase):
+
+    def test_is_the_engine_own_loop_from_a_fresh_cache(self):
+        """generate against the loop written out here: chunks 0..c-1 written on a fresh cache, then the
+        four steps with one generator's noise. c = 3 with 2 chunks of context is filled from the start,
+        which is exact."""
+        tr, ro, c = make_trainer(), make_rollout(), 3
+        mine = tr.generate(ro, c, 2, generator=torch.Generator().manual_seed(7))
+        with torch.no_grad():
+            replay_from_the_start(tr, ro, c)
+            tr.model.set_condition(ro.cond[c])
+            g = torch.Generator().manual_seed(7)
+            x = torch.randn(ro.x0[c].shape, generator=g)
+            for k in range(4):
+                out = dit_forward(tr.model, x, tr.t[k], tr.ctx, ro.y[c], {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]},
+                                  tr.kv, tr.cross, c * tr.chunk * tr.fs, tr.window_tokens)
+                x0 = (x.double() - SCHED["sigma_x0"][k] * out.double()).to(out.dtype)
+                if k < 3:
+                    x = (1 - SCHED["sigma_noise"][k]) * x0 + SCHED["sigma_noise"][k] * torch.randn(x0.shape, generator=g)
+        self.assertEqual(mine.shape, ro.x0[c].shape)
+        self.assertTrue(torch.allclose(mine, x0, atol=1e-5), float((mine - x0).abs().max()))
+
+    def test_the_same_noise_gives_the_same_picture_and_the_condition_changes_it(self):
+        tr, ro = make_trainer(), make_rollout()
+        mine = tr.generate(ro, 3, 2, generator=torch.Generator().manual_seed(7))
+        self.assertTrue(torch.equal(mine, tr.generate(ro, 3, 2, generator=torch.Generator().manual_seed(7))))
+        other = tr.generate(ro, 3, 2, cond=tr.no_information, generator=torch.Generator().manual_seed(7))
+        self.assertFalse(torch.equal(mine, other))
+        with self.assertRaises(ValueError):
+            tr.generate(ro, 0, 2)
 
 
 if __name__ == "__main__":

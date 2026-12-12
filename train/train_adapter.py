@@ -217,6 +217,12 @@ class Sampler:
         item = self.rng.choice(self.block)
         return item, self.cache[item["name"]]
 
+    def release(self):
+        """Drop the cached rollouts: the held-out sampler's would otherwise sit on the device beside the
+        training cache from the first evaluation on, and the card ran out at step 401 of the pilot
+        (2026-12-12: 28.7 GB allocated after an evaluation, 26.2 before)."""
+        self.cache, self.block, self.left = {}, [], 0
+
 
 def real_items(args, device, dtype):
     """One item per usable rollout under --data: its name, its prompt and a loader that puts it on the
@@ -394,6 +400,9 @@ def main(argv=None):
             if args.eval_every and (step % args.eval_every == 0 or step == args.steps):
                 ev = evaluate(trainer, held, args.eval_samples, args.seed * 1000 + 900)
                 prompt = None                                   # the evaluation moved the trainer's text
+                held.release()                                  # ... and its rollouts go, back to the state before it
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
             ev = tuple(mean_over_group(sum(v), len(v), device) for v in ev)
             log.writerow([step, f"{mean:.6g}", opt.param_groups[0]["lr"], f"{rate:.3f}", f"{peak():.2f}",
                           "" if ev[0] is None else f"{ev[0]:.6g}", "" if ev[1] is None else f"{ev[1]:.6g}"])

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""G2 on the real checkpoint: does the adapter follow a depth condition, and does it leave the picture
+alone when the condition agrees with it? (docs/深度条件训练方案.md.) One GPU, a second for the decoder
+if the first is full:
+
+    python train/eval_adapter.py --recording '~/d1/recordings/stonehenge_*' --tag _metric \\
+        --weight ~/d1/runs/pilot/adapter.npy --out ~/d1/eval/g2_pilot.json
+
+A sample is one chunk of one held-out rollout, generated from noise the way the engine does it
+(trainer.Trainer.generate), under the adapter as it is, with one condition or another, from the same
+noise and into the same cache:
+
+    own     the chunk's own labels (they agree with the picture the engine made for that chunk)
+    zero    NO_INFORMATION: with it the adapter is the base model, whatever its weights
+    wall    the own labels with a wall 2 u away over the lower 70 per cent of the rows and the middle
+            half of the columns
+    floor   the own labels with the lower half of the picture 20 u away
+    mirror  the own labels flipped left to right
+
+The last latent's last frame is decoded (the engine's VAE), Depth Anything V2 Small reads its depth
+(the relative model, raw disparity), box-averaged to the latent grid, and that is compared with a
+condition's own inverse depth cell by cell, as a Pearson correlation rho. Per context length:
+
+    base     rho(zero) against the own labels: how well the engine's own picture matches the labels
+    follow   rho(x) - rho(zero), against x's own inverse depth, x one of wall, floor, mirror: does the
+             picture's depth move toward the target? G2: at least +0.10 on one of them
+    keep     rho(depth(own), depth(zero)) and the PSNR between the two frames: does the adapter leave
+             the picture alone when the condition agrees with it? G2: rho at least 0.9
+
+Without --weight the adapter's columns are zero and every row is the base model's.
+Writes the rows and the summary to --out as JSON and prints "G2 {...}".
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import pseudo_depth  # noqa: E402
+from depth_adapter import sequence_condition, to_latent_grid  # noqa: E402
+from trainer import Trainer  # noqa: E402
+
+PERTURBATIONS = ("wall", "floor", "mirror")
+CONDITIONS = ("zero", "own") + PERTURBATIONS
+
+
+def perturbed(q: torch.Tensor, kind: str) -> torch.Tensor:
+    """A chunk's inverse depth [F, H, W] with a target that differs from the picture."""
+    _, h, w = q.shape
+    out = q.clone()
+    if kind == "wall":
+        out[:, int(0.3 * h):, w // 4:3 * w // 4] = 0.5                 # 2 u away
+    elif kind == "floor":
+        out[:, h // 2:, :] = 0.05                                       # 20 u away
+    elif kind == "mirror":
+        out = q.flip(-1)
+    else:
+        raise ValueError(f"no perturbation {kind!r}")
+    return out
+
+
+def conditions(cond: torch.Tensor) -> dict:
+    """cond: a chunk's own condition [4, F, H, W] -> {name: (the condition, the inverse depth it asks for)}."""
+    q = cond[0]
+    out = dict(zero=(torch.zeros_like(cond), q), own=(cond, q))
+    for kind in PERTURBATIONS:
+        out[kind] = (sequence_condition(perturbed(q, kind)), perturbed(q, kind))
+    return out
+
+
+def corr(a: torch.Tensor, b: torch.Tensor) -> float:
+    """Pearson correlation of two maps on the latent grid."""
+    a, b = a.double().flatten(), b.double().flatten()
+    a, b = a - a.mean(), b - b.mean()
+    return float((a * b).sum() / (a.norm() * b.norm()).clamp_min(1e-12))
+
+
+def psnr(a: np.ndarray, b: np.ndarray) -> float:
+    """Of two uint8 frames, in dB."""
+    mse = np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2)
+    return float("inf") if mse == 0 else float(10 * np.log10(255.0 ** 2 / mse))
+
+
+def to_uint8(frame: torch.Tensor) -> np.ndarray:
+    """[3, H, W] float in [-1, 1] -> [H, W, 3] uint8, rounded the way the recorder rounds."""
+    return ((frame.permute(1, 2, 0).double() + 1) * 127.5).round_().clamp_(0, 255).to(torch.uint8).numpy()
+
+
+def load_weights(model, path: str) -> None:
+    """The depth columns from an adapter .npz (DepthAdapter.save), a run's state.pt (the trainer's
+    checkpoint: weight and optimizer) or a plain .npy (train_adapter.py --dump-weight)."""
+    path = Path(path).expanduser()
+    if path.suffix == ".npz":
+        model.load(path)
+        return
+    w = torch.load(path, map_location="cpu", weights_only=True)["weight"] if path.suffix == ".pt" \
+        else torch.from_numpy(np.load(path))
+    with torch.no_grad():
+        model.depth_weight.copy_(w.to(model.depth_weight.device))
+
+
+def build_decoder(ckpt_dir, assets_dir, device):
+    """The engine's decoder, not compiled (as train/check_x0.py has it)."""
+    from lingbot.models.lingbot_world.vae import FusedDecoder
+    from lingbot.pipelines.lingbot_world import _resolve_asset_path
+    from lingbot.registry import DEFAULT_MODEL, MODELS
+    from wan.configs import WAN_CONFIGS
+    from wan.modules.vae2_1 import Wan2_1_VAE
+    cfg = WAN_CONFIGS[MODELS[DEFAULT_MODEL]["task"]]
+    vae = Wan2_1_VAE(vae_pth=_resolve_asset_path(cfg.vae_checkpoint, ckpt_dir, assets_dir),
+                     dtype=torch.float, device=device)
+    return FusedDecoder(vae, compile_mode=None)
+
+
+def decode_last(x0: torch.Tensor, decoder, device, dtype) -> np.ndarray:
+    """The chunk's last latent's last frame, [H, W, 3] uint8. The decoder is causal in time, so the
+    chunk's latents are decoded in order from a fresh state."""
+    state, frames = None, None
+    for i in range(x0.shape[1]):
+        frames, state = decoder.decode_step(x0[:, i:i + 1].to(device=device, dtype=dtype), state)
+    return to_uint8(frames.float()[:, -1].cpu())
+
+
+def summarize(rows: list) -> dict:
+    """Per context length: base, own, follow per perturbation, keep."""
+    def stats(values):
+        v = sorted(x for x in values if x is not None and np.isfinite(x))
+        if not v:
+            return None
+        return dict(n=len(v), median=round(float(np.median(v)), 4), p10=round(v[len(v) // 10], 4),
+                    p90=round(v[min(len(v) - 1, 9 * len(v) // 10)], 4))
+
+    out = {}
+    for context in sorted({r["context"] for r in rows}):
+        group = [r for r in rows if r["context"] == context]
+        out[context] = dict(
+            base=stats(r["rho"].get("zero") for r in group), own=stats(r["rho"].get("own") for r in group),
+            follow={kind: stats(r["rho"][kind] - r["rho"]["zero"] for r in group
+                                if kind in r["rho"] and "zero" in r["rho"])
+                    for kind in PERTURBATIONS if any(kind in r["rho"] for r in group)},
+            keep_rho=stats(r.get("keep_rho") for r in group),
+            keep_psnr_db=stats(r.get("keep_psnr_db") for r in group))
+    return out
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p.add_argument("--recording", nargs="+", required=True, help="held-out recordings (directories or globs)")
+    p.add_argument("--tag", default="", help="the label set and gauge the model was trained on "
+                   "(train_adapter.py --depth-tag)")
+    p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
+    p.add_argument("--out", required=True, help="the JSON to write")
+    p.add_argument("--samples", type=int, default=32, help="chunks to generate from, over all the rollouts")
+    p.add_argument("--chunks-per-rollout", type=int, default=2, help="chunks per rollout, spread over it")
+    p.add_argument("--cache-rollouts", type=int, default=3, help="whole rollouts on the device at a time")
+    p.add_argument("--contexts", default="0,full", help="rolling context before the chunk, in chunks, or 'full'")
+    p.add_argument("--conditions", default=",".join(CONDITIONS))
+    p.add_argument("--gpu", type=int, default=0)
+    p.add_argument("--decoder-gpu", type=int, default=None, help="another GPU for the VAE; default the same")
+    p.add_argument("--estimator-dir", default="~/models/Depth-Anything-V2-Small-hf")
+    p.add_argument("--gate-score", type=float, default=None, help="as train_adapter.py")
+    p.add_argument("--holdout-every", type=int, default=1,
+                   help="evaluate only every n-th rollout, the same ones train_adapter.py holds out")
+    p.add_argument("--local-attn-size", type=int, default=18)
+    p.add_argument("--sink-size", type=int, default=6)
+    p.add_argument("--seed", type=int, default=0)
+    return p.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    args.data, args.depth, args.depth_tag = args.recording, "gauge", args.tag
+    device = torch.device("cuda", args.gpu)
+    torch.cuda.set_device(device)
+    decoder_device = torch.device("cuda", args.decoder_gpu if args.decoder_gpu is not None else args.gpu)
+    import train_adapter
+    from PIL import Image
+
+    setup = train_adapter.real_model(args, device.index)
+    model, dtype = setup["model"], setup["dtype"]
+    if args.weight:
+        load_weights(model, args.weight)
+    items, (lat_h, lat_w) = train_adapter.real_items(args, device, dtype)
+    items = items[::args.holdout_every] if args.holdout_every > 1 else items      # as the trainer's split
+    if not items:
+        sys.exit(f"no calibrated rollout under {args.recording}")
+    texts = {}
+    for item in items:
+        if item["prompt"] not in texts:
+            path = train_adapter.text_file(item["prompt"], setup["assets_dir"])
+            if not path.is_file():
+                sys.exit(f"no T5 embedding for {item['prompt']!r} ({path}): train_adapter.py --encode-only once")
+            texts[item["prompt"]] = torch.load(path, map_location="cpu", weights_only=True)[0].to(device)
+        item["text"] = texts[item["prompt"]]
+    trainer = Trainer(model, items[0]["text"], setup["sched"], lat_h, lat_w, checkpoint=False, dtype=dtype,
+                      device=device, autocast=lambda: torch.amp.autocast("cuda", dtype=torch.bfloat16))
+    estimator_dir = Path(args.estimator_dir).expanduser()
+    if not estimator_dir.is_dir():
+        estimator_dir = pseudo_depth.fetch(pseudo_depth.MODEL, estimator_dir.parent)
+    estimator = pseudo_depth.DepthEstimator(estimator_dir, device)
+    ckpt_dir, assets_dir = train_adapter.engine_dirs()
+    decoder = build_decoder(ckpt_dir, assets_dir, decoder_device)
+    contexts = [trainer.full_context if c.strip() == "full" else int(c) for c in args.contexts.split(",")]
+    names = [c for c in args.conditions.split(",") if c]
+    if [n for n in names if n not in CONDITIONS]:
+        sys.exit(f"--conditions: each one of {CONDITIONS}")
+    full = trainer.full_context
+
+    records, prompt, si = [], None, 0
+    with torch.no_grad():
+        for b0 in range(0, len(items), args.cache_rollouts):
+            block = items[b0:b0 + args.cache_rollouts]
+            for item in block:
+                item["rollout"] = item["load"]()
+            for sweep in range(args.chunks_per_rollout):
+                for item in block:
+                    if si >= args.samples:
+                        break
+                    ro = item["rollout"]
+                    c = 1 + sweep * (ro.n_chunks - 1) // args.chunks_per_rollout
+                    if item["prompt"] != prompt:
+                        trainer.set_text(item["text"])
+                        prompt = item["prompt"]
+                    conds = conditions(ro.cond[c])
+                    for context in contexts:
+                        label = "full" if context == full else context
+                        rec = dict(item=item["name"], chunk=c, context=label, rho={})
+                        depth, frames = {}, {}
+                        for name in names:
+                            gen = torch.Generator(device=device).manual_seed(args.seed * 1000003 + si)
+                            x0 = trainer.generate(ro, c, context, cond=conds[name][0], generator=gen)
+                            frames[name] = decode_last(x0, decoder, decoder_device, dtype)
+                            depth[name] = to_latent_grid(torch.from_numpy(
+                                estimator([Image.fromarray(frames[name])])[0])).to(device)      # [lat_h, lat_w]
+                            rec["rho"][name] = round(corr(depth[name], conds[name][1][-1]), 4)
+                        if "own" in depth and "zero" in depth:
+                            rec["keep_rho"] = round(corr(depth["own"], depth["zero"]), 4)
+                            rec["keep_psnr_db"] = round(psnr(frames["own"], frames["zero"]), 2)
+                        records.append(rec)
+                    si += 1
+                    print(f"{si}/{args.samples}: {item['name']} chunk {c} " +
+                          " ".join(f"{r['context']}:{r['rho'].get('zero')}/{r['rho'].get('own')}"
+                                   for r in records[-len(contexts):]), flush=True)
+            for item in block:
+                del item["rollout"]
+            torch.cuda.empty_cache()
+            if si >= args.samples:
+                break
+    summary = summarize(records)
+    out = Path(args.out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(dict(args=vars(args), weight=args.weight, summary=summary, rows=records), indent=1))
+    print("G2 " + json.dumps(summary), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
