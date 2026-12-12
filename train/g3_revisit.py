@@ -216,6 +216,8 @@ def parse_args(argv=None):
     p.add_argument("--recording", nargs="+", required=True, help="recordings of a revisit route (lookaway, return, lookback, walkback)")
     p.add_argument("--tag", default="", help="the label set and gauge the model was trained on")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
+    p.add_argument("--entry", choices=("patch", "cam"), default="patch",
+                   help="the entry the adapter was trained for (train_adapter.py --entry)")
     p.add_argument("--alpha", type=float, default=1.0, help="the condition's strength (eval_adapter.py --alpha)")
     p.add_argument("--save-frames", default=None, help="directory: <sample>_<rollout>_c<chunk>_<context>/")
     p.add_argument("--out", required=True, help="the JSON to write")

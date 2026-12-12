@@ -13,6 +13,9 @@ steps and at the end, state.pt to resume from. Every process writes its own trai
 per --log-every steps) and samples_rankN.csv (every sample: rollout, chunk, context, noise level, blanked,
 wrong context).
 
+--entry says where the condition enters the DiT: at layer 0 beside the start image (patch, the default) or
+beside the camera numbers, through every block's camera FiLM (cam, depth_adapter.py).
+
 Each process holds the frozen DiT (nothing else of the pipeline: the prompts' T5 embeddings are read
 from the pipeline's on-disk cache, which the recorder fills; --encode-only fills it by hand), its caches
 and a few whole rollouts (x0, camera, depth, and the
@@ -51,7 +54,7 @@ if str(HERE) not in sys.path:
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from depth_adapter import DEPTH_CHANNELS, DepthAdapter, zero_region  # noqa: E402
+from depth_adapter import ENTRIES, attach, zero_region  # noqa: E402
 from trainer import Trainer  # noqa: E402
 
 ENGINE_STEPS = (0, 250, 500, 750)       # the four denoising steps the engine runs for every chunk
@@ -63,6 +66,9 @@ def parse_args(argv=None):
     p.add_argument("--data", nargs="*", default=[], help="recordings (directories or globs) with the D1 extras")
     p.add_argument("--out", required=True, help="run directory")
     p.add_argument("--steps", type=int, default=40000, help="optimiser steps; each process adds one sample a step")
+    p.add_argument("--entry", choices=ENTRIES, default="patch",
+                   help="where the depth condition enters the DiT: patch, beside the start image at layer 0 "
+                        "(D1); cam, beside the camera numbers, through every block's camera FiLM (D1-d)")
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=0.0)
     p.add_argument("--clip", type=float, default=0.0, help="gradient-norm clip; 0 is off")
@@ -176,7 +182,7 @@ def real_model(args, device_id):
     scheduler.set_timesteps(cfg.num_train_timesteps, shift=5.0)
     sched = LingBotWorldPipeline._schedule(                    # a method that reads self.scheduler and self.device only
         SimpleNamespace(scheduler=scheduler, device=device), scheduler.timesteps[list(ENGINE_STEPS)])
-    return dict(model=DepthAdapter(dit), sched=sched, dtype=torch.bfloat16, assets_dir=assets_dir)
+    return dict(model=attach(dit, args.entry), sched=sched, dtype=torch.bfloat16, assets_dir=assets_dir)
 
 
 def text_file(prompt, assets_dir):
@@ -195,11 +201,11 @@ def encode_prompts(prompts, args):
     pipe._encode_prompts(sorted(set(prompts)))
 
 
-def tiny_setup():
+def tiny_setup(entry="patch"):
     from engine_lite import tiny_model
     sched = dict(t=[torch.tensor([t]) for t in (999, 937, 833, 625)], t_zero=torch.tensor([0]),
                  sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1))
-    return dict(model=DepthAdapter(tiny_model().eval().requires_grad_(False)), sched=sched, lat_h=4, lat_w=6,
+    return dict(model=attach(tiny_model().eval().requires_grad_(False), entry), sched=sched, lat_h=4, lat_w=6,
                 dtype=torch.float32, pipe=None)
 
 
@@ -350,7 +356,7 @@ def main(argv=None):
         encode_prompts(prompts, args)
         print(f"encoded {len(set(prompts))} prompts", flush=True)
         return 0
-    setup = tiny_setup() if args.tiny else real_model(args, device.index or 0)
+    setup = tiny_setup(args.entry) if args.tiny else real_model(args, device.index or 0)
     model, dtype = setup["model"], setup["dtype"]
     params = model.trainable_parameters()
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=args.weight_decay)

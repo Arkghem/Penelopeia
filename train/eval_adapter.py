@@ -51,7 +51,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import pseudo_depth  # noqa: E402
-from depth_adapter import sequence_condition, to_latent_grid  # noqa: E402
+from depth_adapter import ENTRIES, sequence_condition, to_latent_grid  # noqa: E402
 from trainer import Trainer  # noqa: E402
 
 PERTURBATIONS = ("wall", "floor", "mirror", "layout")
@@ -123,6 +123,9 @@ def load_weights(model, path: str) -> None:
         return
     w = torch.load(path, map_location="cpu", weights_only=True)["weight"] if path.suffix == ".pt" \
         else torch.from_numpy(np.load(path))
+    if tuple(w.shape) != tuple(model.depth_weight.shape):     # the two entries' weights have different shapes
+        raise ValueError(f"{path} holds the {type(model).read_entry(path)} entry's weights {tuple(w.shape)}; the "
+                         f"model carries the {model.ENTRY} entry's (eval_adapter.py --entry)")
     with torch.no_grad():
         model.depth_weight.copy_(w.to(model.depth_weight.device))
 
@@ -190,6 +193,9 @@ def parse_args(argv=None):
     p.add_argument("--tag", default="", help="the label set and gauge the model was trained on "
                    "(train_adapter.py --depth-tag)")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
+    p.add_argument("--entry", choices=ENTRIES, default="patch",
+                   help="the entry the adapter was trained for (train_adapter.py --entry): the same four channels, "
+                        "entering beside the start image (patch) or beside the camera numbers (cam)")
     p.add_argument("--save-frames", default=None,
                    help="directory for the decoded frames, <sample>_<rollout>_c<chunk>_<context>/: "
                         "<condition>.jpg, depth_<condition>.png (what the estimator read from it), "

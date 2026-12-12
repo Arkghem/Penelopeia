@@ -39,6 +39,7 @@ SCALE=${SCALE:-1}          # the rolling context's values times this before a pi
                            # --context-scale): how much of the picture is the context's doing. Not 1: no latent-map
                            # pictures, and the files end _s<SCALE>
 LATENT=${LATENT:-1}        # 0: not the two pictures with the first visit's latents in the window (g3_revisit.py --no-latent-map)
+ENTRY=${ENTRY:-patch}      # the adapters' entry (g3_revisit.py --entry): patch (D1) or cam (D1-d, train/pilot_cam.sh)
 declare -A RECORDINGS=(
   [wall_lookback]="$R/wall_lookback_s106 $R/wall_lookback_s118 --holdout-every 6"
   [wall_walkback]="$R/wall_walkback_s125 --holdout-every 6"
@@ -52,7 +53,7 @@ declare -A RECORDINGS=(
   [stonehenge_return]="$R/stonehenge_return_s126 --holdout-every 2"
 )
 mkdir -p "$EVAL"
-echo "G3 on GPU $GPU: weights $WEIGHTS, sets $SETS, context scale $SCALE, latent map $LATENT  ($(date -u +%H:%M:%S))"
+echo "G3 on GPU $GPU: weights $WEIGHTS, entry $ENTRY, sets $SETS, context scale $SCALE, latent map $LATENT  ($(date -u +%H:%M:%S))"
 
 if [ "$MAPS" = 1 ]; then
   for name in $SETS; do
@@ -78,7 +79,7 @@ for weight in $WEIGHTS; do
     extra=(--context-scale "$SCALE")
     [ "$LATENT" = 0 ] && extra+=(--no-latent-map)
     CUDA_VISIBLE_DEVICES=$GPU python train/g3_revisit.py --recording ${RECORDINGS[$name]} --tag _metric \
-        --gate-score "$GATE" --weight "$weight" --alpha "$ALPHA" --contexts "$CONTEXTS" "${frames[@]}" "${extra[@]}" \
+        --gate-score "$GATE" --weight "$weight" --entry "$ENTRY" --alpha "$ALPHA" --contexts "$CONTEXTS" "${frames[@]}" "${extra[@]}" \
         --out "$out" > "${out%.json}.log" 2>&1
     echo "  g3_${w}_${name}: exit $?  ($(date -u +%H:%M:%S))"
     grep -a "^G3 " "${out%.json}.log" | cut -c1-1500 | sed "s|^|g3_${w}_${name}: |"

@@ -19,7 +19,8 @@ import torch.nn as nn
 
 warnings.filterwarnings("ignore", message="CUDA is not available")   # the engine's autocast('cuda') on a CPU
 
-from depth_adapter import (DEPTH_CHANNELS, Q_MAX, DepthAdapter, OuterDepthAdapter, depth_channels, sequence_condition,
+from depth_adapter import (CAMERA_CONTROL_DIM, DEPTH_CHANNELS, Q_MAX, CamDepthAdapter, DepthAdapter, OuterDepthAdapter,
+                           SplitPatchEmbedding, attach, cam_condition, depth_channels, sequence_condition,
                            to_latent_grid, zero_region)
 from engine_lite import dit_forward, init_text, make_caches, plucker, tiny_model
 
@@ -344,6 +345,259 @@ class TestDepthFunctions(unittest.TestCase):
         self.assertFalse(torch.equal(answer(outer), answer(rg.m)))
         outer.scale = 0.0
         self.assertTrue(torch.equal(answer(outer), answer(rg.m)))
+
+class TestCamAdapter(unittest.TestCase):
+    """The same condition through the camera pathway (entry="cam"). The promises are DepthAdapter's; the new
+    ones are that the condition travels beside the camera numbers in the order the DiT reads them, reaches
+    every block's camera FiLM, and leaves y alone."""
+
+    def setUp(self):
+        self.rg = Rig()
+        self.cam = self.rg.cond["c2ws_plucker_emb"][0]           # [1, 384, F, H, W]
+
+    def predicted(self, adapter, rg, cond, c=1, upto=None, scale=1.0):
+        """Chunk c predicted with chunks 0..upto-1 in its cache, written with no information; cond is the
+        condition of the predicted chunk [4, F, H, W] (an adapter a step is taken on has its own Rig)."""
+        adapter.scale = scale
+        kv, cross = rg.caches()
+        adapter.set_condition(NO_INFORMATION)
+        rg.fill(adapter, kv, cross, c if upto is None else upto)
+        adapter.set_condition(cond)
+        return rg.run(adapter, c, kv, cross)
+
+    def test_starts_at_the_base_model(self):
+        rg = self.rg
+        adapter = CamDepthAdapter(rg.m)
+        self.assertEqual(tuple(adapter.depth_weight.shape), (rg.m.dim, DEPTH_CHANNELS * 4))
+        self.assertEqual(adapter.depth_weight.count_nonzero().item(), 0)
+        self.assertIsNone(adapter.base.patch_embedding_wancamctrl.depth_linear.bias)
+        self.assertIsInstance(rg.m.patch_embedding, nn.Conv3d)   # the patch entry's place is not touched
+        self.assertTrue(torch.equal(conditioned(adapter, rg, some_depth()), rg.base_output()))
+
+    def test_the_weights_are_float32_on_the_base_device_whatever_the_base_dtype(self):
+        m = tiny_model().eval().requires_grad_(False).to(torch.float64)
+        adapter = CamDepthAdapter(m)
+        frozen = m.patch_embedding_wancamctrl.base_linear.weight
+        self.assertEqual((adapter.depth_weight.device, adapter.depth_weight.dtype), (frozen.device, torch.float32))
+        self.assertTrue(adapter.depth_weight.requires_grad)
+        self.assertEqual((frozen.dtype, frozen.requires_grad), (torch.float64, False))
+        self.assertEqual(adapter.trainable_parameters(), [adapter.depth_weight])
+
+    def test_the_numbers_sit_beside_the_camera_s_in_the_order_the_dit_reads_them(self):
+        """Every number of the condition holds its own (channel, place). The DiT's own rearrange
+        (transformer.py, forward) makes a token's vector: its 1536 camera numbers, then for each depth
+        channel in turn its four cells, rows then columns."""
+        from einops import rearrange
+        cond = torch.arange(DEPTH_CHANNELS).view(-1, 1, 1, 1).float() * 100 \
+            + torch.arange(F * LAT_H * LAT_W).reshape(1, F, LAT_H, LAT_W).float()      # 100 c + place: all distinct
+        tokens = rearrange(cam_condition(self.cam, cond), "1 c (f c1) (h c2) (w c3) -> 1 (f h w) (c c1 c2 c3)",
+                           c1=1, c2=2, c3=2)[0]
+        n = CAMERA_CONTROL_DIM * 64 * 4
+        self.assertEqual(tuple(tokens.shape), (F * LAT_H * LAT_W // 4, n + 16))
+        self.assertTrue(torch.equal(tokens[:, :n], rearrange(self.cam, "1 c (f c1) (h c2) (w c3) -> 1 (f h w) (c c1 c2 c3)",
+                                                             c1=1, c2=2, c3=2)[0]))             # the camera as it was
+        for f in range(F):
+            for h in range(LAT_H // 2):
+                for w in range(LAT_W // 2):
+                    want = [float(cond[c, f, 2 * h + r, 2 * w + k])
+                            for c in range(DEPTH_CHANNELS) for r in range(2) for k in range(2)]
+                    self.assertEqual(tokens[f * (LAT_H // 2) * (LAT_W // 2) + h * (LAT_W // 2) + w, n:].tolist(), want)
+
+    def test_no_information_is_the_base_model_whatever_the_weights(self):
+        rg = self.rg
+        expected = rg.base_output()
+        adapter = random_depth_weights(CamDepthAdapter(rg.m))
+        self.assertTrue(torch.equal(self.predicted(adapter, rg, NO_INFORMATION), expected))
+        adapter.clear()                       # no condition set at all: the camera tensor goes straight through
+        kv, cross = rg.caches()
+        rg.fill(adapter, kv, cross, 1)
+        self.assertTrue(torch.equal(rg.run(adapter, 1, kv, cross), expected))
+        all_sky = sequence_condition(torch.zeros(F, LAT_H, LAT_W))
+        self.assertTrue(torch.equal(all_sky[1], torch.ones(F, LAT_H, LAT_W)))     # as in the patch entry:
+        self.assertFalse(torch.equal(self.predicted(adapter, rg, all_sky), expected))   # q = 0 is a statement
+
+    def test_scale_zero_is_the_base_model(self):
+        rg = self.rg
+        base = rg.base_output()
+        adapter = random_depth_weights(CamDepthAdapter(rg.m))
+        depth = sequence_condition(some_depth())
+        self.assertTrue(torch.equal(self.predicted(adapter, rg, depth, scale=0.0), base))
+        one = self.predicted(adapter, rg, depth, scale=1.0)
+        self.assertFalse(torch.equal(one, base))
+        self.assertFalse(torch.equal(self.predicted(adapter, rg, depth, scale=2.0), one))
+        with self.assertRaises(ValueError):                 # a condition not laid out on the camera's grid
+            self.predicted(adapter, rg, torch.zeros(DEPTH_CHANNELS, F + 1, LAT_W))
+
+    def test_the_condition_reaches_every_block_and_leaves_y_alone(self):
+        """Hooks on the frozen model, on three runs from the same base weights: what patch_embedding is
+        given, and what every block's cam_scale_layer and cam_shift_layer answer (the context chunk and
+        the predicted chunk, so twice each)."""
+
+        def record(q, trained):
+            rg = Rig()
+            adapter = random_depth_weights(CamDepthAdapter(rg.m)) if trained else CamDepthAdapter(rg.m)
+            seen = dict(y=[], cam=[])
+            handles = [rg.m.patch_embedding.register_forward_pre_hook(lambda m, a: seen["y"].append(a[0].detach().clone()))]
+            for block in rg.m.blocks:
+                for name in ("cam_scale_layer", "cam_shift_layer"):
+                    handles.append(getattr(block, name).register_forward_hook(lambda m, i, o: seen["cam"].append(o.detach().clone())))
+            try:
+                self.predicted(adapter, rg, q)
+            finally:
+                for h in handles:
+                    h.remove()
+            return seen
+
+        depth = sequence_condition(some_depth())
+        blind, zero, trained = record(NO_INFORMATION, False), record(depth, False), record(depth, True)
+        self.assertEqual((len(blind["y"]), len(blind["cam"])), (2, 4 * Rig().m.num_layers))
+        self.assertEqual(tuple(blind["y"][1].shape), (1, 16 + 20, F, LAT_H, LAT_W))
+        self.assertTrue(all(torch.equal(a, b) for a, b in zip(zero["cam"], blind["cam"])))      # zero weights: the base, bit for bit
+        self.assertTrue(all(torch.equal(a, b) for a, b in zip(trained["y"], blind["y"])))       # y is not where it goes
+        half = len(blind["cam"]) // 2                     # the context chunk's answers, then the predicted chunk's
+        self.assertTrue(all(torch.equal(a, b) for a, b in zip(trained["cam"][:half], blind["cam"][:half])))
+        self.assertTrue(all(not torch.equal(a, b) for a, b in zip(trained["cam"][half:], blind["cam"][half:])))
+
+    def test_gradient_lands_on_the_depth_weights_only(self):
+        rg = self.rg
+        adapter = random_depth_weights(CamDepthAdapter(rg.m))
+        out = conditioned(adapter, rg, some_depth(), c=2, upto=2)    # a cache that already rolled once
+        out.square().mean().backward()
+        grad = adapter.depth_weight.grad
+        self.assertIsNotNone(grad)
+        self.assertTrue(bool(torch.isfinite(grad).all()))
+        self.assertGreater(grad.abs().sum().item(), 0.0)
+        self.assertEqual(sum(p.grad is not None for p in adapter.parameters()), 1)
+
+    def test_split_linear_equals_one_widened_linear(self):
+        rg = self.rg
+        adapter = random_depth_weights(CamDepthAdapter(rg.m))
+        out = conditioned(adapter, rg, some_depth())
+        weight, bias = adapter.widened_weights()
+        self.assertEqual(tuple(weight.shape), (rg.m.dim, 1536 + 16))
+        wide = nn.Linear(weight.shape[1], weight.shape[0])
+        with torch.no_grad():
+            wide.weight.copy_(weight)
+            wide.bias.copy_(bias)
+        base = adapter.restore()
+        base.patch_embedding_wancamctrl = wide
+        with torch.no_grad():                 # the widened Linear takes the 16 numbers for every chunk
+            kv, cross = rg.caches()
+            dit_forward(base, rg.x[0], rg.t_zero, rg.context, rg.y[0],
+                        {"c2ws_plucker_emb": [cam_condition(self.cam, NO_INFORMATION)]}, kv, cross, 0, rg.kv_size)
+            expected = dit_forward(base, rg.x[1], rg.t, rg.context, rg.y[1],
+                                   {"c2ws_plucker_emb": [cam_condition(self.cam, sequence_condition(some_depth()))]},
+                                   kv, cross, F * rg.frame_seqlen, rg.kv_size)
+        self.assertTrue(torch.allclose(out, expected, rtol=1e-4, atol=1e-6))
+
+    def test_save_and_load_round_trip_and_the_two_entries_do_not_mix(self):
+        rg = self.rg
+        adapter = random_depth_weights(CamDepthAdapter(rg.m))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            adapter.save(d / "cam.npz", source="unit test")
+            with np.load(d / "cam.npz") as data:
+                self.assertEqual(data["weight"].shape, (rg.m.dim, DEPTH_CHANNELS * 4))
+                meta = json.loads(str(data["meta"]))
+            self.assertEqual((meta["entry"], meta["base_inputs"]), ("cam", 1536))
+            other = CamDepthAdapter(Rig().m)                  # the same seed: the same base weights
+            self.assertEqual(other.load(d / "cam.npz")["source"], "unit test")
+            self.assertTrue(torch.equal(other.depth_weight, adapter.depth_weight))
+            random_depth_weights(DepthAdapter(Rig().m)).save(d / "patch.npz")
+            with self.assertRaises(ValueError):                # the other entry's file, either way round
+                CamDepthAdapter(Rig().m).load(d / "patch.npz")
+            with self.assertRaises(ValueError):
+                DepthAdapter(Rig().m).load(d / "cam.npz")
+            np.save(d / "cam.npy", adapter.depth_weight.detach().numpy())
+            np.save(d / "patch.npy", np.zeros(rg.m.dim * DEPTH_CHANNELS * 4).reshape(rg.m.dim, DEPTH_CHANNELS, 1, 2, 2))
+            self.assertEqual([DepthAdapter.read_entry(d / f"{e}.{s}") for e, s in
+                              (("cam", "npz"), ("patch", "npz"), ("cam", "npy"), ("patch", "npy"))],
+                             ["cam", "patch", "cam", "patch"])
+
+    def test_the_entry_is_installed_once_and_the_other_one_still_fits_beside_it(self):
+        m = tiny_model()
+        CamDepthAdapter(m)
+        with self.assertRaises(TypeError):
+            CamDepthAdapter(m)
+        self.assertIsInstance(DepthAdapter(m).base.patch_embedding, SplitPatchEmbedding)
+        with self.assertRaises(ValueError):
+            attach(m, "nope")
+        self.assertEqual([attach(tiny_model(), e).ENTRY for e in ("patch", "cam")], ["patch", "cam"])
+
+    def test_learns_a_target_it_can_represent(self):
+        """The base model with the camera Linear's bias moved. The condition is constant, so the depth
+        weights only have to become that bias: the smallest end-to-end check of the training path, the
+        gradient coming back through every block's camera MLP (the trainer runs them on every forward:
+        cam_cache=None)."""
+        rg = Rig(seed=1)
+        with torch.no_grad():
+            before = rg.base_output()
+            bias = rg.m.patch_embedding_wancamctrl.bias
+            delta = torch.randn(bias.shape, generator=torch.Generator().manual_seed(7)) * 0.5
+            bias.add_(delta)
+            target = rg.base_output()
+            bias.sub_(delta)
+        adapter = CamDepthAdapter(rg.m)
+        cond = torch.zeros(DEPTH_CHANNELS, F, LAT_H, LAT_W)
+        cond[0] = 1.0
+        opt = torch.optim.Adam(adapter.trainable_parameters(), lr=5e-2)
+        losses = []
+        for _ in range(300):
+            kv, cross = rg.caches()
+            adapter.set_condition(NO_INFORMATION)
+            rg.fill(adapter, kv, cross, 1)
+            adapter.set_condition(cond)
+            loss = (rg.run(adapter, 1, kv, cross) - target).square().mean()
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            losses.append(loss.item())
+        initial = (before - target).square().mean().item()
+        self.assertLess(losses[-1], 0.01 * initial, f"loss {losses[0]:.4g} -> {losses[-1]:.4g}, "
+                                                    f"distance before training {initial:.4g}")
+        self.assertTrue(all(p.grad is None for n, p in adapter.named_parameters()
+                            if n != "base.patch_embedding_wancamctrl.depth_linear.weight"))
+
+    def test_around_a_compiled_model(self):
+        rg = Rig(seed=5)
+        top = torch.compile(rg.m, backend="eager")           # the wrapper, without a compiler
+        outer = OuterDepthAdapter(top, entry="cam")
+
+        def answer(model):
+            kv, cross = rg.caches()
+            with torch.no_grad():
+                return rg.run(model, 0, kv, cross)
+
+        self.assertIs(outer.base, rg.m)
+        outer.set_depth(torch.zeros(F, LAT_H, LAT_W))        # zero weights: the base model
+        self.assertTrue(torch.equal(answer(outer), answer(rg.m)))
+        with torch.no_grad():
+            outer.depth_weight.normal_(0, 0.05)
+        outer.set_depth(some_depth())
+        self.assertFalse(torch.equal(answer(outer), answer(rg.m)))
+        outer.scale = 0.0
+        self.assertTrue(torch.equal(answer(outer), answer(rg.m)))
+
+    def test_the_whole_training_loop_on_the_tiny_model(self):
+        import contextlib
+        import io
+        import train_adapter
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            out, dump = d / "run", d / "weight.npy"
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = train_adapter.main(["--tiny", "--entry", "cam", "--out", str(out), "--steps", "8", "--log-every", "4",
+                                           "--eval-every", "4", "--eval-samples", "6", "--save-every", "0", "--dump-weight", str(dump)])
+            self.assertEqual(code, 0)
+            w = np.load(dump)
+            self.assertEqual(w.shape, (tiny_model().dim, DEPTH_CHANNELS * 4))
+            self.assertTrue(bool(np.isfinite(w).all()) and float(np.abs(w).sum()) > 0.0)
+            self.assertEqual(json.loads((out / "config.json").read_text())["args"]["entry"], "cam")
+            with np.load(out / "adapter_final.npz") as data:
+                self.assertEqual(json.loads(str(data["meta"]))["entry"], "cam")
+            log = (out / "train_log_rank0.csv").read_text().splitlines()
+            self.assertEqual([line.split(",")[0] for line in log[1:]], ["4", "8"])
+
 
 if __name__ == "__main__":
     unittest.main()
