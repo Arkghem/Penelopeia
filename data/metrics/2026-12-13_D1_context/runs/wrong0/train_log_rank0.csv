@@ -1,0 +1,2 @@
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information,eval_loss_wrong_context,eval_loss_wrong_context_no_information
+1,0.0584135,0.0,0.354,22.89,0.165753,0.223313,0.27773,0.304803

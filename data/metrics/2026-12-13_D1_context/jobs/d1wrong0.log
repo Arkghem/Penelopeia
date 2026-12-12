@@ -1,0 +1,6 @@
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:204: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+rank 0 of 1: 27 training rollouts per process, 6 held out per process, 24576 trainable parameters
+step 1 loss 0.05841 | 0.35 samples/s per process | peak 22.9 GB | held out, no context: 0.1658 with the condition, 0.2233 without | wrong context: 0.2777 with the condition, 0.3048 without
+done: 1 steps -> /root/d1/runs/wrong0

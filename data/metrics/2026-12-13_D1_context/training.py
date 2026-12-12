@@ -60,7 +60,7 @@ def main():
     for r in runs:
         for e in r["evals"]:
             cell = lambda a, b, c: f"{a:.4f} / {b:.4f} / {c:.2f}" if c is not None else f"{a:.4f} / {b:.4f} / —"
-            lines.append(f"| {LABEL[r['n']]} | {r['p']} | {e['step']} | {cell(e['own'], e['blind'], e['ratio'])} | "
+            lines.append(f"| {LABEL[r['n']]} | {'0' if r['n'] == 0 else r['p']} | {'只读一次' if r['n'] == 0 else e['step']} | {cell(e['own'], e['blind'], e['ratio'])} | "
                          f"{cell(e['wrong_own'], e['wrong_blind'], e['wrong_ratio'])} |")
     (HERE / "training.md").write_text("\n".join(lines) + "\n")
     (HERE / "training.json").write_text(json.dumps(runs, indent=1))

@@ -1,5 +1,31 @@
 [
  {
+  "n": 0,
+  "p": 1e-06,
+  "distance": 8,
+  "lr": 0.0,
+  "drop": 0.6,
+  "steps": 1,
+  "samples": 1,
+  "wrong": 0,
+  "wrong_share": 0.0,
+  "samples_per_s": 0.354,
+  "peak_gb": 22.89,
+  "loss_first": 0.0584135,
+  "loss_last": 0.0584135,
+  "evals": [
+   {
+    "step": 1,
+    "own": 0.165753,
+    "blind": 0.223313,
+    "ratio": 0.7422451894874011,
+    "wrong_own": 0.27773,
+    "wrong_blind": 0.304803,
+    "wrong_ratio": 0.9111786957477452
+   }
+  ]
+ },
+ {
   "n": 1,
   "p": 0.15,
   "distance": 8,

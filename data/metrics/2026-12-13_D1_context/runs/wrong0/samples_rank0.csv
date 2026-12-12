@@ -1,0 +1,2 @@
+step,rollout,chunk,context,sigma_idx,zeroed,wrong_context
+1,wall_lookback_s106/r6,11,3,3,1,0
