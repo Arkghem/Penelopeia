@@ -229,8 +229,9 @@ def card_memory(out: list[str]) -> None:
     out += ["3. memory on the whole card (card_memory.csv, vram_200ms.csv), sampled by nvidia-smi every 200 ms; nothing else was on the pod's card",
             f"  the most any run put there: {peak} MB of {total} MB, {(total - peak) / 1024:.2f} GiB left. Every run does it, the three with the "
             f"stock engine included, in the seconds around its first frame",
-            "  where that peak comes from was not looked into. The pipeline only calls empty_cache() when it offloads the model, which "
-            "play does not, and the recorder never does",
+            "  that peak is G1b's (data/metrics/2026-12-08_G1b_vram/RESULTS.md): every rollout decodes on a new CUDA stream and the allocator cannot "
+            "hand it what the last one freed, so the card climbs until PyTorch flushes its cache to stay alive. The recorder never calls "
+            "empty_cache(); the bridge does at chunk 0 of every rollout and stayed under 24022 MiB in G2. Switch on over the bridge: not measured",
             f"  {LONG}: from its first to its last sample on the plateau, {stretch[0][0][:8]} to {stretch[-1][0][:8]}, there are "
             f"{len(stretch)} samples and {sum(s[1] != plateau for s in stretch)} of them read something else; the card then went to "
             f"{last_run[-1][1]} MB, where it stayed until the process exited (the next rollout had begun)"] + lines + [""]

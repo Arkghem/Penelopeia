@@ -27,7 +27,7 @@
 
 3. memory on the whole card (card_memory.csv, vram_200ms.csv), sampled by nvidia-smi every 200 ms; nothing else was on the pod's card
   the most any run put there: 31904 MB of 32607 MB, 0.69 GiB left. Every run does it, the three with the stock engine included, in the seconds around its first frame
-  where that peak comes from was not looked into. The pipeline only calls empty_cache() when it offloads the model, which play does not, and the recorder never does
+  that peak is G1b's (data/metrics/2026-12-08_G1b_vram/RESULTS.md): every rollout decodes on a new CUDA stream and the allocator cannot hand it what the last one freed, so the card climbs until PyTorch flushes its cache to stay alive. The recorder never calls empty_cache(); the bridge does at chunk 0 of every rollout and stayed under 24022 MiB in G2. Switch on over the bridge: not measured
   r1_on_4093: from its first to its last sample on the plateau, 05:06:26 to 05:10:37, there are 1237 samples and 0 of them read something else; the card then went to 29402 MB, where it stayed until the process exited (the next rollout had begun)
   run            first      last       the most on the card   what it settled on after that (how long)   what it was
   r1_off_361     04:52:31  04:54:34   31832 MB at 04:53:48   19974 MB for 13 s                     361 frames, switch off
