@@ -1,0 +1,121 @@
+{
+ "scene": "lake",
+ "seed": 42,
+ "chunks": 12,
+ "contexts": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "rows": [
+  {
+   "chunk": 1,
+   "trainer_ctx0": 0.0,
+   "trainer_ctx1": 0.0,
+   "trainer_ctx2": 0.0,
+   "trainer_ctx3": 0.0,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 2,
+   "trainer_ctx0": 0.19573333859443665,
+   "trainer_ctx1": 0.0,
+   "trainer_ctx2": 0.0,
+   "trainer_ctx3": 0.0,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 3,
+   "trainer_ctx0": 0.4291158616542816,
+   "trainer_ctx1": 0.04095347970724106,
+   "trainer_ctx2": 0.0,
+   "trainer_ctx3": 0.0,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 4,
+   "trainer_ctx0": 0.46750113368034363,
+   "trainer_ctx1": 0.06816794723272324,
+   "trainer_ctx2": 0.01722862385213375,
+   "trainer_ctx3": 0.0,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 5,
+   "trainer_ctx0": 0.6511619091033936,
+   "trainer_ctx1": 0.049309954047203064,
+   "trainer_ctx2": 0.024596385657787323,
+   "trainer_ctx3": 0.005729106720536947,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 6,
+   "trainer_ctx0": 0.6042539477348328,
+   "trainer_ctx1": 0.07025821506977081,
+   "trainer_ctx2": 0.025869419798254967,
+   "trainer_ctx3": 0.011342528276145458,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 7,
+   "trainer_ctx0": 0.6482146382331848,
+   "trainer_ctx1": 0.0352417454123497,
+   "trainer_ctx2": 0.017277125269174576,
+   "trainer_ctx3": 0.006883205845952034,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 8,
+   "trainer_ctx0": 0.6132568717002869,
+   "trainer_ctx1": 0.1046481505036354,
+   "trainer_ctx2": 0.05170566588640213,
+   "trainer_ctx3": 0.021987007930874825,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 9,
+   "trainer_ctx0": 0.6515172719955444,
+   "trainer_ctx1": 0.09066716581583023,
+   "trainer_ctx2": 0.04978775978088379,
+   "trainer_ctx3": 0.020139461383223534,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 10,
+   "trainer_ctx0": 0.6629573702812195,
+   "trainer_ctx1": 0.08596547693014145,
+   "trainer_ctx2": 0.026696255430579185,
+   "trainer_ctx3": 0.016994642093777657,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  },
+  {
+   "chunk": 11,
+   "trainer_ctx0": 0.6733385920524597,
+   "trainer_ctx1": 0.11142941564321518,
+   "trainer_ctx2": 0.0466347336769104,
+   "trainer_ctx3": 0.017132339999079704,
+   "control": 0.0,
+   "control_max_abs": 0.0
+  }
+ ],
+ "adapter": {
+  "chunk": 1,
+  "random_weights_zero_condition": 0.0,
+  "random_weights_condition": 0.07675915956497192
+ },
+ "trainable_parameters": 24576,
+ "control_max": 0.0,
+ "trainer_full_context_max_exact_path": 0.0,
+ "trainer_full_context_max_truncated": 0.021987007930874825
+}

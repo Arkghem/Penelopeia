@@ -23,7 +23,12 @@ DIR=${DIR:-/root/g1}
 STALL_MIN=${STALL_MIN:-12}
 INTERVAL=${INTERVAL:-30}
 
-ssh_pod() { ssh -o BatchMode=yes -o ConnectTimeout=20 ${POD_PORT:+-p "$POD_PORT"} "$POD" "$@"; }
+# One TCP connection, reused: the daily pod's gateway closes new connections when they come too fast
+# (2026-12-12: three within a minute got "Connection closed" for some minutes after). The socket lives
+# in /tmp and is hashed per pod; it goes away CONTROL_PERSIST seconds after the last use.
+CONTROL_PERSIST=${CONTROL_PERSIST:-900}
+ssh_pod() { ssh -o BatchMode=yes -o ConnectTimeout=20 -o ControlMaster=auto -o "ControlPersist=$CONTROL_PERSIST" \
+    -o "ControlPath=/tmp/ssh-penelopeia-%C" ${POD_PORT:+-p "$POD_PORT"} "$POD" "$@"; }
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 case "${1:-}" in
