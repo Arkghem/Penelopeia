@@ -35,6 +35,10 @@ GATE=${GATE:-0.6}
 MAPS=${MAPS:-0}
 ALPHA=${ALPHA:-1}          # the condition's strength (g3_revisit.py --alpha); not 1: the files end _a<ALPHA>
 CONTEXTS=${CONTEXTS:-0,full}   # the context lengths to read (g3_revisit.py --contexts)
+SCALE=${SCALE:-1}          # the rolling context's values times this before a picture is generated (g3_revisit.py
+                           # --context-scale): how much of the picture is the context's doing. Not 1: no latent-map
+                           # pictures, and the files end _s<SCALE>
+LATENT=${LATENT:-1}        # 0: not the two pictures with the first visit's latents in the window (g3_revisit.py --no-latent-map)
 declare -A RECORDINGS=(
   [wall_lookback]="$R/wall_lookback_s106 $R/wall_lookback_s118 --holdout-every 6"
   [wall_walkback]="$R/wall_walkback_s125 --holdout-every 6"
@@ -48,7 +52,7 @@ declare -A RECORDINGS=(
   [stonehenge_return]="$R/stonehenge_return_s126 --holdout-every 2"
 )
 mkdir -p "$EVAL"
-echo "G3 on GPU $GPU: weights $WEIGHTS, sets $SETS  ($(date -u +%H:%M:%S))"
+echo "G3 on GPU $GPU: weights $WEIGHTS, sets $SETS, context scale $SCALE, latent map $LATENT  ($(date -u +%H:%M:%S))"
 
 if [ "$MAPS" = 1 ]; then
   for name in $SETS; do
@@ -65,13 +69,16 @@ for weight in $WEIGHTS; do
     adapter_*) [ "$(dirname "$weight")" != "." ] && w=$(basename "$(dirname "$weight")")_${w#adapter_} ;;
   esac
   [ "$ALPHA" != 1 ] && w="${w}_a$ALPHA"            # another strength of the condition: its own evaluations
+  [ "$SCALE" != 1 ] && w="${w}_s$SCALE"            # a quieter context: its own evaluations too
   for name in $SETS; do
     out="$EVAL/g3_${w}_${name}.json"
     if [ "$SKIP" = 1 ] && [ -s "$out" ]; then echo "  g3_${w}_${name}: already there"; continue; fi
     frames=()
     [ "$FRAMES" = 1 ] && frames=(--save-frames "$EVAL/frames/g3_${w}_${name}")
+    extra=(--context-scale "$SCALE")
+    [ "$LATENT" = 0 ] && extra+=(--no-latent-map)
     CUDA_VISIBLE_DEVICES=$GPU python train/g3_revisit.py --recording ${RECORDINGS[$name]} --tag _metric \
-        --gate-score "$GATE" --weight "$weight" --alpha "$ALPHA" --contexts "$CONTEXTS" "${frames[@]}" \
+        --gate-score "$GATE" --weight "$weight" --alpha "$ALPHA" --contexts "$CONTEXTS" "${frames[@]}" "${extra[@]}" \
         --out "$out" > "${out%.json}.log" 2>&1
     echo "  g3_${w}_${name}: exit $?  ($(date -u +%H:%M:%S))"
     grep -a "^G3 " "${out%.json}.log" | cut -c1-1500 | sed "s|^|g3_${w}_${name}: |"

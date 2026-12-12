@@ -139,6 +139,29 @@ class TestCache(unittest.TestCase):
         with self.assertRaises(ValueError):
             tr.fill(ro, c=4, context=3, chunks=[2, 3, 4])      # they would stand in the sink
 
+    def test_attenuating_the_context_scales_the_rolling_values_and_nothing_else(self):
+        """Experiment 0: the context says less, where it was. Scale 1 is not calling it; another scales the
+        rolling values and leaves the sink, the keys and the room made for the query chunk as they were."""
+        ro, tr = self.ro, self.tr
+        tr.fill(ro, c=7, context=3)
+        before = [(c["k"].clone(), c["v"].clone()) for c in tr.kv]
+        tr.attenuate(1.0)
+        self.assertTrue(all(torch.equal(c["v"], v) for c, (_, v) in zip(tr.kv, before)))
+        tr.attenuate(0.5)
+        s, e = tr.sink_tokens, tr.kv[0]["local_end_int"]
+        self.assertEqual(e, tr.window_tokens - tr.chunk_tokens)
+        for c, (k, v) in zip(tr.kv, before):
+            self.assertTrue(torch.equal(c["k"], k))
+            self.assertTrue(torch.equal(c["v"][:, s:e], v[:, s:e] * 0.5))
+            self.assertTrue(torch.equal(c["v"][:, :s], v[:, :s]))            # the sink
+            self.assertTrue(torch.equal(c["v"][:, e:], v[:, e:]))            # the room for the query chunk
+        self.assertTrue(all(c["local_end_int"] == e for c in tr.kv))
+        tr.attenuate(0.0)
+        for c, (k, v) in zip(tr.kv, before):
+            self.assertEqual(float(c["v"][:, s:e].abs().sum()), 0.0)
+            self.assertTrue(torch.equal(c["v"][:, :s], v[:, :s]))
+            self.assertTrue(torch.equal(c["k"], k))
+
     def test_a_generated_chunk_committed_is_what_the_next_chunk_goes_on_from(self):
         """After denoising, the engine writes x0 at t=0 over the last step's keys and values (Trainer.commit)
         and the next chunk is generated from there (cache_ready): as if that chunk were the recorded one.
@@ -304,6 +327,32 @@ class TestGenerate(unittest.TestCase):
         self.assertFalse(torch.equal(mine, other))
         with self.assertRaises(ValueError):
             tr.generate(ro, 0, 2)
+
+    def test_a_quieter_context_is_another_picture_and_scale_one_is_not(self):
+        """Experiment 0: context_scale 1 is generate; with the context's values halved the picture is another,
+        and not that of no context: the keys are still there, so the sink gets less of the attention."""
+        ro = make_rollout()
+        tr = make_trainer()
+        seed = lambda: torch.Generator().manual_seed(7)
+        plain = tr.generate(ro, 7, 3, generator=seed())
+        self.assertTrue(torch.equal(plain, tr.generate(ro, 7, 3, generator=seed(), context_scale=1.0)))
+        half = tr.generate(ro, 7, 3, generator=seed(), context_scale=0.5)
+        s = tr.sink_tokens
+        e = tr.window_tokens - tr.chunk_tokens                # where the context ends once room is made for the chunk
+        halved = [c["v"][:, s:e].clone() for c in tr.kv]
+        tr.fill(ro, c=7, context=3)                       # the same cache, filled again and not made quieter
+        for c, v in zip(tr.kv, halved):
+            self.assertTrue(torch.equal(v * 2, c["v"][:, s:e]))
+        silent = tr.generate(ro, 7, 3, generator=seed(), context_scale=0.0)
+        for c in tr.kv:
+            self.assertEqual(float(c["v"][:, s:e].abs().sum()), 0.0)
+        none = tr.generate(ro, 7, 0, generator=seed())
+        for other in (half, silent, none):
+            self.assertFalse(torch.equal(plain, other))
+        self.assertFalse(torch.equal(silent, none))
+        self.assertTrue(torch.equal(tr.generate(ro, 7, 0, generator=seed(), context_scale=0.5), none))   # nothing to scale
+        with self.assertRaises(ValueError):
+            tr.generate(ro, 8, 3, generator=seed(), cache_ready=True, context_scale=0.5)
 
 
 if __name__ == "__main__":

@@ -233,6 +233,18 @@ class Trainer:
         with self.autocast():
             init_text(self.model, text_context, self.cross)
 
+    @torch.no_grad()
+    def attenuate(self, scale):
+        """Multiply the values of the rolling context in the cache by `scale`; the sink, the keys and the
+        bookkeeping stay. The context is still attended to where it was, it only says less: how much of what
+        the model draws is the context's doing, read against what the depth condition does with it quieter
+        (docs/深度条件训练方案.md). After fill, before the chunk is denoised; 1 is not calling it."""
+        for c in self.kv:
+            c["v"][:, self.sink_tokens:c["local_end_int"]].mul_(scale)
+            if "pq_vmax" in c:                    # the pre-quantised attention keeps V's bounds per block (LINGBOT_FP8)
+                from lingbot.layers import sage_preq
+                sage_preq.refresh(c, self.sink_tokens)
+
     # one step ------------------------------------------------------------------------------
 
     def loss(self, ro: Rollout, c: int, context: int, sigma_idx: int, cond=None, eps=None, generator=None,
@@ -272,19 +284,24 @@ class Trainer:
 
     @torch.no_grad()
     def generate(self, ro: Rollout, c: int, context: int, cond=None, generator=None, chunks=None,
-                 cache_ready=False):
+                 cache_ready=False, context_scale=1.0):
         """Chunk c denoised from noise the way the engine does it (lingbot_world.py, the loop of
         generate): each step x0 = x - sigma_x0 * v, and between the steps fresh noise at the next level,
         x = (1 - sigma_noise) * x0 + sigma_noise * noise. Under the model as it is: eval_adapter.py (G2)
         runs the same noise through the adapter with one condition or another. Returns the last x0,
         [16, F, H, W] in the model's dtype. chunks: as in loss. cache_ready: the cache is what a commit
-        left (the stream's own chunks), not what the recording has before c."""
+        left (the stream's own chunks), not what the recording has before c. context_scale: the rolling
+        context's values are multiplied by it once the cache is filled (attenuate)."""
         if self.sigma_noise is None:
             raise ValueError("the schedule has no sigma_noise: generating needs the engine's own (real_model)")
         if not 1 <= c < ro.n_chunks:
             raise ValueError(f"chunk {c} is not in 1..{ro.n_chunks - 1}")
         if not cache_ready:
             self.fill(ro, c, context, chunks)
+            if context_scale != 1.0:
+                self.attenuate(context_scale)
+        elif context_scale != 1.0:
+            raise ValueError("context_scale needs the cache filled here: the one a commit left is not all context")
         self.model.set_condition(ro.cond[c] if cond is None else cond)
         x = torch.randn(ro.x0[c].shape, dtype=torch.float32, device=self.device, generator=generator)
         x0 = None

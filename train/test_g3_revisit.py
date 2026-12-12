@@ -134,5 +134,31 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(s["all"]["follow"]["n"], 2)
 
 
+class TestPictures(unittest.TestCase):
+    """What each picture is worth as a picture: PSNR against the first visit's frame and the frame before."""
+
+    def test_the_pictures_are_read_against_the_visit_and_the_frame_before_and_summed_up(self):
+        black = np.zeros((4, 4, 3), dtype=np.uint8)
+        grey = np.full((4, 4, 3), 128, dtype=np.uint8)
+        frames = dict(zero=grey, map=black, oracle=grey)                  # the base's, the map's, the oracle's
+        out = g3.visit_psnr(black, grey, grey, frames, ("zero", "map", "oracle"))
+        self.assertEqual(sorted(out), ["psnr_prev_map", "psnr_prev_oracle", "psnr_prev_recorded", "psnr_prev_zero",
+                                       "psnr_visit_map", "psnr_visit_oracle", "psnr_visit_recorded", "psnr_visit_zero"])
+        far = round(10 * np.log10(255.0 ** 2 / 128.0 ** 2), 2)             # grey against black
+        self.assertEqual(out["psnr_visit_map"], float("inf"))                 # the map's picture is the first visit's frame
+        self.assertEqual(out["psnr_prev_recorded"], float("inf"))             # the engine's revisit follows its own frame
+        self.assertEqual((out["psnr_visit_zero"], out["psnr_prev_map"], out["psnr_prev_zero"]), (far, far, float("inf")))
+        self.assertEqual(out["psnr_visit_zero"], out["psnr_visit_oracle"])    # the same picture, read under two names
+        self.assertTrue(all(name in g3.FIELDS for name in out))
+        self.assertTrue(all(name in g3.FIELDS for name in ("psnr_visit_latent", "psnr_prev_latent_oracle")))
+        row = dict(item="a/r0", chunk=18, context="full", cover=1.0, base_revisit=0.1, follow=0.2, rho_map_zero=0.1,
+                   rho_map_map=0.3, keep_rho=0.99, keep_psnr_db=28.0,
+                   **{k: (30.0 if v == float("inf") else v) for k, v in out.items()})
+        s = g3.summarize([row])
+        self.assertEqual((s["by_context"]["full"]["psnr_visit_map"]["median"], s["by_context"]["full"]["psnr_visit_map"]["n"]),
+                         (30.0, 1))
+        self.assertIsNone(g3.summarize([dict(row, **out)])["by_context"]["full"]["psnr_visit_map"])   # only finite values are summed up
+
+
 if __name__ == "__main__":
     unittest.main()

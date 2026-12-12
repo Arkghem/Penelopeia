@@ -55,9 +55,10 @@ is all the cache and the rope know). Two more pictures with the full context:
 read against the oracle and the map as the others are, and against the first visit's own frame at the
 oracle's latent (PSNR: appearance, which a depth condition cannot carry and latents can):
 
-    psnr_visit_*  that frame against: the engine's recorded revisit frame, the base's, the two above
+    psnr_visit_*  that frame against: the engine's recorded revisit frame, the base's, the map's, the
+                  oracle's, and with the latent map the two above
     psnr_prev_*   the previous chunk's last recorded frame (what was on screen the frame before) against
-                  the same four: the cut at the switch. The engine's own is its continuity
+                  the same: the cut at the switch. The engine's own is its continuity
 
 and how long it holds (--persist chunks; the camera stands in lookaway, so the oracle stays the
 oracle): after the revisit chunk the stream goes on from what the model itself drew (Trainer.commit,
@@ -65,6 +66,12 @@ generate with cache_ready), the window rolling as the engine rolls it, NO_INFORM
 
     rho_persist_n   rho(depth of the n-th chunk generated on, the oracle)
     rho_recorded_n  rho(the engine's own labels n chunks past the revisit, the oracle): what it did alone
+
+And what the context's word is worth, with nothing trained (Trainer.attenuate): with --context-scale s the
+values of the rolling context in the cache are multiplied by s before each picture is generated, so the
+context is still attended to where it was and only says less. Read as the others are; what the pictures
+lose is in their PSNR against the first visit's frame and the frame before. Not 1: no latent-map pictures
+(they put chunks into the window, which is not what is read then).
 
 Labels on the recording's gauge (metres per u), as in training. One GPU:
 
@@ -107,10 +114,20 @@ FIELDS = ("cover", "base_revisit", "rho_map_zero", "rho_map_map", "follow", "kee
           "keep_unknown_rho", "map_vs_oracle", "base_revisit_oracle", "rho_oracle_zero", "rho_oracle_map",
           "rho_oracle_oracle", "follow_map_vs_oracle", "follow_oracle", "oracle_gap_u",
           "rho_latent_oracle", "rho_latent_oracle_oracle", "follow_latent_oracle", "follow_latent_map",
-          "follow_latent_oracle_oracle", "psnr_visit_recorded", "psnr_visit_zero", "psnr_visit_latent",
-          "psnr_visit_latent_oracle", "psnr_prev_recorded", "psnr_prev_zero", "psnr_prev_latent",
-          "psnr_prev_latent_oracle") + \
+          "follow_latent_oracle_oracle", "psnr_visit_recorded", "psnr_visit_zero", "psnr_visit_map", "psnr_visit_oracle",
+          "psnr_visit_latent", "psnr_visit_latent_oracle", "psnr_prev_recorded", "psnr_prev_zero", "psnr_prev_map",
+          "psnr_prev_oracle", "psnr_prev_latent", "psnr_prev_latent_oracle") + \
     tuple(f"rho_persist_{n}" for n in range(1, PERSIST + 1)) + tuple(f"rho_recorded_{n}" for n in range(1, PERSIST + 1))
+
+
+def visit_psnr(visit, recorded, prev, frames, names):
+    """PSNR of the pictures `names` against the first visit's frame, and against the frame that was on screen
+    the frame before; the engine's own revisit (recorded) against both too."""
+    out = dict(psnr_visit_recorded=round(ev.psnr(recorded, visit), 2), psnr_prev_recorded=round(ev.psnr(recorded, prev), 2))
+    for name in names:
+        out[f"psnr_visit_{name}"] = round(ev.psnr(frames[name], visit), 2)
+        out[f"psnr_prev_{name}"] = round(ev.psnr(frames[name], prev), 2)
+    return out
 
 
 def map_condition(views) -> torch.Tensor:
@@ -210,6 +227,9 @@ def parse_args(argv=None):
     p.add_argument("--min-views", type=int, default=MIN_VIEWS, help="a cell is the map's when points of this many first-visit latents land near it")
     p.add_argument("--no-latent-map", action="store_true", help="not the two pictures with the first visit's latents in the window")
     p.add_argument("--persist", type=int, default=PERSIST, help="with the latent map: chunks generated on after the revisit chunk")
+    p.add_argument("--context-scale", type=float, default=1.0,
+                   help="the rolling context's values in the cache are multiplied by this before each picture is "
+                        "generated (Trainer.attenuate); not 1: no latent-map pictures")
     p.add_argument("--gate-score", type=float, default=None, help="as train_adapter.py")
     p.add_argument("--holdout-every", type=int, default=1,
                    help="evaluate only every n-th rollout, the same ones train_adapter.py holds out")
@@ -262,6 +282,8 @@ def main(argv=None) -> int:
     decoder = ev.build_decoder(ckpt_dir, assets_dir, decoder_device)
     contexts = [trainer.full_context if c.strip() == "full" else int(c) for c in args.contexts.split(",")]
     full = trainer.full_context
+    latent_map = not args.no_latent_map and args.context_scale == 1.0     # a scale run does not put chunks into the window
+    args.persist = args.persist if latent_map else 0
 
     records, refused, si, prompt = [], {}, 0, None
     with torch.no_grad():
@@ -299,18 +321,26 @@ def main(argv=None) -> int:
                     has = seen.to(device)
                     o = oracle[-1][seen].to(device)            # the oracle's inverse depth, on the card
                     gap = pose_gap(A[ks[-1]], A[latents[-1]])
-                    if not args.no_latent_map:
+                    if latent_map:
                         replay = latent_chunks(ks[-1], t0, full)
                 views = torch.from_numpy(views)
                 conds = dict(zero=torch.zeros_like(ro.cond[c]), map=map_condition(views).to(device), own=ro.cond[c])
                 if oracle is not None:
                     conds["oracle"] = sequence_condition(oracle).to(device)
+                visit = recorded = prev = None
+                if oracle is not None:                 # the first visit's frame there, and what was on screen: once a row
+                    visit_chunk = ks[-1] // 4
+                    visit = ev.decode_frame(ro.x0[visit_chunk], ks[-1] % 4, decoder, decoder_device, dtype,   # the first visit there
+                                            warm=ro.x0[visit_chunk - 1] if visit_chunk >= 1 else None)
+                    recorded = ev.decode_last(ro.x0[c], decoder, decoder_device, dtype)     # what the engine drew at the revisit
+                    prev = ev.decode_last(ro.x0[c - 1], decoder, decoder_device, dtype)     # on screen the frame before
                 for context in contexts:
                     label = "full" if context == full else context
                     depth, frames, persist = {}, {}, {}
                     for name in conds:
                         gen = torch.Generator(device=device).manual_seed(args.seed * 1000003 + si)   # the same noise
-                        x0 = trainer.generate(ro, c, context, cond=conds[name], generator=gen)
+                        x0 = trainer.generate(ro, c, context, cond=conds[name], generator=gen,
+                                              context_scale=args.context_scale)
                         frames[name] = ev.decode_last(x0, decoder, decoder_device, dtype)
                         depth[name] = to_latent_grid(torch.from_numpy(
                             estimator([Image.fromarray(frames[name])])[0])).to(device)
@@ -323,12 +353,7 @@ def main(argv=None) -> int:
                             frames[name] = ev.decode_last(x0, decoder, decoder_device, dtype)
                             depth[name] = to_latent_grid(torch.from_numpy(
                                 estimator([Image.fromarray(frames[name])])[0])).to(device)
-                        visit_chunk = ks[-1] // 4
-                        visit = ev.decode_frame(ro.x0[visit_chunk], ks[-1] % 4, decoder, decoder_device, dtype,   # the first visit there
-                                                warm=ro.x0[visit_chunk - 1] if visit_chunk >= 1 else None)
-                        recorded = ev.decode_last(ro.x0[c], decoder, decoder_device, dtype)     # what the engine drew at the revisit
-                        prev = ev.decode_last(ro.x0[c - 1], decoder, decoder_device, dtype)     # on screen the frame before
-                        if args.persist > 0:                    # the stream goes on from the latent map's chunk
+                    if args.persist > 0:                    # the stream goes on from the latent map's chunk
                             trainer.commit(x_latent, ro, c, conds["zero"])
                             for n in range(1, args.persist + 1):
                                 if c + n >= ro.n_chunks or oracle_latent(A, t0, A[4 * (c + n) + 3]) != ks[-1]:
@@ -364,7 +389,8 @@ def main(argv=None) -> int:
                                    rho_oracle_oracle=round(rho_o["oracle"], 4),
                                    follow_map_vs_oracle=round(rho_o["map"] - rho_o["zero"], 4),
                                    follow_oracle=round(rho_o["oracle"] - rho_o["zero"], 4),
-                                   oracle_latent=ks[-1], oracle_gap_u=round(gap[0], 3))
+                                   oracle_latent=ks[-1], oracle_gap_u=round(gap[0], 3),
+                                   **visit_psnr(visit, recorded, prev, frames, ("zero", "map", "oracle")))
                         if replay is not None and context == full:   # the latent map (full context only), against the same things
                             row.update(latent_chunks=",".join(map(str, replay)),
                                        rho_latent_oracle=round(rho_o["latent"], 4),
@@ -372,14 +398,7 @@ def main(argv=None) -> int:
                                        follow_latent_oracle=round(rho_o["latent"] - rho_o["zero"], 4),
                                        follow_latent_map=round(rho["latent"] - rho["zero"], 4),
                                        follow_latent_oracle_oracle=round(rho_o["latent_oracle"] - rho_o["zero"], 4),
-                                       psnr_visit_recorded=round(ev.psnr(recorded, visit), 2),
-                                       psnr_visit_zero=round(ev.psnr(frames["zero"], visit), 2),
-                                       psnr_visit_latent=round(ev.psnr(frames["latent"], visit), 2),
-                                       psnr_visit_latent_oracle=round(ev.psnr(frames["latent_oracle"], visit), 2),
-                                       psnr_prev_recorded=round(ev.psnr(recorded, prev), 2),
-                                       psnr_prev_zero=round(ev.psnr(frames["zero"], prev), 2),
-                                       psnr_prev_latent=round(ev.psnr(frames["latent"], prev), 2),
-                                       psnr_prev_latent_oracle=round(ev.psnr(frames["latent_oracle"], prev), 2))
+                                       **visit_psnr(visit, recorded, prev, frames, ("latent", "latent_oracle")))
                             for n, (mine, engine) in persist.items():
                                 row[f"rho_persist_{n}"], row[f"rho_recorded_{n}"] = mine, engine
                     if args.save_frames:
@@ -392,20 +411,23 @@ def main(argv=None) -> int:
                         Image.fromarray(ev.map_image(own_last)).save(folder / "target_own.png")
                         if oracle is not None:
                             Image.fromarray(ev.map_image(oracle[-1])).save(folder / "target_oracle.png")
-                        if replay is not None and context == full:
-                            Image.fromarray(visit).save(folder / "visit.jpg", quality=92)
-                            Image.fromarray(recorded).save(folder / "recorded.jpg", quality=92)
-                            Image.fromarray(prev).save(folder / "prev.jpg", quality=92)
+                        if visit is not None:
+                            for name, picture in (("visit", visit), ("recorded", recorded), ("prev", prev)):
+                                Image.fromarray(picture).save(folder / f"{name}.jpg", quality=92)
                     records.append(row)
                     unknown_rho = row["keep_unknown_rho"]
-                    print(f"{item['name']} chunk {c} {label}: {row['seconds_after_visit']} s after the first visit, cover "
+                    scale = "" if args.context_scale == 1.0 else f" (the context's values x{args.context_scale:g})"
+                    print(f"{item['name']} chunk {c} {label}{scale}: {row['seconds_after_visit']} s after the first visit, cover "
                           f"{row['cover']:.3f}, base {row['base_revisit']:+.3f}, follow {row['follow']:+.3f}, "
                           f"keep {row['keep_rho']:.3f}" + (f"/{unknown_rho:.3f}" if unknown_rho is not None else "/-"), flush=True)
                     if oracle is not None:
                         print(f"    against the oracle (latent {ks[-1]}, {row['oracle_gap_u']:.2f} u off): the map {row['map_vs_oracle']:+.3f}, "
                               f"the engine's own labels {row['base_revisit_oracle']:+.3f}; rho {row['rho_oracle_zero']:+.3f} -> "
                               f"{row['rho_oracle_map']:+.3f} (map) -> {row['rho_oracle_oracle']:+.3f} (oracle): follow "
-                              f"{row['follow_map_vs_oracle']:+.3f} / {row['follow_oracle']:+.3f}", flush=True)
+                              f"{row['follow_map_vs_oracle']:+.3f} / {row['follow_oracle']:+.3f}; PSNR to the first visit's frame "
+                              f"{row['psnr_visit_zero']:.1f} -> {row['psnr_visit_map']:.1f} -> {row['psnr_visit_oracle']:.1f}, "
+                              f"to the frame before {row['psnr_prev_zero']:.1f} -> {row['psnr_prev_map']:.1f} -> "
+                              f"{row['psnr_prev_oracle']:.1f}", flush=True)
                     if replay is not None and context == full:
                         print(f"    latent map (chunks {row['latent_chunks']}): rho {row['rho_latent_oracle']:+.3f} against the oracle, follow "
                               f"{row['follow_latent_oracle']:+.3f} ({row['follow_latent_oracle_oracle']:+.3f} with the oracle too); PSNR to the "
