@@ -1,0 +1,266 @@
+{
+ "pilot4": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.0108,
+    "follow_oracle": -0.0019,
+    "keep_rho": 0.9654,
+    "keep_psnr_db": 20.31,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.0022,
+    "follow_oracle": 0.0047,
+    "keep_rho": 0.9992,
+    "keep_psnr_db": 26.24,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.6356,
+    "rho_latent_oracle": 0.7929,
+    "rho_latent_oracle_oracle": 0.7764,
+    "psnr_visit_zero": 7.86,
+    "psnr_visit_latent": 18.19,
+    "psnr_prev_zero": 27.7,
+    "psnr_prev_latent": 7.955,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.3841,
+    "rho_latent_oracle": 0.9181,
+    "rho_latent_oracle_oracle": 0.919,
+    "psnr_visit_zero": 11.595,
+    "psnr_visit_latent": 18.035,
+    "psnr_prev_zero": 34.735,
+    "psnr_prev_latent": 11.645,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ },
+ "stageA_009600": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.019,
+    "follow_oracle": -0.015,
+    "keep_rho": 0.9722,
+    "keep_psnr_db": 18.305,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.0026,
+    "follow_oracle": 0.0037,
+    "keep_rho": 0.9993,
+    "keep_psnr_db": 27.035,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.5915,
+    "rho_latent_oracle": 0.7474,
+    "rho_latent_oracle_oracle": 0.7824,
+    "psnr_visit_zero": 7.895,
+    "psnr_visit_latent": 18.435,
+    "psnr_prev_zero": 23.97,
+    "psnr_prev_latent": 7.97,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.4027,
+    "rho_latent_oracle": 0.9282,
+    "rho_latent_oracle_oracle": 0.9203,
+    "psnr_visit_zero": 11.6,
+    "psnr_visit_latent": 17.18,
+    "psnr_prev_zero": 30.545,
+    "psnr_prev_latent": 11.315,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ },
+ "wrong1": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.0142,
+    "follow_oracle": -0.0132,
+    "keep_rho": 0.9801,
+    "keep_psnr_db": 20.24,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.0007,
+    "follow_oracle": 0.004,
+    "keep_rho": 0.9991,
+    "keep_psnr_db": 26.55,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.6344,
+    "rho_latent_oracle": 0.7833,
+    "rho_latent_oracle_oracle": 0.7614,
+    "psnr_visit_zero": 7.88,
+    "psnr_visit_latent": 18.24,
+    "psnr_prev_zero": 27.485,
+    "psnr_prev_latent": 7.95,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.3857,
+    "rho_latent_oracle": 0.9212,
+    "rho_latent_oracle_oracle": 0.9194,
+    "psnr_visit_zero": 11.62,
+    "psnr_visit_latent": 18.02,
+    "psnr_prev_zero": 34.43,
+    "psnr_prev_latent": 11.625,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ },
+ "wrong2": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.0069,
+    "follow_oracle": -0.0087,
+    "keep_rho": 0.9806,
+    "keep_psnr_db": 19.445,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.0016,
+    "follow_oracle": 0.0034,
+    "keep_rho": 0.9992,
+    "keep_psnr_db": 27.215,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.6235,
+    "rho_latent_oracle": 0.781,
+    "rho_latent_oracle_oracle": 0.7767,
+    "psnr_visit_zero": 7.92,
+    "psnr_visit_latent": 18.26,
+    "psnr_prev_zero": 27.255,
+    "psnr_prev_latent": 7.965,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.3903,
+    "rho_latent_oracle": 0.9218,
+    "rho_latent_oracle_oracle": 0.9254,
+    "psnr_visit_zero": 11.655,
+    "psnr_visit_latent": 17.95,
+    "psnr_prev_zero": 33.85,
+    "psnr_prev_latent": 11.67,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ },
+ "wrong3": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.0072,
+    "follow_oracle": -0.0068,
+    "keep_rho": 0.9705,
+    "keep_psnr_db": 19.595,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.003,
+    "follow_oracle": 0.0054,
+    "keep_rho": 0.9988,
+    "keep_psnr_db": 22.62,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.6435,
+    "rho_latent_oracle": 0.7889,
+    "rho_latent_oracle_oracle": 0.7664,
+    "psnr_visit_zero": 7.855,
+    "psnr_visit_latent": 18.28,
+    "psnr_prev_zero": 27.395,
+    "psnr_prev_latent": 7.92,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.3925,
+    "rho_latent_oracle": 0.9172,
+    "rho_latent_oracle_oracle": 0.9347,
+    "psnr_visit_zero": 11.55,
+    "psnr_visit_latent": 17.95,
+    "psnr_prev_zero": 33.87,
+    "psnr_prev_latent": 11.55,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ },
+ "wrong4": {
+  "controls": {
+   "wall_return": {
+    "follow": -0.0155,
+    "follow_oracle": -0.0029,
+    "keep_rho": 0.9734,
+    "keep_psnr_db": 16.87,
+    "rows": 5,
+    "over_latent": 1
+   },
+   "stonehenge_return": {
+    "follow": 0.004,
+    "follow_oracle": 0.0049,
+    "keep_rho": 0.9989,
+    "keep_psnr_db": 22.07,
+    "rows": 2,
+    "over_latent": 0
+   }
+  },
+  "latent_map": {
+   "wall_lookaway_all": {
+    "follow_latent_oracle": 0.6501,
+    "rho_latent_oracle": 0.7917,
+    "rho_latent_oracle_oracle": 0.7673,
+    "psnr_visit_zero": 7.81,
+    "psnr_visit_latent": 18.235,
+    "psnr_prev_zero": 27.275,
+    "psnr_prev_latent": 7.905,
+    "rows": 18,
+    "over_latent": 18
+   },
+   "stonehenge_lookaway": {
+    "follow_latent_oracle": 0.3811,
+    "rho_latent_oracle": 0.9186,
+    "rho_latent_oracle_oracle": 0.9206,
+    "psnr_visit_zero": 11.535,
+    "psnr_visit_latent": 18.03,
+    "psnr_prev_zero": 33.38,
+    "psnr_prev_latent": 11.57,
+    "rows": 8,
+    "over_latent": 8
+   }
+  }
+ }
+}
