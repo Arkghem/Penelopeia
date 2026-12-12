@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import glob
 import hashlib
 import json
 import os
@@ -65,6 +64,11 @@ def parse_args(argv=None):
     p.add_argument("--depth", choices=("gauge", "raw", "random", "none"), default="gauge",
                    help="gauge: calibrated inverse depth (training); raw: the estimator's own scale; "
                         "random: a meaningless condition, to run the gradient path; none: NO_INFORMATION")
+    p.add_argument("--depth-tag", default="", help="which label set and gauge (pseudo_depth.py --tag; "
+                   "_metric is the metric outdoor estimator's)")
+    p.add_argument("--gate-score", type=float, default=None,
+                   help="with --depth gauge: train only on rollouts whose G0 score (train/flow_units.py) is at "
+                        "most this; default every rollout that has an affine")
     p.add_argument("--holdout-every", type=int, default=6, help="every n-th rollout is held out for evaluation")
     p.add_argument("--eval-every", type=int, default=500, help="steps between evaluations; 0 is never")
     p.add_argument("--eval-samples", type=int, default=64, help="held-out samples per evaluation, per process")
@@ -218,17 +222,15 @@ def real_items(args, device, dtype):
     """One item per usable rollout under --data: its name, its prompt and a loader that puts it on the
     device. Also the latent grid the recordings were made at, which they must share."""
     import dataset
-    paths = sorted({Path(p) for pattern in args.data for p in glob.glob(pattern)})
-    items, sizes = [], set()
-    for path in paths:
-        rec = dataset.Recording(path)
-        sizes.add((rec.lat_h, rec.lat_w))
-        for entry in rec.rollouts(args.depth):
-            items.append(dict(name=f"{rec.dir.name}/r{entry['rollout']}", prompt=rec.prompt,
-                              load=lambda e=entry, r=rec: r.load(e, device, dtype, args.depth)))
-    if len(sizes) > 1:
-        sys.exit(f"the recordings do not share one frame size: {sorted(sizes)}")
-    return items, (sizes.pop() if sizes else (0, 0))
+    entries, grid = dataset.scan(args.data, args.depth, args.depth_tag, args.gate_score)
+    recs = {}
+    for entry in entries:                          # one Recording object per directory, shared by its rollouts
+        recs.setdefault(id(entry["recording"]), entry["recording"])
+    items = [dict(name=f"{e['recording'].dir.name}/r{e['rollout']}", prompt=e["prompt"],
+                  load=lambda e=e: e["recording"].load(e, device, dtype, args.depth)) for e in entries]
+    if not items:
+        sys.exit(f"no usable rollout under {args.data} with --depth {args.depth}")
+    return items, grid
 
 
 def tiny_items(args):
@@ -288,8 +290,8 @@ def main(argv=None):
     if args.encode_only:
         import dataset
         prompts = list(args.prompt)
-        for pattern in args.data:
-            prompts += [dataset.Recording(p).prompt for p in sorted(glob.glob(pattern))]
+        for path in dataset.recording_paths(args.data):
+            prompts.append(dataset.Recording(path).prompt)
         if not prompts:
             sys.exit("--encode-only: no prompt (give --data or --prompt)")
         encode_prompts(prompts, args)

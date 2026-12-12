@@ -54,7 +54,7 @@ def make_recording(root: Path, gauge: dict | None = None):
         np.save(root / "anchor" / f"y_rollout_{r:04d}.npy",
                 g.normal(size=(20, latents, LAT_H, LAT_W)).astype(np.float16))
     if gauge is not None:
-        (root / "gauge.json").write_text(json.dumps(dict(rollouts=gauge)))
+        (root / "gauge_flow.json").write_text(json.dumps(dict(rollouts=gauge)))
 
 
 def depth_of(root, c):
@@ -91,6 +91,28 @@ class TestRecording(unittest.TestCase):
         self.assertTrue(all(e["calibrated"] for e in rec.rollouts("gauge")))
         self.assertEqual([e["calibrated"] for e in rec.rollouts("raw")], [True, False])  # only reports a gauge
 
+    def test_a_gauge_without_an_affine_or_above_the_gate_score_does_not_train(self):
+        root = Path(self.tmp.name) / "gated"
+        make_recording(root, gauge={"0": dict(a=2.0, b=0.1, score=0.3), "1": dict(ok=False, error="refused")})
+        rec = self.dataset.Recording(root)
+        self.assertEqual([e["rollout"] for e in rec.rollouts("gauge")], [0])
+        rec.gate_score = 0.2
+        self.assertEqual(rec.rollouts("gauge"), [])
+
+    def test_the_tag_picks_another_label_set_and_its_gauge(self):
+        (self.root / "depth_metric").mkdir()
+        for f in (self.root / "depth").iterdir():
+            f.rename(self.root / "depth_metric" / f.name)
+        (self.root / "gauge_flow_metric.json").write_text(
+            json.dumps(dict(rollouts={"0": dict(a=2.5, b=0.0), "1": dict(a=2.5, b=0.0)})))
+        plain, metric = self.dataset.Recording(self.root), self.dataset.Recording(self.root, depth_tag="_metric")
+        self.assertEqual(plain.rollouts("gauge"), [])                              # no depth/ left
+        self.assertEqual([e["rollout"] for e in metric.rollouts("gauge")], [0, 1])
+        self.assertEqual(metric._depth(0).parent.name, "depth_metric")
+        ro = metric.load(metric.rollouts("gauge")[0], torch.device("cpu"))
+        self.assertTrue(torch.allclose(ro.cond[0, 0], 2.5 * torch.from_numpy(
+            np.load(self.root / "depth_metric" / "chunk_000000.npy"))))      # q = a * d + b from that set
+
     def test_without_a_calibration_nothing_is_trainable_in_gauge_mode(self):
         root = Path(self.tmp.name) / "no_gauge"
         make_recording(root)
@@ -118,11 +140,39 @@ class TestRecording(unittest.TestCase):
                          [(1, [5, 6])])                        # one chunk on its own is not a rollout
 
     def test_scan_tags_every_rollout_with_its_prompt(self):
-        items = self.dataset.scan([self.root], "raw")
+        items, grid = self.dataset.scan([str(self.root)], "raw")
         self.assertEqual([i["rollout"] for i in items], [0, 1])
         self.assertEqual({i["prompt"] for i in items}, {"a lake"})
         self.assertEqual(items[0]["chunks"], [0, 1, 2, 3])
+        self.assertEqual(grid, (LAT_H, LAT_W))
 
+    def test_globs_match_recordings_only(self):
+        (Path(self.tmp.name) / "result.json").write_text("{}")     # a results file next to the recordings
+        (Path(self.tmp.name) / "not_a_recording").mkdir()
+        self.assertEqual([p.name for p in self.dataset.recording_paths([str(Path(self.tmp.name) / "*")])],
+                         ["lake_forward"])
+        self.assertEqual(self.dataset.recording_paths([str(Path(self.tmp.name) / "nothing*")]), [])
+        self.assertEqual(self.dataset.recording_paths(["~/*no-such-recording*"]), [])
+        other = Path(self.tmp.name) / "bigger"                      # a second frame size under the same glob
+        make_recording(other, gauge={"0": dict(a=1.0, b=0.0)})
+        (other / "session.json").write_text(json.dumps(dict(width=96, height=32, chunk_size=F, prompt="big")))
+        with self.assertRaisesRegex(ValueError, "do not share one frame size"):
+            self.dataset.scan([str(Path(self.tmp.name) / "*")], "raw")
+
+    def test_the_training_items_load(self):
+        """train_adapter.real_items on real files: what every real run starts with."""
+        from types import SimpleNamespace
+        import train_adapter
+        args = SimpleNamespace(data=[str(Path(self.tmp.name) / "*")], depth="raw", depth_tag="", gate_score=None)
+        items, grid = train_adapter.real_items(args, torch.device("cpu"), torch.float32)
+        self.assertEqual([i["name"] for i in items], ["lake_forward/r0", "lake_forward/r1"])
+        self.assertEqual({i["prompt"] for i in items}, {"a lake"})
+        ro = items[1]["load"]()
+        self.assertEqual(tuple(ro.x0.shape), (2, 16, F, LAT_H, LAT_W))
+        self.assertEqual(grid, (LAT_H, LAT_W))
+        args.depth = "gauge"                                        # this fixture calibrates rollout 0 only
+        self.assertEqual([i["name"] for i in train_adapter.real_items(args, torch.device("cpu"), torch.float32)[0]],
+                         ["lake_forward/r0"])
 
 class TestLoad(unittest.TestCase):
 
@@ -183,7 +233,13 @@ class TestLoad(unittest.TestCase):
 
     def test_random_depth_needs_no_files_and_is_the_same_every_time(self):
         import dataset
-        rec = self.dataset.Recording(self.root)
+        for c in (0, 1, 2, 3, 5, 6):                               # take every depth file away
+            rec_ = dataset.Recording(self.root)
+            rec_._depth(c).unlink()
+        rec = dataset.Recording(self.root)
+        self.assertEqual([(e["rollout"], e["chunks"]) for e in rec.rollouts("raw")], [])   # raw needs them
+        self.assertEqual([(e["rollout"], len(e["chunks"])) for e in rec.rollouts("random")],
+                         [(0, 4), (1, 2)])                                              # random does not
         entry = next(e for e in rec.rollouts("random") if e["rollout"] == 1)
         a = rec.load(entry, torch.device("cpu"), torch.float32, "random")
         b = rec.load(entry, torch.device("cpu"), torch.float32, "random")
