@@ -7,7 +7,9 @@
 # Six sets: the lookback route (standing and looking back), the walkback route (walking back the way it
 # came) and the return route (back the way it came, still facing where it was going), in the scene the
 # adapters were trained on (the wall: the trainer's held-out rollouts) and in the one nothing was trained
-# on (stonehenge: every second rollout). One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
+# on (stonehenge: every second rollout). wall_return_all is every rollout of the wall's return route,
+# the ones training saw too: the wall has only two held-out rollouts a recording, too few to read.
+# One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
 # evaluations that are already there; FRAMES=1 keeps the frames and depth maps (about 40 MB a rollout).
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +20,7 @@ R=~/d1/recordings
 EVAL=${EVAL:-$HOME/d1/eval}
 GPU=${GPU:-0}
 WEIGHTS=${WEIGHTS:-$HOME/d1/runs/pilot4/adapter.npy}
-SETS=${SETS:-"wall_return stonehenge_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback"}
+SETS=${SETS:-"wall_return_all stonehenge_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback wall_return"}
 FRAMES=${FRAMES:-0}
 SKIP=${SKIP:-1}
 GATE=${GATE:-0.6}
@@ -28,6 +30,7 @@ declare -A RECORDINGS=(
   [stonehenge_lookback]="$R/stonehenge_lookback_s123 --holdout-every 2"
   [stonehenge_walkback]="$R/stonehenge_walkback_s124 --holdout-every 2"
   [wall_return]="$R/wall_return_s127 --holdout-every 6"
+  [wall_return_all]="$R/wall_return_s127 --holdout-every 1"
   [stonehenge_return]="$R/stonehenge_return_s126 --holdout-every 2"
 )
 mkdir -p "$EVAL"

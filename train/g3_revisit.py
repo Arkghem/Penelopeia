@@ -209,11 +209,12 @@ def main(argv=None) -> int:
                             estimator([Image.fromarray(frames[name])])[0])).to(device)
                     kk = known.to(device)
                     unknown = ~kk
+                    target = views[-1][known].to(device)            # the map where it reaches, on the card
                     own_last = ro.cond[c][0][-1]
-                    rho = {name: ev.corr(depth[name][kk], views[-1][kk].to(device)) for name in depth}
+                    rho = {name: ev.corr(depth[name][kk], target) for name in depth}
                     row = dict(item=item["name"], chunk=c, context=label, seconds_after_visit=round(float(4 * c + 3 - t0) * 0.25, 2),
                                cover=round(float(known.float().mean()), 4),
-                               base_revisit=round(ev.corr(own_last[kk], views[-1][kk].to(device)), 4),
+                               base_revisit=round(ev.corr(own_last[kk], target), 4),
                                rho_map_zero=round(rho["zero"], 4), rho_map_map=round(rho["map"], 4),
                                follow=round(rho["map"] - rho["zero"], 4),
                                keep_rho=round(ev.corr(depth["own"], depth["zero"]), 4),
@@ -229,9 +230,10 @@ def main(argv=None) -> int:
                         Image.fromarray(ev.map_image(views[-1])).save(folder / "target_map.png")
                         Image.fromarray(ev.map_image(own_last)).save(folder / "target_own.png")
                     records.append(row)
-                    print(f"{item['name']} chunk {c} {label}: walked {row['seconds_after_walk']} s before, cover "
+                    unknown_rho = row["keep_unknown_rho"]
+                    print(f"{item['name']} chunk {c} {label}: {row['seconds_after_visit']} s after the first visit, cover "
                           f"{row['cover']:.3f}, base {row['base_revisit']:+.3f}, follow {row['follow']:+.3f}, "
-                          f"keep {row['keep_rho']:.3f}/{row['keep_unknown_rho']:.3f}", flush=True)
+                          f"keep {row['keep_rho']:.3f}" + (f"/{unknown_rho:.3f}" if unknown_rho is not None else "/-"), flush=True)
                 made += 1
                 si += 1
             del ro
