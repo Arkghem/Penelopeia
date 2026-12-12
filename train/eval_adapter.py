@@ -140,13 +140,18 @@ def build_decoder(ckpt_dir, assets_dir, device):
     return FusedDecoder(vae, compile_mode=None)
 
 
-def decode_last(x0: torch.Tensor, decoder, device, dtype) -> np.ndarray:
-    """The chunk's last latent's last frame, [H, W, 3] uint8. The decoder is causal in time, so the
-    chunk's latents are decoded in order from a fresh state."""
+def decode_frame(x0: torch.Tensor, i: int, decoder, device, dtype) -> np.ndarray:
+    """The chunk's latent i's last frame, [H, W, 3] uint8. The decoder is causal in time, so the chunk's
+    latents are decoded in order from a fresh state."""
     state, frames = None, None
-    for i in range(x0.shape[1]):
-        frames, state = decoder.decode_step(x0[:, i:i + 1].to(device=device, dtype=dtype), state)
+    for j in range(i + 1):
+        frames, state = decoder.decode_step(x0[:, j:j + 1].to(device=device, dtype=dtype), state)
     return to_uint8(frames.float()[:, -1].cpu())
+
+
+def decode_last(x0: torch.Tensor, decoder, device, dtype) -> np.ndarray:
+    """The chunk's last latent's last frame, [H, W, 3] uint8."""
+    return decode_frame(x0, x0.shape[1] - 1, decoder, device, dtype)
 
 
 def stats(values) -> dict | None:

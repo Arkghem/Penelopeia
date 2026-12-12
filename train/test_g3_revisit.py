@@ -92,6 +92,14 @@ class TestOracle(unittest.TestCase):
         A = np.concatenate([self.A, np.stack([camera(16.0)] * 4)])
         self.assertEqual(g3.oracle_latent(A, 40, camera(16.0)), 31)
 
+    def test_the_latent_map_is_the_first_visits_chunks_around_the_oracle(self):
+        """The lookaway: the first visit is 37 latents, 9 whole chunks; the revisit's oracle is latent 36.
+        Three chunks of context, centred on chunk 9, cannot reach past the first visit or into the sink."""
+        self.assertEqual(g3.latent_chunks(36, 37, 3), [6, 7, 8])           # chunk 9 is the turn's: it stops at 8
+        self.assertEqual(g3.latent_chunks(9, 37, 3), [2, 3, 4])           # a revisit further back (the return route)
+        self.assertEqual(g3.latent_chunks(20, 37, 3), [4, 5, 6])          # centred on the oracle's chunk
+        self.assertIsNone(g3.latent_chunks(9, 16, 3))                     # 4 whole chunks: none left outside the sink
+
 
 class TestSummary(unittest.TestCase):
 

@@ -118,6 +118,44 @@ class TestCache(unittest.TestCase):
         for ka, kb in zip(sink_a[0], ro.sink[0]):
             self.assertTrue(torch.equal(ka, kb))
 
+    def test_other_chunks_in_the_context_stand_where_the_chunks_before_c_would(self):
+        """G3's latent map: the first visit's chunks as the context of a revisit. Written where the chunks
+        before c stand, so the cache and the loss are those of a rollout in which they are those chunks."""
+        ro, tr = self.ro, self.tr
+        copy = Rollout(ro.x0.clone(), ro.y.clone(), ro.plucker.clone(), ro.cond.clone(), name="copy")
+        for i, j in enumerate((2, 3, 4)):             # in the copy, chunks 6, 7 and 8 are chunks 2, 3 and 4
+            copy.x0[6 + i], copy.y[6 + i], copy.plucker[6 + i], copy.cond[6 + i] = ro.x0[j], ro.y[j], ro.plucker[j], ro.cond[j]
+        tr.fill(copy, c=9, context=3)
+        keys = [c["k"].clone() for c in tr.kv]
+        eps = noise(9)
+        loss = tr.loss(copy, 9, 3, 1, eps=eps)
+        tr.fill(ro, c=9, context=3, chunks=[2, 3, 4])
+        for c, k in zip(tr.kv, keys):
+            self.assertTrue(torch.equal(c["k"], k))
+            self.assertEqual((c["global_end_int"], c["local_end_int"]), (9 * tr.chunk_tokens, tr.window_tokens - tr.chunk_tokens))
+        self.assertTrue(torch.equal(tr.loss(ro, 9, 3, 1, eps=eps, chunks=[2, 3, 4]), loss))
+        with self.assertRaises(ValueError):
+            tr.fill(ro, c=9, context=3, chunks=[2, 3])
+        with self.assertRaises(ValueError):
+            tr.fill(ro, c=4, context=3, chunks=[2, 3, 4])      # they would stand in the sink
+
+    def test_a_generated_chunk_committed_is_what_the_next_chunk_goes_on_from(self):
+        """After denoising, the engine writes x0 at t=0 over the last step's keys and values (Trainer.commit)
+        and the next chunk is generated from there (cache_ready): as if that chunk were the recorded one.
+        G3's latent map holds for as long as the window keeps it, so the stream has to go on from the
+        model's own chunks to see that."""
+        ro, tr = self.ro, self.tr
+        x_gen = torch.randn(16, F, LAT_H, LAT_W, generator=torch.Generator().manual_seed(5))
+        zero = torch.zeros_like(ro.cond[7])
+        tr.fill(ro, c=7, context=3)
+        tr.commit(x_gen, ro, 7, zero)
+        got = tr.generate(ro, 8, 3, generator=torch.Generator().manual_seed(77), cache_ready=True)
+        copy = Rollout(ro.x0.clone(), ro.y.clone(), ro.plucker.clone(), ro.cond.clone())
+        copy.x0[7], copy.cond[7] = x_gen, zero
+        ref = tr.generate(copy, 8, 3, generator=torch.Generator().manual_seed(77))
+        self.assertLess((got.float() - ref.float()).abs().max().item(), 1e-4)      # the same cache to float noise: the engine's eviction
+        self.assertGreater((got.float() - tr.generate(copy, 8, 3, generator=torch.Generator().manual_seed(78)).float()).abs().max().item(), 1e-2)
+
 
 class TestStep(unittest.TestCase):
 

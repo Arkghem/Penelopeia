@@ -25,7 +25,13 @@ SETS = dict(stonehenge_lookaway="巨石阵，看开 7 秒再回头看", wall_loo
 HEAD = (["适配器", "集合", "评了的段", "没评的段", "图够到的比例", "引擎自己回访的 ρ", "对图的 ρ：原模型 → 带图（上下文满）",
          "跟随（上下文 0 / 满）", "过 +0.05 的行（0 / 满）", "不破坏 ρ（0 / 满）", "图够不到的地方 ρ（满）"],
         ["适配器", "集合", "有完美图的行", "图和完美图的 ρ", "引擎自己回访的 ρ", "对完美图的 ρ：原模型 → 带图 → 带完美图（上下文满）",
-         "跟随（上下文 0）：带图 / 带完美图", "跟随（上下文满）：带图 / 带完美图", "过 +0.05 的行（0 / 满），对完美图"])
+         "跟随（上下文 0）：带图 / 带完美图", "跟随（上下文满）：带图 / 带完美图", "过 +0.05 的行（0 / 满），对完美图"],
+        ["适配器", "集合", "行数", "对完美图的 ρ：原模型 → 隐码地图 → 隐码地图加完美图", "跟随：隐码地图 / 再加完美图（对完美图）",
+         "过 +0.05 的行，隐码地图", "对图的跟随：隐码地图",
+         "PSNR 对首访的帧：引擎录下的回访 / 原模型 / 隐码地图 / 隐码地图加完美图"])
+TITLES = ("对伪标签建的图", "对完美图（首访在同一台相机上的标签）", "隐码地图（首访的隐码放回上下文；上下文满）")
+COUNTS = (("n_follow_above_gate", "follow"), ("n_follow_oracle_above_gate", "follow_oracle"),
+          ("n_follow_latent_above_gate", "follow_latent_oracle"))
 
 
 def med(evaluation, context, key):
@@ -50,35 +56,45 @@ def fmt(value, signed=False, digits=3):
 
 
 def gate(node, key="follow"):
-    """'over the gate / rows' of a context node, against the map or against the oracle."""
+    """'over the gate / rows' of a context node: against the map, the oracle or with the latent map."""
     f = node.get(key) or {}
-    over = node.get("n_follow_above_gate" if key == "follow" else "n_follow_oracle_above_gate", 0)
+    over = next((node.get(name, 0) for name, k in COUNTS if k == key), 0)
     return f"{over} / {f.get('n', 0)}" if f else "—"
 
 
 def row_of(path: Path, weight: str, set_name: str, g: dict) -> list:
     s = g.get("summary") or {}
+    name = SETS.get(set_name, set_name)
     if "error" in s:
-        return [weight, SETS.get(set_name, set_name), f"汇总出错：{s['error'][:60]}"] * 2 + [""] * 14
+        return [weight, name, f"汇总出错：{s['error'][:60]}"] * 3 + [""] * 24
     refused = g.get("refused", {})
     n0, nf = s["by_context"].get("0") or {}, s["by_context"].get("full") or {}
     rows = g.get("rows", [])
     lost = str(len(refused)) + (f"（{'; '.join(sorted(set(refused.values())))[:40]}）" if refused else "")
     n_oracle = count(s, "follow_oracle")
-    first = [weight, SETS.get(set_name, set_name), str(s.get("rollouts", len({r["item"] for r in rows}))), lost,
+    n_latent = count(s, "follow_latent_oracle")
+    first = [weight, name, str(s.get("rollouts", len({r["item"] for r in rows}))), lost,
              fmt(allmed(s, "cover")), fmt(allmed(s, "base_revisit"), True),
              f"{fmt(med(s, 'full', 'rho_map_zero'), True)} → {fmt(med(s, 'full', 'rho_map_map'), True)}",
              f"{fmt(med(s, '0', 'follow'), True)} / {fmt(med(s, 'full', 'follow'), True)}",
              f"{gate(n0)}，{gate(nf)}",
              f"{fmt(med(s, '0', 'keep_rho'))} / {fmt(med(s, 'full', 'keep_rho'))}",
              fmt(med(s, "full", "keep_unknown_rho"))]
-    second = [weight, SETS.get(set_name, set_name), str(n_oracle) if n_oracle else "没有（回访的视角首访没到过）",
+    second = [weight, name, str(n_oracle) if n_oracle else "没有（回访的视角首访没到过）",
               fmt(allmed(s, "map_vs_oracle"), True), fmt(allmed(s, "base_revisit_oracle"), True),
               " → ".join(fmt(med(s, "full", k), True) for k in ("rho_oracle_zero", "rho_oracle_map", "rho_oracle_oracle")),
               " / ".join(fmt(med(s, "0", k), True) for k in ("follow_map_vs_oracle", "follow_oracle")),
               " / ".join(fmt(med(s, "full", k), True) for k in ("follow_map_vs_oracle", "follow_oracle")),
               f"{gate(n0, 'follow_oracle')}，{gate(nf, 'follow_oracle')}"]
-    return first + second
+    third = [weight, name, str(n_latent) if n_latent else "没有"]
+    if n_latent:                                   # only the evaluations with the latent map have these
+        third += [" → ".join(fmt(med(s, "full", k), True) for k in ("rho_oracle_zero", "rho_latent_oracle", "rho_latent_oracle_oracle")),
+                  " / ".join(fmt(med(s, "full", k), True) for k in ("follow_latent_oracle", "follow_latent_oracle_oracle")),
+                  gate(nf, "follow_latent_oracle"), fmt(med(s, "full", "follow_latent_map"), True),
+                  " / ".join(fmt(med(s, "full", f"psnr_visit_{k}"), False, 1) for k in ("recorded", "zero", "latent", "latent_oracle"))]
+    else:
+        third += [""] * 5
+    return first + second + third
 
 
 def maps_row(g: dict, set_name: str) -> list:
@@ -108,11 +124,12 @@ def main(argv=None) -> int:
         _, weight, set_name = path.stem.split("_", 2)
         rows.append(row_of(path, weight, set_name, json.loads(path.read_text())))
     text = ""
-    for title, head, a, b in (("对伪标签建的图", HEAD[0], 0, 11),
-                              ("对完美图（首访在同一台相机上的标签）", HEAD[1], 11, 19)):
-        lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for i, (a, b) in enumerate(((0, 11), (11, 20), (20, 28))):
+        if not rows or (i == 2 and all(r[22] in ("没有", "") for r in rows)):
+            continue
+        lines = ["| " + " | ".join(HEAD[i]) + " |", "|" + "---|" * len(HEAD[i])]
         lines += ["| " + " | ".join(r[a:b]) + " |" for r in rows]
-        text += f"**{title}**\n\n" + "\n".join(lines) + "\n\n"
+        text += f"**{TITLES[i]}**\n\n" + "\n".join(lines) + "\n\n"
     if maps:                                   # the maps themselves, labels only (train/g3_maps.py)
         head = ["集合", "读到的段", "行数", "有完美图的行", "图够到的比例", "图和完美图的 ρ：单点最近者胜 → 摊开取中位数",
                 "引擎回访的深度对完美图的 ρ", "完美图离回访相机（u）"]
