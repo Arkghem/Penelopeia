@@ -85,8 +85,9 @@ class X0Tap:
     """
 
     def __init__(self, model, anchor_dir):
+        import numpy as np
         import torch
-        self.torch, self.model, self.anchor_dir = torch, model, anchor_dir
+        self.torch, self.np, self.model, self.anchor_dir = torch, np, model, anchor_dir
         self.forward_in_chunk = 0
         self.rollouts = -1
         self.sigma_last = self.t_last = self.t_zero = None
@@ -97,17 +98,19 @@ class X0Tap:
         self.sigma_last, self.t_last, self.t_zero = sched["sigma_x0"][-1], sched["t"][-1], sched["t_zero"]
 
     def __call__(self, x, t, **kwargs):
-        torch = self.torch
+        torch, np = self.torch, self.np
         out = self.model(x, t, **kwargs)
         k, self.forward_in_chunk = self.forward_in_chunk, (self.forward_in_chunk + 1) % 5
         if self.error is None:
             if k == 0 and kwargs.get("current_start", 0) == 0:      # the first forward of a rollout
                 self.rollouts += 1
                 y = kwargs["y"][0].to(torch.float16).cpu()
-                anchor_dir.mkdir(exist_ok=True)
-                np.save(anchor_dir / f"rollout_{self.rollouts:04d}.npy", y.numpy())
+                self.anchor_dir.mkdir(exist_ok=True)
+                np.save(self.anchor_dir / f"rollout_{self.rollouts:04d}.npy", y.numpy())
             if k == 3:
-                if not torch.equal(t, self.t_last):
+                if self.sigma_last is None:
+                    self.error = "no schedule: the pipeline's _schedule did not go through the recorder's"
+                elif not torch.equal(t, self.t_last):
                     self.error = f"the fourth forward of a chunk ran at t={t.tolist()}, expected the last denoising step"
                 else:
                     x0 = (x[0].double() - self.sigma_last * out[0].double()).to(out[0].dtype)
