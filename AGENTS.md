@@ -13,14 +13,15 @@
 ## 现状
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
-- 游戏提案第二版（12 月 12 日，`docs/游戏提案.md`，A7）：玩法是测绘制图。世界由客户端的高度图定义；三处目标画成前景；小地图上只有地形和地标，没有玩家，玩家借地标定出自己的位置，用指南针、激光测距和固定望远镜测目标，标到地图上提交。判定只用客户端的几何，不需要 CLIP。一局一轮，一轮能开多长还没有实测（路线图第 13 节）。深度通道等适配器（D1）训练好再接；在那之前不做地形遮挡、不按视线判定“发现”、激光只用来打地标和目标。玩法分三档，每档的依赖和没验证的事在提案里；新加的几块（高度图与地形渲染器、前景的目标和地标、测绘道具）还没有估工时和排期。
+- 游戏提案第二版（12 月 12 日，`docs/游戏提案.md`，A7）：玩法是测绘制图。世界由客户端的高度图定义；三处目标画成前景；小地图上只有地形和地标，没有玩家，玩家借地标定出自己的位置，用指南针、激光测距和固定望远镜测目标，标到地图上提交。判定只用客户端的几何，不需要 CLIP。一局一轮；一轮能开多长，12 月 12 日的 R1 量了，补丁开着能开满 4 分 16 秒（见下面“引擎补丁”那一条）。深度通道等适配器（D1）训练好再接；在那之前不做地形遮挡、不按视线判定“发现”、激光只用来打地标和目标。玩法分三档，每档的依赖和没验证的事在提案里；新加的几块（高度图与地形渲染器、前景的目标和地标、测绘道具）还没有估工时和排期。
 - 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）、客户端相机（`renderer/src/camera/`）和桥接 v0（`bridge/bridge.py`）。桥接的暂停和按缓冲深度节流还没有，旁路也没有。
+- 引擎补丁 `rollout_stream` 和 R1（12 月 12 日，本人说“那就4分试试”，并指定用旧的单卡实例）：本项目唯一一处改引擎源码，在 `bridge/engine_patches/rollout_stream.patch`，`LINGBOT_ROLLOUT_STREAM=1` 打开，默认关。打开时 `generate()` 按 chunk 分配，一轮可以开到位置编码表的上限（1024 个隐帧，4093 帧，4 分 16 秒）。实测：256 个 chunk、4093 帧，没有报错；写帧时整张卡的显存在第 1 到 254 个 chunk 上全是 19719 MB，PyTorch 的分配峰值 14999 MB；每个 chunk 的生成时间 0.60 到 0.65 秒。原样的引擎在 4093 帧时第一个 chunk 之前就爆显存。真编码器上锚取 31 个隐帧时交给模型的条件和原版逐位相同。直走 4 分钟：画质不塌，但构图冻住（从树下走过去，第 64 秒起同一棵树又回到原位）、饱和度上升、有成块的彩色条纹闪现。数据在 `data/metrics/2026-12-12_R1_rollout_length/RESULTS.md`，清单在 `docs/sessions/R1-一轮的长度.md`。没有量的两件都排在 G3：转向时 4 分钟的表现，补丁开着加桥接的组合（R1 走的是录制脚本）。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上：关机不清空（12 月 11 日实测，关了三天重开，环境、权重和 `~/g1` 都在，不用重装；停机期间磁盘多半照旧计费），释放才清空。清空了就重装，按 G1 清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的两件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定。内参取自上游 `examples/03`，12 月 11 日在 G2 里对过，pod 上是同一个文件。平移的重投影、转出画面那一侧的补全没有做。
-- pod：12 月 12 日用户新开了一台日租的 4 卡 pod（4 张 RTX 5090），24 小时开着，D1 的训练直接在它上面做，方案在 `docs/深度条件训练方案.md`。它是全新实例，引擎、仓库、venv 开通时都没有，要从头装。上一台单卡 pod 12 月 11 日 15:00 重开做了 G2，15:37 数据拉回，之后由用户释放。重开和释放实例都由用户本人做，`~/.ssh/config` 里别名的地址变了也由用户改。
+- pod：12 月 12 日用户新开了一台日租的 4 卡 pod（4 张 RTX 5090），24 小时开着，D1 的训练直接在它上面做，方案在 `docs/深度条件训练方案.md`。它是全新实例，引擎、仓库、venv 开通时都没有，要从头装。上一台单卡 pod 12 月 11 日 15:00 重开做了 G2，15:37 数据拉回；12 月 12 日 12:46 到 13:11 做了 R1，当时还在线（本人当天指定 R1 用它，不用 4 卡的）。重开和释放实例都由用户本人做，`~/.ssh/config` 里别名的地址变了也由用户改。
 - 渲染器移植到 Linux（B10，12 月 11 日定）。**第一步 12 月 11 日在 Mac 上做完了，但 Linux 的分支至今没有在 Linux 上编过。** macOS 专用的代码只在四个文件里，改了三处：`renderer/src/metrics/Metrics.cpp` 的 `detectClientMachine`（Linux 上读 `/etc/os-release` 和 `/proc/cpuinfo`）；`renderer/src/hud/Hud.cpp` 的字体（Linux 有一组候选路径，另有 `--font-mono`、`--font-cjk` 两个开关，一个都找不到时 HUD 用英文）；`renderer/CMakeLists.txt` 里 libjpeg-turbo 两种找法（先 CMake 配置，没有再 pkg-config）。第四处 `renderer/src/platform/WindowVisibility.cpp` 从渲染器骨架起就有别的平台的实现，不用改。Mac 上验证过的：原路径全量重编零警告，9 个 ctest 和 53 条 Python 测试全过；强制走 pkg-config 那条路能编出解码测试，链接的是同一个库；Linux 取机器型号的解析逻辑把条件编译翻开、在 Mac 上用样例文件对过六项。第二步是在 Linux 上真编一遍（Mac 上的 Linux 容器；Docker 的命令行装了，Docker Desktop 初始化过但没开，要用户开），然后 G4 在目标机器上构建和校准。细节在路线图冲刺 2 的 B10 下面。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -31,7 +32,7 @@
 在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接和相机对拍的测试，53 条，约 40 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍和引擎补丁的测试，58 条，约 40 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -51,9 +52,12 @@ renderer/build/penelopeia_net_test 127.0.0.1 9000 2.5     # 桥接要用 --keys 
 renderer/build/penelopeia_renderer --port 9000 --poses --script-keys --headless --duration-s 10     # 位姿经桥接到引擎（CPU 假模型），ACK 原样回显；对着假桥接也一样跑
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
 bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装的测试，不用网络，也不用引擎
+bash bridge/apply_engine_patch.sh                                      # 给 Mac 上的引擎快照打补丁 rollout_stream；重复跑是 already patched，加 --check 只看状态
+bash bridge/apply_engine_patch.sh ~/lingbot-world-v2-realtime         # pod 或目标机器上的引擎。换引擎目录就把它当第一个参数
+python3 -m unittest discover -s mock -p "test_rollout_stream.py" -v   # 补丁的对拍：开关关着等于没打补丁的引擎，开着等于关着；CPU 上的小模型，5 条
 ```
 
-下面几条里的 `penelopeia-pod` 是 `~/.ssh/config` 里的别名，现在还指着上一台（已释放）。连当前这台 4 卡 pod：`pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374`，`ssh` 写全 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`，见“云端 pod 连接”。
+下面几条里的 `penelopeia-pod` 是 `~/.ssh/config` 里的别名，现在还指着上一台（旧的单卡，12 月 12 日做 R1 时还在线）。连当前这台 4 卡 pod：`pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374`，`ssh` 写全 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`，见“云端 pod 连接”。
 
 云端的长任务挂在 pod 上跑，从 Mac 这边启动和盯日志：
 
@@ -62,6 +66,12 @@ bash bridge/pod_job.sh start <名字> '<命令>'   # 立即返回；任务文件
 bash bridge/pod_job.sh watch <名字>            # 盯到结束，每 30 秒一行；12 分钟没动静就以 3 退出
 bash bridge/pod_job.sh log <名字>
 ```
+
+要打开引擎补丁时，环境变量用 `export`，并让命令回显它（写成 `LINGBOT_ROLLOUT_STREAM=1 . activate && … python` 时变量只作用于 `.`，到不了 python，补丁是关着的而且不报错）：
+
+```bash
+REC='. ~/lingbot-world-v2-realtime/.venv/bin/activate && cd ~/Penelopeia'
+bash bridge/pod_job.sh start r1_on_4093 "export LINGBOT_ROLLOUT_STREAM=1; $REC && echo \"LINGBOT_ROLLOUT_STREAM=\$LINGBOT_ROLLOUT_STREAM\" && python bridge/record_chunks.py --route forward --seconds 262 --frame_num 4093 --out ~/recordings/r1_on_4093"   # 日志第一行应是 LINGBOT_ROLLOUT_STREAM=1
 
 桥接在 pod 上跑（在引擎的 venv 里，脚本要留在仓库的 `bridge/` 目录里才能找到 `protocol/wire.py`），Mac 经 SSH 隧道连，协议见 `PROTOCOL.md` 附录 B：
 
@@ -108,12 +118,12 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
-| `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh` |
+| `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh`、引擎补丁 `engine_patches/rollout_stream.patch`（本项目唯一一处改引擎源码）、按 sha1 打补丁的 `apply_engine_patch.sh`、在真编码器上检查补丁前提的 `rollout_stream_check.py` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
 | `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）。平移的重投影与后处理待补 |
 | `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | RIFE 插值等可选项。还没有代码。CLIP 判定自 12 月 12 日的第二版玩法起不再需要；深度估计的伪标签在 D1 的训练里做，不在运行时 |
-| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
+| `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍）、`test_rollout_stream.py`（引擎补丁的逐位对拍，在子进程里拿小模型跑打过和没打补丁的引擎） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
 | `docs/sessions/` | 无 | Markdown | 每次 GPU 会话的清单和要记的数字 |
@@ -128,12 +138,12 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **协议的编解码只有一份。** Python 这边都导入 `protocol/wire.py`，C++ 渲染器按 `protocol/PROTOCOL.md` 实现。改协议时三处一起改：`wire.py`、`PROTOCOL.md`、`mock/test_protocol.py`。文档和代码不一致时以 `wire.py` 为准，然后修文档。
 - **chunk 的长度不固定，帧是陆续到的。** 一轮生成的第一个 chunk 是 13 帧，之后每个 16 帧。帧 4 个一组到达，第一组大约在 chunk 进行到一半时就来了。判断 chunk 边界用 `idx == 0`，不要假设固定 16 帧。
 - **引擎的 CPU 假模型能在 Mac 上跑。** 这台 Mac 的 Python 3.12 里有 torch、numpy 和 Pillow。桥接的接线可以先在本机对 `DryPipe` 验证，不用花云端时间。真模型只能在云端跑。
-- **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy（只取了 `examples/03/intrinsics.npy`，重投影的内参从它来）、论文 PDF。
+- **引擎源码在 `third_party/lingbot-world-v2-realtime`。** 它不进 git。这个网络下 `git clone` 和压缩包下载几乎不通（约 50 KB/s 或卡死），raw 单文件地址可用。目前是按文件抓取的快照：215 个源文件，对应提交 `89e8b7f`，不含 `.git`、示例的图片和 npy（只取了 `examples/03/intrinsics.npy`，重投影的内参从它来）、论文 PDF。快照里的 `lingbot/pipelines/lingbot_world.py` 带着 `rollout_stream` 补丁（sha1 以 `43b4d0a8` 开头；`89e8b7f` 的原版以 `4cc4c8cc` 开头）。
 - **引擎只能在云端跑。** 第三方引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 的安装脚本只支持 Linux x86_64 加 CUDA，实测过的显卡只有 RTX 5090。Mac 上装不了，所以任何不依赖模型的功能都必须能对着 `mock/` 开发和验证。Linux 上能装：云端 pod，和 G4 起的目标机器。
 - **客户端拥有缓冲和节奏控制。** 桥接不要用引擎的 `play_loop`，直接迭代 `LiveSource` 的 `src.frames()`。评分要求缓冲流水线由学生自己设计并实测。
 - **相机位姿由客户端计算，渲染器开 `--poses` 时才发。** 每个 chunk 是 4 个 4×4 的 float32 相对位姿，OpenCV 约定（z 向前、y 向下），相对上一个隐帧。新一次生成的第一个隐帧是单位矩阵。桥接通过 `pipe.pose_provider` 透传：引擎自己的采样照常跑，最新一条 CONTROL 带位姿就把交给模型的换成客户端的，个数不是 4 就不用。不开 `--poses` 时两个桥接都和 v0 一样，客户端只发按键。
 - **CONTROL 里的 4 个位姿是一段窗口的四等分，不是把此刻的速度保持 4 个隐帧。** 窗口从上一个被消费的窗口的末尾到发这条 CONTROL 的时刻，所以 ACK 必须回显被消费的那条的 `t_client`（`applied_t_client`）和实际用的位姿：差一条 CONTROL 就每秒丢掉一段运动。客户端的每一段运动恰好被引擎用一次，两边不会渐渐错开。
-- **重开时两边重新对齐。** 一轮生成的第一个 chunk，云端把 4 个位姿全换成单位矩阵，ACK 带 FIRST。客户端按 R 时相机立刻归零；收到一个不在当前这一轮里的 FIRST（引擎 361 帧到头自己重开）也归零。FIRST 的 ACK 比画面回到首帧早一秒多，这期间上屏的帧属于上一轮，和它们比要用 `ClientCamera::poseInBase` 把相机换回那一轮的基准。
+- **重开时两边重新对齐。** 一轮生成的第一个 chunk，云端把 4 个位姿全换成单位矩阵，ACK 带 FIRST。客户端按 R 时相机立刻归零；收到一个不在当前这一轮里的 FIRST（引擎一轮到头自己重开，默认 361 帧）也归零。FIRST 的 ACK 比画面回到首帧早一秒多，这期间上屏的帧属于上一轮，和它们比要用 `ClientCamera::poseInBase` 把相机换回那一轮的基准。
 - **相机的约定照引擎的 `CameraMotionPlanner`，朝向比它多一条“没有滚转”。** `cam::deltaFromAxes` 是引擎的单步公式，常数（0.25 秒一个隐帧、每秒 45 度、步行 0.5、每秒 1200 像素等于全速转向）和按键映射都取自引擎的 `control.py`，`mock/test_camera_cpp.py` 拿引擎自己的规划器和 `InputState` 对拍。改相机的数学后要跑它。朝向客户端是偏航绕世界的竖直轴、俯仰绕相机自己的横轴；引擎是每一步右乘在相机自身上，俯视 45° 再右转 90° 地平线会歪 45°。转向的符号照引擎的映射（ArrowUp 向下看、鼠标往下抬头），对不对要 G3 在真模型上试；要改是 `ClientCamera::step` 里一处符号。
 - **o-5M 只在 `third_party/o-5M/` 里改，改了要在提交信息里写明。** 从完整快照往回拿文件时保持逐字节相同。报告里要把这份引擎和本项目的代码分开说明，所以它的改动得能从 git 历史里数出来。接入时已知的问题在 `third_party/o-5M/接入说明.md` 的“要改的地方”。
 - **重投影只做旋转，数学是针孔模型。** `cam::reproject(帧的 c2w, 玩家相机的 c2w)` 给出 `R_帧⁻¹·R_玩家`，两者要在同一套基准里（`cam::poseView` 给的就是）。逐像素三步：像素换成射线 `((u−cx)/fx, (v−cy)/fy, 1)`，乘这个旋转，再换回像素；和引擎 `get_plucker_embeddings` 同一条。内参必须有：常数取自上游 `examples/03/intrinsics.npy`（lake 场景，提交 `89e8b7f`）换算到 832x464，在 `camera/Reproject.h`，`--intrinsics` 可以换；引擎源码快照里也有这个文件。方向的自检：向右转 θ，画面中心的来源是 `u = cx + fx·tan θ`，画面向左移。改了数学要跑三样：`penelopeia_camera_test` 的第 6 项、`mock/test_camera_cpp.py`（拿引擎的规划器和射线公式对拍）、`penelopeia_warp_test`（GPU 逐像素比）。连续像素坐标 u 对应的纹理坐标是 `u/宽`，不是 `(u−0.5)/宽`。
@@ -142,7 +152,9 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **量旋转的转角用四元数，不用矩阵的迹。** 帧的位姿是 float32 的相对位姿乘出来的，矩阵元带 10⁻⁷ 的噪声。迹的公式 (tr − 1)/2 = cos θ 对噪声是二阶的，会算出 0.01 到 0.03 度的假转角，压在重投影 0.01 度的门槛上（12 月 11 日实测踩到：转向结束以后每拍白重投影一次）。`cam::rotationDeg` 用归一四元数的 2·atan2(|v|, w)，对噪声是一阶的；交给着色器的旋转也先归一（`cam::reproject` 里做了）。
 - **连上以后的第一个 chunk 没有位姿。** 它在客户端发出第一条带位姿的 CONTROL 之前就开始生成了，ACK 无从回显，`EngineTrack` 把它记成位姿未知，它的帧不能重投影。离屏量“转向到画面跟上”要用 `--script-look-delay` 把转向推到第一个 chunk 之后。之后每轮重开的首 chunk 回显单位位姿，不受影响。
 - **截图按帧号停，不按时钟。** `--until-frame N` 用节拍器的计数；`--duration-s` 停在哪一帧上随机器状态变（主循环起点到第一个帧上屏的间隔不是常数），机器空着时碰巧稳定，不能依赖。
-- **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。
+- **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。**唯一的例外是 `bridge/engine_patches/rollout_stream.patch`**（12 月 12 日本人说“那就4分试试”）：`generate()` 开头为整轮分配的四样东西随长度涨，原样的引擎开不到 4 分 16 秒；补丁把它们改成按 chunk 分配，环境变量 `LINGBOT_ROLLOUT_STREAM=1` 打开，默认关，关着时和没打补丁的引擎逐位相同（`mock/test_rollout_stream.py`）。补丁只以 diff 的形式进仓库；再改引擎也照这个办法：存成 diff，在 `apply_engine_patch.sh` 里登记 sha1，配逐位对拍，提交信息里写明。重取引擎文件会把它冲掉，重取以后重新打。
+- **引擎补丁的两个前提是在真编码器上量出来的，换了权重或编码器要重量**（`bridge/rollout_stream_check.py`）：黑帧的隐码从第 29 个隐帧起逐位不变，所以锚取 31（`LINGBOT_ROLLOUT_STREAM_ANCHOR`）；短的那段的前几帧和整轮编码逐位相同。锚不够长时补丁自己报错，不生成。
+- **引擎同一个种子不是逐位可重复的。** 原样跑两遍，第一个 chunk 就只有 34 dB，没有一帧相同（R1）。比较“改了什么”对画面的影响时，同种子的两遍不够，要有噪声底；逐位的保证靠 CPU 上的对拍。
 - **ACK 取自 `control.consumed`，不调 `sample()`。** `InputState.sample()` 有副作用，会消费按键和鼠标，桥接自己调它就抢了模型的输入。做法是包一层 `pipe.pose_provider`：调用前记 `t_sample`，调用后读 `consumed[-1]`。
 - **桥接的协议和网络不依赖引擎。** `bridge/bridge.py` 的 `BridgeServer` 只管消息和 socket，测试用假帧源驱动；`torch` 和 `lingbot` 只在 `build_source()` 里导入，所以 `--help` 和测试都不需要它们。
 - **`LiveSource` 构造时就把钩子装好并开始生成。** 要包它的钩子只能在构造之后，所以 v0 的包层都在 `build_source()` 返回以后装。真模型的首 chunk 要编译好几秒，赶得上；CPU 假模型一起来就采样，赶不上，所以假模型下把第一个 chunk 算作预热。
@@ -165,7 +177,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 
 - 上一台用免密 SSH 的别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`），不要用密码，也不要改动 `~/.ssh/config` 里的这一条。**12 月 12 日起用的是一台新的 4 卡 pod，别名还指着旧的。** 连它直接写 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`：用户的公钥当天已经装上去，走密钥。用户给过一次密码，只用来装公钥，密码不写进仓库和数据文件。`bridge/pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374` 换到这台。
 - **当前这台（12 月 12 日 03:10 开通，pod 上的时钟）**：UCloud compshare，4 张 RTX 5090（每张 32607 MiB），驱动 610.57.04，56 核，192 GB 内存，系统盘 100 GB、开通时可用 98 GB，Ubuntu 22.04.5，系统 Python 3.10（没有 pip 和 uv），镜像里没有 git、tmux、rsync。开通时引擎、仓库、venv 都没有。
-- **上一台（12 月 7 日开通，单卡）的情况留作参照**：RTX 5090（32 GB），14 核，64 GB 内存，另有只读的 `/model` 平台盘；镜像里没有 git、tmux、libGL.so.1 和 g++，`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空。12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，之后由用户释放。实例可能被回收，连不上时先向用户确认实例是否还在。
+- **上一台（12 月 7 日开通，单卡）的情况留作参照**：RTX 5090（32 GB），14 核，64 GB 内存，另有只读的 `/model` 平台盘；镜像里没有 git、tmux、libGL.so.1 和 g++，`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空。12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，12 月 12 日做了 R1，当时还在线。实例可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
 - **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍。走代理时：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆握手失败，压缩包停滞。绕过代理时：pypi.nvidia.cn 11.2 MB/s（走代理是 0.78）、PyTorch 的 wheel 约 10 MB/s、GitHub 的压缩包 6 MB/s。所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定；301 跳转之后的域名也要在 `NO_PROXY` 里。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取，逐个下载并和 GitHub API 的哈希比对。PyTorch 这一组用 `bridge/fetch_wheels.py`：uv 把下载全压在一条长连接上，在 pod 上一次次塌掉，所以改成 uv 解析出锁文件、curl 逐个下载并按 sha256 校验、uv 再从本地安装。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。

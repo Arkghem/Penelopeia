@@ -59,9 +59,11 @@ LingBot-World 2.0 是动作条件的世界模型：给它一段文本、一张�
 
 **延迟逐段打点。** 每一帧带着三个时间戳，客户端记下收到、解码、出缓冲、提交的时刻，`PING`/`PONG` 把两边的时钟对齐，延迟就拆成生成、编码、网络、缓冲、上屏五段。渲染器每拍还在命令缓冲里打 GPU 时间戳。结果写进三份 CSV：逐帧的 `client_frames.csv`、会话总结 `client_session.csv`、逐 chunk 的 `engine_chunks.csv`，字段见 [`data/metrics/SCHEMA.md`](data/metrics/SCHEMA.md)。
 
-**接入引擎只用钩子。** 桥接不用引擎的 `play_loop`，直接消费它的帧源，经它留的钩子接进去：`pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`。有一处要绕：`ACK` 要的是引擎采样输入的结果，而采样函数有副作用，桥接自己调一次就抢了模型的输入。做法是包一层位姿提供器，调用前记下时刻，调用后读引擎留下的结果。按客户端的缓冲深度节流会用到 `src.throttle`，还没有做。
+**接入引擎只用钩子。** 桥接不用引擎的 `play_loop`，直接消费它的帧源，经它留的钩子接进去：`pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`。有一处要绕：`ACK` 要的是引擎采样输入的结果，而采样函数有副作用，桥接自己调一次就抢了模型的输入。做法是包一层位姿提供器，调用前记下时刻，调用后读引擎留下的结果。按客户端的缓冲深度节流会用到 `src.throttle`，还没有做。唯一的例外是一个引擎补丁，见下面“一轮能开多长”。
 
 **显存尖峰的根因。** 引擎原样连跑时，显存在 19 GB 和 29 GB 两档之间交替，重开时冲到整卡的 98.2%。用 `pipe.chunk_gate` 逐 chunk 记 PyTorch 分配器的状态，查明是每轮重开新建 CUDA 流、缓存分配器按流隔离空闲块造成的，不是泄漏。每轮开头在钩子里调一次 `torch.cuda.empty_cache()`（25 到 32 毫秒），整卡峰值从 32004 降到 20154 MiB（[G1b](data/metrics/2026-12-08_G1b_vram/RESULTS.md)）。
+
+**一轮能开多长。** 引擎原样生成时，一轮开头为整轮分配显存。默认的 361 帧（22 秒）不是硬上限，硬上限是位置编码表的 4093 帧（4 分 16 秒），但原样开到那里会在起始图的编码里爆显存。本项目对引擎源码只有一处改动，就是把它改成每个 chunk 一份：`bridge/engine_patches/rollout_stream.patch`，环境变量 `LINGBOT_ROLLOUT_STREAM=1` 打开，默认关。关着时和没打补丁的引擎逐位相同；在真编码器上，它交给模型的条件和原版也逐位相同。打开后一轮跑满 4 分 16 秒：256 个 chunk、4093 帧，第 1 到 254 个 chunk 写帧时整张卡的显存都是 19719 MB，每个 chunk 的生成时间 0.60 到 0.65 秒（[R1](data/metrics/2026-12-12_R1_rollout_length/RESULTS.md)）。代价不在显存，在画面：一路直走 4 分钟，模型停在起始画面的构图里（从树下走过去，那棵树又回到原位），颜色越来越饱和，后半段有成块的彩色条纹闪现。
 
 ### 几个取舍
 
@@ -84,6 +86,7 @@ LingBot-World 2.0 是动作条件的世界模型：给它一段文本、一张�
 | 五段延迟，中位数 | 生成 735、编码 7、网络 88、缓冲 509、上屏 0.03 毫秒，合计 1340 毫秒。这是从一个 chunk 开始生成到它上屏，不含等下一个 chunk 开始的那一段 | 同上 | G2 |
 | 链路占用 | 隧道吞吐 3.93 MB/s；桥接每秒发 0.82 MB（JPEG 质量 75，每帧 51 KB） | 同上 | G2 |
 | 接上桥接时的显存 | 预热时最高 24022 MiB，预热以后的中位数 19890 MiB | 同上 | G2 |
+| 一轮能开多长 | 补丁开着跑满 4 分 16 秒：256 个 chunk、4093 帧，第 1 到 254 个 chunk 写帧时整卡显存都是 19719 MB，每个 chunk 的生成时间 0.60 到 0.65 秒。原样开到 4093 帧时第一个 chunk 之前就爆显存 | 同上 | [R1](data/metrics/2026-12-12_R1_rollout_length/RESULTS.md) |
 | 缓冲要多深 | 目标 500 毫秒：28 秒里欠载 16 次；750 毫秒：0 次 | Mac（Apple M5），回放录制的真帧 | [A4](data/metrics/2026-12-08_A4/RESULTS.md) |
 | 重投影要盖多久 | 稳态下转 10°：转向的第一拍画面跟上；转到之后 1.65 秒，带新位姿的帧才上屏 | 同上 | [B4](data/metrics/2026-12-10_B4_reproject/RESULTS.md) |
 
@@ -107,7 +110,7 @@ brew install cmake ninja glfw glm jpeg-turbo
 cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build renderer/build
 ctest --test-dir renderer/build --output-on-failure   # 9 个，其中 GPU 时间戳和重投影两个要显卡
-python3 -m unittest discover -s mock -v               # 53 条：协议、假桥接、桥接、相机对拍
+python3 -m unittest discover -s mock -v               # 58 条：协议、假桥接、桥接、相机对拍、引擎补丁
 ```
 
 Python 的测试里，要引擎源码、numpy、torch 或 Pillow 的那几条，缺了会跳过。
@@ -146,15 +149,19 @@ PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/bridge.py --dry 
 bash bridge/setup_pod.sh --weights
 bash bridge/setup_pod.sh
 
-# 2.（可选）录一段真帧，以后假桥接可以回放，开发客户端就不用再占着 GPU
+# 2.（可选）给引擎打补丁，一轮可以开到 4 分 16 秒。LINGBOT_ROLLOUT_STREAM=1 打开，默认关；
+#    重取引擎文件以后要再打一次
+bash bridge/apply_engine_patch.sh ~/lingbot-world-v2-realtime
+
+# 3.（可选）录一段真帧，以后假桥接可以回放，开发客户端就不用再占着 GPU
 . ~/lingbot-world-v2-realtime/.venv/bin/activate
 python3 bridge/record_chunks.py --out data/recordings/<名字> --seconds 120
 
-# 3. 起桥接，同上在引擎的虚拟环境里。模型只加载一次，客户端断开后等下一个连接；
+# 4. 起桥接，同上在引擎的虚拟环境里。模型只加载一次，客户端断开后等下一个连接；
 #    按键来源是 client，画面才由渲染器的键鼠驱动
 python3 bridge/bridge.py --port 9000 --keys client --out /tmp/bridge
 
-# 4. 起渲染器。隔着网络就先打隧道：ssh -N -L 9000:127.0.0.1:9000 <那台机器>
+# 5. 起渲染器。隔着网络就先打隧道：ssh -N -L 9000:127.0.0.1:9000 <那台机器>
 renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 ```
 
@@ -186,7 +193,7 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 | 路径 | 内容 |
 |---|---|
 | [`protocol/`](protocol/) | `wire.py`，协议的唯一权威实现；`PROTOCOL.md`，逐字段的说明 |
-| [`bridge/`](bridge/) | 桥接 `bridge.py`、录制 `record_chunks.py`、显存探针、装引擎和取引擎文件的脚本 |
+| [`bridge/`](bridge/) | 桥接 `bridge.py`、录制 `record_chunks.py`、显存探针、装引擎和取引擎文件的脚本、引擎补丁 `engine_patches/` 和打补丁的 `apply_engine_patch.sh` |
 | [`renderer/`](renderer/) | C++20、Vulkan 的客户端。`net/` 协议与连接，`video/` 解码、抖动缓冲、节拍器、纹理环，`camera/` 客户端相机和重投影的数学，`render/` 合成、重投影通道、GPU 时间戳、截图，`hud/`，`metrics/` |
 | [`mock/`](mock/) | 假桥接 `mock_bridge.py` 和测试 |
 | `sidecar/` | 旁路：插值等可选的后处理。**还没有代码** |
@@ -210,6 +217,7 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 | 重投影（只做旋转） | 完成，只在回放的真帧上验证过。平移的重投影、转出画面一侧的补全没有做 |
 | GPU 时间戳 | 完成。只有 MoltenVK 支持，KosmicKrisp 上留空 |
 | 显存尖峰的根因与消除 | 完成，在真模型上验证过 |
+| 一轮的长度（引擎补丁） | 完成：补丁开着跑满 4 分 16 秒，在真模型上量过，走的是录制脚本。带转向的 4 分钟、补丁加桥接还没有量 |
 | 渲染器移植到 Linux | 代码写了，还没有在 Linux 上编过 |
 | 桥接 v1、缓冲策略、按键到像素、5 分钟稳定性 | 进行中 |
 | 混合合成、后处理、玩法闭环、消融、报告、录像 | 还没有开始 |
