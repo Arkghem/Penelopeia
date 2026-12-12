@@ -1,0 +1,14 @@
+The first rollout of each recording (361-frame rollouts: 22 chunks, 349 frames; seed 42; route forward), frame by frame,
+JPEG quality 90 on both sides. The recordings ran in this order: r1_off_361, r1_off_361c, r1_off_361b, r1_on_361.
+
+PSNR in dB of the median frame of a chunk; 'parts from' is the first chunk whose median is under 30 dB, where the two
+recordings stop being much the same picture. Which chunk that is depends on when the route's key lands relative to the
+chunks, which differs from run to run; the three runs with the switch off do not agree among themselves either.
+
+  recording against   what                    chunk 0   chunk 2   chunk 7   chunk 21   parts from   over all 349 frames            identical files
+  r1_off_361c  r1_off_361    switch off / switch off     34.25     33.86     27.06     15.14            6  median 21.23, least 15.11, most 36.07   0
+  r1_off_361b  r1_off_361    switch off / switch off     34.12     34.07     34.24     15.44           10  median 28.88, least 15.40, most 36.01   0
+  r1_off_361b  r1_off_361c   switch off / switch off     34.22     33.87     27.06     14.73            6  median 21.30, least 14.64, most 36.09   0
+  r1_on_361    r1_off_361    switch on  / switch off     34.25     34.08     32.41     15.23            8  median 26.86, least 15.15, most 36.04   0
+  r1_on_361    r1_off_361c   switch on  / switch off     34.30     33.45     26.05     14.13            5  median 20.88, least 14.09, most 36.05   0
+  r1_on_361    r1_off_361b   switch on  / switch off     34.25     34.33     32.73     16.36            9  median 27.61, least 16.31, most 36.09   0

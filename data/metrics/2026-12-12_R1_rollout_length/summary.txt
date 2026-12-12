@@ -1,0 +1,51 @@
+1. the switch against the stock engine, same seed and route (switch_summary.txt, switch_psnr_per_chunk.csv)
+  r1_off_361c  r1_off_361    switch off / switch off     34.25     33.86     27.06     15.14            6  median 21.23, least 15.11, most 36.07   0
+  r1_off_361b  r1_off_361    switch off / switch off     34.12     34.07     34.24     15.44           10  median 28.88, least 15.40, most 36.01   0
+  r1_off_361b  r1_off_361c   switch off / switch off     34.22     33.87     27.06     14.73            6  median 21.30, least 14.64, most 36.09   0
+  r1_on_361    r1_off_361    switch on  / switch off     34.25     34.08     32.41     15.23            8  median 26.86, least 15.15, most 36.04   0
+  r1_on_361    r1_off_361c   switch on  / switch off     34.30     33.45     26.05     14.13            5  median 20.88, least 14.09, most 36.05   0
+  r1_on_361    r1_off_361b   switch on  / switch off     34.25     34.33     32.73     16.36            9  median 27.61, least 16.31, most 36.09   0
+
+2. the long rollout (r1_on_4093: LINGBOT_ROLLOUT_STREAM=1, frame_num 4093, route forward, seed 42)
+  its first rollout: 256 chunks, 4093 frames = 255.812 s at 16 fps; error None, dropped chunks 0
+  the whole recording: 278 chunks, 4427 frames, 262.498 s after the warm-up (the next rollout had begun); the process was 67.916 s old at its first frame, 8.601 s of that building the pipeline
+  chunk 0: the DiT took 51.86 s (the first forward is compiled there); chunk 1: 10.06 s (compiled again for four latent frames); chunk 4: 5.02 s
+  per chunk from chunk 6 to 255, the DiT: min 0.414, median 0.445, p99 0.448, max 0.449 s; the decoder: min 0.179, median 0.198, p99 0.200, max 0.200 s
+    the DiT's median in chunks 6 to 105: 0.416 s, in chunks 126 to 254: 0.446 s; in the next rollout's chunks 5 to 20: 0.445 s
+    the decoder's median over the same three: 0.186, 0.198, 0.199 s
+  from one chunk's start to the next's (the source's own clock, not the pipeline's speed), the same chunks: min 0.9289, median 0.9893, p99 0.9922, max 0.9926 s; in blocks of 16 chunks: 0.930, 0.933, 0.934, 0.936, 0.937, 0.938, 0.942, 0.990, 0.991, 0.990, 0.990, 0.990, 0.990, 0.990, 0.990
+  the engine's own s_per_chunk over the same chunks: median 0.989 s
+  memory on the whole card when a chunk's frames were written, chunks 6 to 254: 19719 MB in 249 chunks; chunk 255's row, written after the next rollout began: 27985 MB
+  the most PyTorch ever had allocated at once in the process: 14999 MB
+  when the next rollout began (chunk 256): the DiT took 0.283, 0.329, 0.361, 0.409, 0.445, 0.445 s in its first six chunks, then 0.445 s
+
+  for comparison, 361-frame rollouts with the switch off and on: the most PyTorch had allocated at once, and per chunk from chunk 6 the DiT, the decoder, the gap to the next chunk (medians)
+    r1_off_361: 15015 MB; DiT 0.423 s, decoder 0.188 s, to the next 0.942 s (16 chunks)
+    r1_off_361c: 15015 MB; DiT 0.425 s, decoder 0.192 s, to the next 0.949 s (16 chunks)
+    r1_off_361b: 15015 MB; DiT 0.423 s, decoder 0.192 s, to the next 0.956 s (16 chunks)
+    r1_on_361: 14568 MB; DiT 0.430 s, decoder 0.193 s, to the next 0.966 s (16 chunks)
+
+3. memory on the whole card (card_memory.csv, vram_200ms.csv), sampled by nvidia-smi every 200 ms; nothing else was on the pod's card
+  the most any run put there: 31904 MB of 32607 MB, 0.69 GiB left. Every run does it, the three with the stock engine included, in the seconds around its first frame
+  where that peak comes from was not looked into. The pipeline only calls empty_cache() when it offloads the model, which play does not, and the recorder never does
+  r1_on_4093: from its first to its last sample on the plateau, 05:06:26 to 05:10:37, there are 1237 samples and 0 of them read something else; the card then went to 29402 MB, where it stayed until the process exited (the next rollout had begun)
+  run            first      last       the most on the card   what it settled on after that (how long)   what it was
+  r1_off_361     04:52:31  04:54:34   31832 MB at 04:53:48   19974 MB for 13 s                     361 frames, switch off
+  r1_off_361c    04:55:20  04:57:23   31852 MB at 04:56:37   19596 MB for 24 s                     361 frames, switch off
+  r1_off_361b    04:57:59  04:59:59   31852 MB at 04:59:14   19596 MB for 25 s                     361 frames, switch off
+  r1_stock_4093  05:00:57  05:01:10   31562 MB at 05:01:09   31562 MB for 1 s                      4093 frames, STOCK engine: out of memory before its first chunk
+  r1_on_361      05:02:51  05:04:46   31904 MB at 05:04:07   19060 MB for 24 s                     361 frames, switch on
+  r1_on_4093     05:05:09  05:11:00   31902 MB at 05:06:26   19720 MB for 247 s                    4093 frames, switch on
+
+4. what the picture does (long_run_frames.csv, long_run_quality.png, contact_sheet.png)
+  mean per time window in seconds:   [  0, 22)  [ 22, 60)  [ 60,120)  [120,180)  [180,256)   trend per minute from 22 s on
+    mean luminance (0-255)                    174.59    167.59    161.10    126.83    137.58     -11.28
+    standard deviation of luminance            50.67     65.61     68.03     71.97     65.58      -0.02
+    sharpness: variance of the Laplacian      531.02    285.15    506.24    642.24    450.21     +33.15
+    mean |change| from the frame before         2.81      1.69      1.36      1.75      1.84      +0.13
+    mean colour saturation (0-1)                0.30      0.41      0.41      0.49      0.54      +0.05
+    teal and green pixels (% of the frame)      5.79      9.80     10.54      9.98     16.72      +2.24
+    the same means for the stock-length rollout with the switch off, its 22 s:   173.98     52.13    640.75      2.16      0.30      5.20
+    frames whose luminance has a standard deviation under 5 (a flat picture): 0 of 4093; over 60 (a very busy one): 3493
+    after the first 22 s, the frames that differ from the one before by more than 6 on average: [802, 3089, 3093, 3889, 3890, 3891, 3892, 3893] (before and after each is in glitches.png)
+
