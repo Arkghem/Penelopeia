@@ -16,6 +16,8 @@ noise and into the same cache:
             half of the columns
     floor   the own labels with the lower half of the picture 20 u away
     mirror  the own labels flipped left to right
+    layout  the labels of another chunk of the same rollout, 7 chunks on: a real depth layout and
+            not a flat rectangle, the nearest thing here to what a client's map would send
 
 The last latent's last frame is decoded (the engine's VAE), Depth Anything V2 Small reads its depth
 (the relative model, raw disparity), box-averaged to the latent grid, and that is compared with a
@@ -23,8 +25,8 @@ condition's own inverse depth cell by cell, as a Pearson correlation rho. Per co
 
     base     rho(zero) against the own labels: how well the engine's own picture matches the labels
     follow   rho of the picture made under x against x's own inverse depth, minus the base model's
-             picture's rho against that same target, x one of wall, floor, mirror: does the picture's
-             depth move toward the target? G2: at least +0.10 on one of them. (Until the afternoon of
+             picture's rho against that same target, x one of wall, floor, mirror, layout: does the
+             picture's depth move toward the target? G2: at least +0.10 on one of them. (Until the afternoon of
              2026-12-12 this subtracted rho(zero) against the own labels, another target: with the base
              at 0.85 that made +0.15 the most any adapter could score. The base's rho against each
              target is kept as rho_zero_on.)
@@ -52,8 +54,9 @@ import pseudo_depth  # noqa: E402
 from depth_adapter import sequence_condition, to_latent_grid  # noqa: E402
 from trainer import Trainer  # noqa: E402
 
-PERTURBATIONS = ("wall", "floor", "mirror")
+PERTURBATIONS = ("wall", "floor", "mirror", "layout")
 CONDITIONS = ("zero", "own") + PERTURBATIONS
+LAYOUT_OFFSET = 7                         # chunks ahead of the chunk being generated, wrapped to the rollout
 
 
 def perturbed(q: torch.Tensor, kind: str) -> torch.Tensor:
@@ -71,12 +74,16 @@ def perturbed(q: torch.Tensor, kind: str) -> torch.Tensor:
     return out
 
 
-def conditions(cond: torch.Tensor) -> dict:
-    """cond: a chunk's own condition [4, F, H, W] -> {name: (the condition, the inverse depth it asks for)}."""
+def conditions(cond: torch.Tensor, other: torch.Tensor | None = None) -> dict:
+    """cond: a chunk's own condition [4, F, H, W] -> {name: (the condition, the inverse depth it asks for)}.
+    other: another chunk's inverse depth [F, H, W], the layout target; without it there is no layout row."""
     q = cond[0]
     out = dict(zero=(torch.zeros_like(cond), q), own=(cond, q))
     for kind in PERTURBATIONS:
-        out[kind] = (sequence_condition(perturbed(q, kind)), perturbed(q, kind))
+        if kind == "layout" and other is None:
+            continue
+        target = other if kind == "layout" else perturbed(q, kind)
+        out[kind] = (sequence_condition(target), target)
     return out
 
 
@@ -96,6 +103,15 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 def to_uint8(frame: torch.Tensor) -> np.ndarray:
     """[3, H, W] float in [-1, 1] -> [H, W, 3] uint8, rounded the way the recorder rounds."""
     return ((frame.permute(1, 2, 0).double() + 1) * 127.5).round_().clamp_(0, 255).to(torch.uint8).numpy()
+
+
+def map_image(q: torch.Tensor, factor: int = 4) -> np.ndarray:
+    """An inverse-depth map on the latent grid [H, W] as an 8-bit picture for the eye, nearest-neighbour
+    upscaled by factor: each map to its own range, since the correlation is blind to scale and offset."""
+    q = q.detach().float().cpu()
+    lo = q.min()
+    out = ((q - lo) / (q.max() - lo).clamp_min(1e-12) * 255).round_().to(torch.uint8)
+    return out.repeat_interleave(factor, 0).repeat_interleave(factor, 1).numpy()
 
 
 def load_weights(model, path: str) -> None:
@@ -133,15 +149,17 @@ def decode_last(x0: torch.Tensor, decoder, device, dtype) -> np.ndarray:
     return to_uint8(frames.float()[:, -1].cpu())
 
 
+def stats(values) -> dict | None:
+    """n, median, p10 and p90 of the finite values (G3's summary, train/g3_revisit.py, uses it too)."""
+    v = sorted(x for x in values if x is not None and np.isfinite(x))
+    if not v:
+        return None
+    return dict(n=len(v), median=round(float(np.median(v)), 4), p10=round(v[len(v) // 10], 4),
+                p90=round(v[min(len(v) - 1, 9 * len(v) // 10)], 4))
+
+
 def summarize(rows: list) -> dict:
     """Per context length: base, own, follow per perturbation, keep."""
-    def stats(values):
-        v = sorted(x for x in values if x is not None and np.isfinite(x))
-        if not v:
-            return None
-        return dict(n=len(v), median=round(float(np.median(v)), 4), p10=round(v[len(v) // 10], 4),
-                    p90=round(v[min(len(v) - 1, 9 * len(v) // 10)], 4))
-
     out = {}
     for context in sorted({r["context"] for r in rows}, key=str):           # 0, 1, ... and "full"
         group = [r for r in rows if r["context"] == context]
@@ -164,7 +182,9 @@ def parse_args(argv=None):
                    "(train_adapter.py --depth-tag)")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
     p.add_argument("--save-frames", default=None,
-                   help="directory for the decoded frames, <sample>_<rollout>_c<chunk>_<context>/<condition>.jpg")
+                   help="directory for the decoded frames, <sample>_<rollout>_c<chunk>_<context>/: "
+                        "<condition>.jpg, depth_<condition>.png (what the estimator read from it), "
+                        "target_<condition>.png (the inverse depth it asked for), layout_of.jpg")
     p.add_argument("--alpha", type=float, default=1.0,
                    help="the condition's strength: the adapter's depth columns are scaled by it (1 is as trained; "
                         "the adapter is linear in them, so this is the knob the design promises)")
@@ -173,7 +193,8 @@ def parse_args(argv=None):
     p.add_argument("--chunks-per-rollout", type=int, default=2, help="chunks per rollout, spread over it")
     p.add_argument("--cache-rollouts", type=int, default=3, help="whole rollouts on the device at a time")
     p.add_argument("--contexts", default="0,full", help="rolling context before the chunk, in chunks, or 'full'")
-    p.add_argument("--conditions", default=",".join(CONDITIONS))
+    p.add_argument("--conditions", default=",".join(CONDITIONS),
+                   help="layout only exists when the rollout has more than one chunk")
     p.add_argument("--gpu", type=int, default=0)
     p.add_argument("--decoder-gpu", type=int, default=None, help="another GPU for the VAE; default the same")
     p.add_argument("--estimator-dir", default="~/models/Depth-Anything-V2-Small-hf")
@@ -243,7 +264,11 @@ def main(argv=None) -> int:
                     if item["prompt"] != prompt:
                         trainer.set_text(item["text"])
                         prompt = item["prompt"]
-                    conds = conditions(ro.cond[c])
+                    c_other = (c + LAYOUT_OFFSET) % ro.n_chunks                   # the rollout's own, later
+                    conds = conditions(ro.cond[c], None if c_other == c else ro.cond[c_other][0])
+                    layout_of = None
+                    if "layout" in conds and args.save_frames:                    # the picture the layout came from
+                        layout_of = decode_last(ro.x0[c_other], decoder, decoder_device, dtype)
                     for context in contexts:
                         label = "full" if context == full else context
                         rec = dict(item=item["name"], chunk=c, context=label, rho={}, follow={}, rho_zero_on={})
@@ -267,6 +292,10 @@ def main(argv=None) -> int:
                             folder.mkdir(parents=True, exist_ok=True)
                             for name in names:
                                 Image.fromarray(frames[name]).save(folder / f"{name}.jpg", quality=92)
+                                Image.fromarray(map_image(depth[name])).save(folder / f"depth_{name}.png")
+                                Image.fromarray(map_image(conds[name][1][-1])).save(folder / f"target_{name}.png")
+                            if layout_of is not None:
+                                Image.fromarray(layout_of).save(folder / "layout_of.jpg", quality=92)
                         records.append(rec)
                     si += 1
                     print(f"{si}/{args.samples}: {item['name']} chunk {c} " +

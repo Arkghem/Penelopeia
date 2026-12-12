@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""G3 (docs/深度条件训练方案.md): does the depth adapter give the model back the ground it walked over?
+
+The revisit protocols are the recorder's lookback route (W for 8 s, a standing turn of 180 degrees, then
+standing and looking back) and its walkback route (the same, then walking back the way it came). In both,
+the first part of a rollout is the first visit: its labels, unprojected with the poses into world points,
+are the client's persistent map (train/revisit_map.py). The rest is the revisit, and by then the first
+visit is out of the model's attention window (the sink keeps the start image; the rolling part keeps the
+last 3 s). For chunks of the revisit the picture is generated three ways from the same noise
+(trainer.Trainer.generate, as G2 does it):
+
+    zero    NO_INFORMATION: the base model, whatever the adapter's weights
+    map     the map drawn into the cameras of the chunk's latents, NO_INFORMATION where it does not reach
+    own     the labels of what the engine itself drew at the revisit
+
+The last latent's last frame is decoded and Depth Anything V2 Small reads its depth, and over the cells
+the map reaches (the last latent's) the three are compared with the map's inverse depth:
+
+    follow       rho(depth of the map's picture, the map) - rho(depth of the base's picture, the map):
+                 does the picture take back the first visit's depth? G3: at least +0.05
+    base_revisit rho(the engine's own labels at the revisit, the map): what the engine remembered by
+                 itself (train/g0_revisit.py's number, the baseline)
+    keep         rho and PSNR between the own and the zero picture, over all the cells and over the ones
+                 the map does not reach: the adapter must not invent anything where the map is silent
+    cover        the share of the cells the map reaches
+
+Labels on the recording's gauge (metres per u), as in training. One GPU:
+
+    python train/g3_revisit.py --recording '~/d1/recordings/wall_lookback_*' --tag _metric --gate-score 0.6 \\
+        --holdout-every 6 --weight ~/d1/runs/pilot4/adapter.npy --out ~/d1/eval/g3_pilot4_wall.json
+
+Writes the rows and the summary to --out as JSON and prints "G3 {...}".
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import dataset  # noqa: E402
+import eval_adapter as ev  # noqa: E402
+import revisit_map as rm  # noqa: E402
+from depth_adapter import sequence_condition, to_latent_grid  # noqa: E402
+from g0_revisit import phases, read  # noqa: E402
+from trainer import Trainer  # noqa: E402
+
+MIN_CELLS = 200            # the map must reach this many cells of a chunk's last latent (as g0_revisit)
+GATE = 0.05                # G3: follow at least this
+FIELDS = ("cover", "base_revisit", "follow", "rho_map_zero", "rho_map_map", "keep_rho", "keep_psnr_db",
+          "keep_unknown_rho")
+
+
+def map_condition(views) -> torch.Tensor:
+    """The map's inverse depth for a chunk's latents [F, H, W], 0 where it does not reach, as the
+    condition [4, F, H, W]: sequence_condition where the map reaches and NO_INFORMATION (all four
+    channels 0) where it does not. Not sequence_condition of the zeros: a zero inverse depth alone
+    says "sky", which the map does not know."""
+    views = torch.as_tensor(views, dtype=torch.float32)
+    known = (views > 0).unsqueeze(0)
+    return sequence_condition(views) * known
+
+
+def revisit_chunks(rel, n_chunks: int, every: int = 2):
+    """rel: a rollout's relative poses [n, 4, 4]. (last latent of the walk + 1, first latent of the
+    revisit, the chunks to generate, every n-th from the first whole one after the revisit starts), or
+    None when the rollout has no standing turn."""
+    ph = phases(rel)
+    if ph is None:
+        return None
+    t0, t1 = ph
+    return t0, t1, list(range(-(-t1 // 4), n_chunks, every))
+
+
+def summarize(rows: list) -> dict:
+    """Per context length and over everything: the medians of FIELDS and how many rows are above the gate."""
+    def one(group):
+        if not group:
+            return None
+        out = {key: ev.stats(r[key] for r in group if r.get(key) is not None) for key in FIELDS}
+        follows = [r["follow"] for r in group if r.get("follow") is not None]
+        out["n_follow_above_gate"] = sum(f >= GATE for f in follows)
+        return out
+    contexts = sorted({r["context"] for r in rows}, key=str)
+    return dict(by_context={c: one([r for r in rows if r["context"] == c]) for c in contexts},
+                all=one(rows), rollouts=len({r["item"] for r in rows}))
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p.add_argument("--recording", nargs="+", required=True, help="recordings of the lookback or walkback route")
+    p.add_argument("--tag", default="", help="the label set and gauge the model was trained on")
+    p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
+    p.add_argument("--alpha", type=float, default=1.0, help="the condition's strength (eval_adapter.py --alpha)")
+    p.add_argument("--save-frames", default=None, help="directory: <sample>_<rollout>_c<chunk>_<context>/")
+    p.add_argument("--out", required=True, help="the JSON to write")
+    p.add_argument("--every", type=int, default=2, help="generate every n-th chunk of the revisit")
+    p.add_argument("--max-chunks", type=int, default=4, help="chunks generated per rollout")
+    p.add_argument("--contexts", default="0,full", help="rolling context before the chunk, in chunks, or 'full'")
+    p.add_argument("--gate-score", type=float, default=None, help="as train_adapter.py")
+    p.add_argument("--holdout-every", type=int, default=1,
+                   help="evaluate only every n-th rollout, the same ones train_adapter.py holds out")
+    p.add_argument("--gpu", type=int, default=0)
+    p.add_argument("--decoder-gpu", type=int, default=None)
+    p.add_argument("--estimator-dir", default="~/models/Depth-Anything-V2-Small-hf")
+    p.add_argument("--local-attn-size", type=int, default=18)
+    p.add_argument("--sink-size", type=int, default=6)
+    p.add_argument("--seed", type=int, default=0)
+    return p.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    args.data, args.depth, args.depth_tag = args.recording, "gauge", args.tag
+    device = torch.device("cuda", args.gpu)
+    torch.cuda.set_device(device)
+    decoder_device = torch.device("cuda", args.decoder_gpu if args.decoder_gpu is not None else args.gpu)
+    import train_adapter
+    from PIL import Image
+
+    setup = train_adapter.real_model(args, device.index)
+    model, dtype = setup["model"], setup["dtype"]
+    if args.weight:
+        ev.load_weights(model, args.weight)
+    if args.weight and args.alpha != 1.0:
+        with torch.no_grad():
+            model.depth_weight.mul_(args.alpha)
+    entries, (lat_h, lat_w) = dataset.scan(args.data, args.depth, args.depth_tag, args.gate_score)
+    items = [dict(name=f"{e['recording'].dir.name}/r{e['rollout']}", entry=e, prompt=e["prompt"],
+                  load=lambda e=e: e["recording"].load(e, device, dtype, args.depth)) for e in entries]
+    items = items[::args.holdout_every] if args.holdout_every > 1 else items       # as the trainer's split
+    if not items:
+        sys.exit(f"no calibrated rollout under {args.recording}")
+    texts = {}
+    for item in items:
+        if item["prompt"] not in texts:
+            path = train_adapter.text_file(item["prompt"], setup["assets_dir"])
+            if not path.is_file():
+                sys.exit(f"no T5 embedding for {item['prompt']!r} ({path})")
+            texts[item["prompt"]] = torch.load(path, map_location="cpu", weights_only=True)[0].to(device)
+        item["text"] = texts[item["prompt"]]
+    trainer = Trainer(model, items[0]["text"], setup["sched"], lat_h, lat_w, checkpoint=False, dtype=dtype,
+                      device=device, autocast=lambda: torch.amp.autocast("cuda", dtype=torch.bfloat16))
+    estimator_dir = Path(args.estimator_dir).expanduser()
+    if not estimator_dir.is_dir():
+        estimator_dir = ev.pseudo_depth.fetch(ev.pseudo_depth.MODEL, estimator_dir.parent)
+    estimator = ev.pseudo_depth.DepthEstimator(estimator_dir, device)
+    ckpt_dir, assets_dir = train_adapter.engine_dirs()
+    decoder = ev.build_decoder(ckpt_dir, assets_dir, decoder_device)
+    contexts = [trainer.full_context if c.strip() == "full" else int(c) for c in args.contexts.split(",")]
+    full = trainer.full_context
+
+    records, refused, si, prompt = [], {}, 0, None
+    with torch.no_grad():
+        for item in items:
+            entry, rec = item["entry"], item["entry"]["recording"]
+            q, A, rel = read(rec, entry, rec.gauge[str(entry["rollout"])]["a"])
+            plan = revisit_chunks(rel, len(entry["chunks"]), args.every)
+            if plan is None:
+                refused[item["name"]] = "no standing turn in this rollout"
+                continue
+            t0, t1, chunks = plan[:3]
+            chunks = chunks[:args.max_chunks]
+            K = rec.ks("cpu")[0].tolist()
+            ray = rm.rays(rec.lat_h, rec.lat_w, K)
+            points = np.concatenate([rm.world_points(q[k], A[k], ray) for k in range(t0)])
+            ro = item["load"]()
+            if item["prompt"] != prompt:
+                trainer.set_text(item["text"])
+                prompt = item["prompt"]
+            made = 0
+            for c in chunks:
+                latents = [4 * c + j for j in range(ro.x0.shape[2])]
+                views = np.stack([rm.map_view(points, A[m], rec.lat_h, rec.lat_w, K) for m in latents])
+                known = torch.from_numpy(views[-1] > 0)
+                if int(known.sum()) < MIN_CELLS:
+                    continue
+                views = torch.from_numpy(views)
+                conds = dict(zero=torch.zeros_like(ro.cond[c]), map=map_condition(views).to(device), own=ro.cond[c])
+                for context in contexts:
+                    label = "full" if context == full else context
+                    depth, frames = {}, {}
+                    for name in ("zero", "map", "own"):
+                        gen = torch.Generator(device=device).manual_seed(args.seed * 1000003 + si)   # the same noise
+                        x0 = trainer.generate(ro, c, context, cond=conds[name], generator=gen)
+                        frames[name] = ev.decode_last(x0, decoder, decoder_device, dtype)
+                        depth[name] = to_latent_grid(torch.from_numpy(
+                            estimator([Image.fromarray(frames[name])])[0])).to(device)
+                    kk = known.to(device)
+                    unknown = ~kk
+                    own_last = ro.cond[c][0][-1]
+                    rho = {name: ev.corr(depth[name][kk], views[-1][kk].to(device)) for name in depth}
+                    row = dict(item=item["name"], chunk=c, context=label, seconds_after_walk=round(float(4 * c + 3 - t0) * 0.25, 2),
+                               cover=round(float(known.float().mean()), 4),
+                               base_revisit=round(ev.corr(own_last[kk], views[-1][kk].to(device)), 4),
+                               rho_map_zero=round(rho["zero"], 4), rho_map_map=round(rho["map"], 4),
+                               follow=round(rho["map"] - rho["zero"], 4),
+                               keep_rho=round(ev.corr(depth["own"], depth["zero"]), 4),
+                               keep_unknown_rho=round(ev.corr(depth["own"][unknown], depth["zero"][unknown]), 4)
+                               if int(unknown.sum()) >= MIN_CELLS else None,
+                               keep_psnr_db=round(ev.psnr(frames["own"], frames["zero"]), 2))
+                    if args.save_frames:
+                        folder = Path(args.save_frames).expanduser() / f"{si:03d}_{item['name'].replace('/', '_')}_c{c}_{label}"
+                        folder.mkdir(parents=True, exist_ok=True)
+                        for name in frames:
+                            Image.fromarray(frames[name]).save(folder / f"{name}.jpg", quality=92)
+                            Image.fromarray(ev.map_image(depth[name])).save(folder / f"depth_{name}.png")
+                        Image.fromarray(ev.map_image(views[-1])).save(folder / "target_map.png")
+                        Image.fromarray(ev.map_image(own_last)).save(folder / "target_own.png")
+                    records.append(row)
+                    print(f"{item['name']} chunk {c} {label}: walked {row['seconds_after_walk']} s before, cover "
+                          f"{row['cover']:.3f}, base {row['base_revisit']:+.3f}, follow {row['follow']:+.3f}, "
+                          f"keep {row['keep_rho']:.3f}/{row['keep_unknown_rho']:.3f}", flush=True)
+                made += 1
+                si += 1
+            del ro
+            torch.cuda.empty_cache()
+            if not made:
+                refused[item["name"]] = "the map reaches too little of the revisit"
+    try:
+        summary = summarize(records)
+    except Exception as e:
+        summary = dict(error=repr(e))
+    out = Path(args.out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(dict(args=vars(args), weight=args.weight, summary=summary, refused=refused,
+                                   rows=records), indent=1))
+    print("G3 " + json.dumps(summary), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

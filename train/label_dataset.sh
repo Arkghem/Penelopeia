@@ -6,13 +6,15 @@
 #
 # A chunk that already has its file is skipped (pseudo_depth.py does that), so the script can be
 # restarted. Measured 2026-12-12: about 6 chunks a second per GPU for either estimator, so the 4,736
-# chunks of 20 recordings take about four minutes per estimator on four GPUs.
+# chunks of 20 recordings take about four minutes per estimator on four GPUs. DEVICES lists the GPUs
+# (DEVICES=3 while a training has the others).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 . ~/lingbot-world-v2-realtime/.venv/bin/activate
 
 OUT=${OUT:-$HOME/d1/recordings}
-GPUS=${GPUS:-4}
+read -r -a devices <<< "${DEVICES:-0 1 2 3}"
+GPUS=${#devices[@]}
 MODELS=(
   "depth-anything/Depth-Anything-V2-Small-hf|disparity|"
   "depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf|meters|_metric"
@@ -29,7 +31,7 @@ for spec in "${MODELS[@]}"; do
     group=()
     for ((i = g; i < ${#recs[@]}; i += GPUS)); do group+=("${recs[i]}"); done
     (( ${#group[@]} )) || continue
-    CUDA_VISIBLE_DEVICES=$g python train/pseudo_depth.py --model "$model" --units "$units" --tag "$tag" \
+    CUDA_VISIBLE_DEVICES=${devices[$g]} python train/pseudo_depth.py --model "$model" --units "$units" --tag "$tag" \
       --recording "${group[@]}" 2>&1 | grep -a "DEPTH\|Error\|Traceback" &
     pids+=($!)
   done

@@ -48,13 +48,28 @@ class TestTargets(unittest.TestCase):
     def test_every_condition_comes_with_the_depth_it_asks_for(self):
         q = q_map()
         conds = ev.conditions(own(q))
-        self.assertEqual(sorted(conds), sorted(ev.CONDITIONS))
+        self.assertEqual(sorted(conds), sorted(n for n in ev.CONDITIONS if n != "layout"))    # no layout without
         self.assertEqual(float(conds["zero"][0].abs().sum()), 0.0)                         # NO_INFORMATION
         self.assertTrue(torch.equal(conds["zero"][1], q))                                 # ... judged against the picture
         self.assertTrue(torch.equal(conds["own"][0], own(q)))
         for kind in ev.PERTURBATIONS:
-            self.assertTrue(torch.allclose(conds[kind][0][0], ev.perturbed(q, kind).clamp(0, 4)))
-            self.assertTrue(torch.equal(conds[kind][1], ev.perturbed(q, kind)))
+            if kind in conds:
+                self.assertTrue(torch.allclose(conds[kind][0][0], ev.perturbed(q, kind).clamp(0, 4)))
+                self.assertTrue(torch.equal(conds[kind][1], ev.perturbed(q, kind)))
+
+    def test_the_layout_is_another_chunks_depth(self):
+        q, other = q_map(), q_map(seed=1)
+        conds = ev.conditions(own(q), other)
+        self.assertEqual(sorted(conds), sorted(ev.CONDITIONS))
+        self.assertTrue(torch.equal(conds["layout"][1], other))                            # the target is that depth
+        self.assertTrue(torch.equal(conds["layout"][0], own(other)))                       # asked as a condition
+        self.assertTrue(torch.equal(conds["own"][1], q))                                  # the rest is still this chunk's
+
+    def test_the_depth_maps_are_pictures(self):
+        m = ev.map_image(q_map()[0])                                                     # one frame's map
+        self.assertEqual((m.shape, m.dtype), ((32, 48), np.dtype("uint8")))                # 8x12 four times
+        self.assertEqual((int(m.min()), int(m.max())), (0, 255))
+        self.assertTrue(ev.map_image(torch.ones(3, 5)).any() == False)                     # flat: black, not a NaN
 
 
 class TestNumbers(unittest.TestCase):

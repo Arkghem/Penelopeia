@@ -31,7 +31,8 @@ followed by black frames and slices it per chunk, so a chunk after the first get
 large latents, not zeros. Training on x0 with a zero y in their place is not what the engine saw.
 
 --route picks the scripted input (--keys script): the engine's taps of W, a straight walk, a walk
-while turning, a look-left-right sweep, or a walk of 8 s, a turn of 180 degrees and a look back.
+while turning, a look-left-right sweep, a walk of 8 s, a turn of 180 degrees and a look back, or the
+same walk and turn followed by a walk back along the way (G3's revisit protocol).
 
 Written against kaarelkaarelson/lingbot-world-v2-realtime at commit 89e8b7f (read on 2026-12-07).
 """
@@ -55,9 +56,11 @@ ROUTES = {
     "turn": "W and Right held: a walk while turning at full rate",
     "sweep": "W held, looking left and right for 4 s each",
     "lookback": "W for 8 s, Right for 4 s (180 degrees), then standing and looking back",
+    "walkback": "W for 8 s, Right for 4 s (180 degrees), then W: walking back the way it came",
     "none": "no input",
 }
 LOOKBACK = [(8.0, {"KeyW"}), (12.0, {"ArrowRight"}), (float("inf"), set())]
+WALKBACK = LOOKBACK[:2] + [(float("inf"), {"KeyW"})]
 SWEEP_SECONDS = 4.0
 
 
@@ -73,6 +76,8 @@ def route_keys(route: str, t: float) -> set:
         return {"KeyW", "ArrowRight" if int(t / SWEEP_SECONDS) % 2 == 0 else "ArrowLeft"}
     if route == "lookback":
         return next(keys for limit, keys in LOOKBACK if t < limit)
+    if route == "walkback":
+        return next(keys for limit, keys in WALKBACK if t < limit)
     return set()
 
 
