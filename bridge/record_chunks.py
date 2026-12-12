@@ -19,10 +19,16 @@ each with its switch and each leaving the files above untouched:
     --save-latents  latents/chunk_NNNNNN.npy: float16 [16, 4, lat_h, lat_w], the x0 the engine decoded
                     and wrote into its KV cache (x0 = x_t - sigma * v, as the pipeline's loop computes it)
     --save-start    start.png: the first frame the rollout starts from, and its size in session.json
+                    (with --save-latents) anchor/y_rollout_NNNN.npy: the y of every chunk of the rollout,
+                    float16 [20, latents, lat_h, lat_w]
 
 The latents come from a wrapper around pipe.model: the fourth forward of every chunk is the last
 denoising step, the fifth writes the cache at t = 0. Both are checked against the schedule, so a
 change in the engine's loop ends the recording with an error instead of mislabelling the data.
+
+The y matters as much: the pipeline concatenates the mask with the VAE's encoding of the start image
+followed by black frames and slices it per chunk, so a chunk after the first gets the mask's zeros and
+large latents, not zeros. Training on x0 with a zero y in their place is not what the engine saw.
 
 --route picks the scripted input (--keys script): the engine's taps of W, a straight walk, a walk
 while turning, a look-left-right sweep, or a walk of 8 s, a turn of 180 degrees and a look back.
@@ -71,17 +77,20 @@ def route_keys(route: str, t: float) -> set:
 
 
 class X0Tap:
-    """Around pipe.model: after the last denoising forward of each chunk, the chunk's x0, and at the first
-    forward of every rollout the anchor: the y of chunk 0, which carries the start image's latent.
+    """Around pipe.model: after the last denoising forward of each chunk, the chunk's x0; at the first
+    forward of every chunk, the y the pipeline gave it.
 
     The pipeline calls the model five times per chunk: four denoising steps at sched['t'][0..3], then
     the cache write at sched['t_zero']. x0 is what the loop computes from the fourth (lingbot/
     pipelines/lingbot_world.py: x0 = x - sigma_x0 * v, in the prediction's dtype), the latent it
-    decodes and feeds to the fifth. Every chunk after the first gets an all-zero y; only chunk 0 has
-    the image, and a training sample's KV cache has to start from it, because at play time the
-    attention sink always holds those first frames. x0s are queued in generation order, one per chunk;
-    the anchor is written to anchor/rollout_NNNN.npy as soon as it is seen (rollouts are counted
-    here the way LiveSource counts them).
+    decodes and feeds to the fifth. x0s are queued in generation order, one per chunk.
+
+    The y of chunk 0 carries the start image's latent (it is written to anchor/rollout_NNNN.npy as soon
+    as it is seen, and a training sample's KV cache has to start from it, because at play time the
+    attention sink always holds those first frames). The y of the chunks after it is the mask's zeros
+    over the encoder's latents of black frames: not zero, and different per chunk for the first few.
+    Every chunk's y is kept, and a rollout's are written together to anchor/y_rollout_NNNN.npy when the
+    rollout ends (rollouts are counted here the way LiveSource counts them).
     """
 
     def __init__(self, model, anchor_dir):
@@ -90,6 +99,7 @@ class X0Tap:
         self.torch, self.np, self.model, self.anchor_dir = torch, np, model, anchor_dir
         self.forward_in_chunk = 0
         self.rollouts = -1
+        self.ys = []            # the y of the rollout in progress, one [20, chunk, lat_h, lat_w] per chunk
         self.sigma_last = self.t_last = self.t_zero = None
         self.queue: queue.Queue = queue.Queue()
         self.error: str | None = None
@@ -97,16 +107,28 @@ class X0Tap:
     def set_schedule(self, sched):
         self.sigma_last, self.t_last, self.t_zero = sched["sigma_x0"][-1], sched["t"][-1], sched["t_zero"]
 
+    def flush(self):
+        """Write the y of every chunk of the rollout that has ended: anchor/y_rollout_NNNN.npy, float16
+        [20, latents, lat_h, lat_w]. Called when the next rollout starts and when the recording ends."""
+        np, torch = self.np, self.torch
+        if self.ys and self.rollouts >= 0:
+            self.anchor_dir.mkdir(exist_ok=True)
+            np.save(self.anchor_dir / f"y_rollout_{self.rollouts:04d}.npy", torch.cat(self.ys, dim=1).numpy())
+        self.ys = []
+
     def __call__(self, x, t, **kwargs):
         torch, np = self.torch, self.np
         out = self.model(x, t, **kwargs)
         k, self.forward_in_chunk = self.forward_in_chunk, (self.forward_in_chunk + 1) % 5
         if self.error is None:
-            if k == 0 and kwargs.get("current_start", 0) == 0:      # the first forward of a rollout
-                self.rollouts += 1
+            if k == 0:
                 y = kwargs["y"][0].to(torch.float16).cpu()
-                self.anchor_dir.mkdir(exist_ok=True)
-                np.save(self.anchor_dir / f"rollout_{self.rollouts:04d}.npy", y.numpy())
+                if kwargs.get("current_start", 0) == 0:      # the first forward of a rollout
+                    self.flush()                              # the one that ended
+                    self.rollouts += 1
+                    self.anchor_dir.mkdir(exist_ok=True)
+                    np.save(self.anchor_dir / f"rollout_{self.rollouts:04d}.npy", y.numpy())
+                self.ys.append(y)
             if k == 3:
                 if self.sigma_last is None:
                     self.error = "no schedule: the pipeline's _schedule did not go through the recorder's"
@@ -348,6 +370,8 @@ def main(argv=None) -> int:
         src.close()
         if cur is not None:
             close_chunk(cur)
+        if tap is not None:
+            tap.flush()                 # the last rollout's y (src.close has joined the generation thread)
         chunks_f.close()
         if poses_f is not None:
             poses_f.close()

@@ -49,8 +49,10 @@ def make_recording(root: Path, gauge: dict | None = None):
             np.save(root / "latents" / f"chunk_{c:06d}.npy", g.normal(size=(16, F, LAT_H, LAT_W)).astype(np.float16))
         if c in (0, 1, 2, 3, 5, 6):
             np.save(root / "depth" / f"chunk_{c:06d}.npy", g.random((F, LAT_H, LAT_W)).astype(np.float32))
-    for r in (0, 1):
+    for r, latents in ((0, 16), (1, 8)):          # the y of every usable chunk: 4 chunks, then 2
         np.save(root / "anchor" / f"rollout_{r:04d}.npy", g.normal(size=(20, F, LAT_H, LAT_W)).astype(np.float16))
+        np.save(root / "anchor" / f"y_rollout_{r:04d}.npy",
+                g.normal(size=(20, latents, LAT_H, LAT_W)).astype(np.float16))
     if gauge is not None:
         (root / "gauge.json").write_text(json.dumps(dict(rollouts=gauge)))
 
@@ -76,6 +78,8 @@ class TestRecording(unittest.TestCase):
         for depth in ("none", "raw", "gauge"):
             self.assertEqual(rec.rollout_chunks(0, depth), [0, 1, 2, 3], depth)     # 4 was cut short
             self.assertEqual(rec.rollout_chunks(1, depth), [5, 6], depth)           # 7 has no latents: 8 is lost
+        self.assertEqual([e["rollout"] for e in rec.rollouts("random")], [0, 1])
+        self.assertEqual(rec.rollout_chunks(1, "random"), [5, 6])        # 7 has no latents: random depth or not
         with self.assertRaises(ValueError):
             rec.rollouts("nonsense")
 
@@ -93,6 +97,12 @@ class TestRecording(unittest.TestCase):
         rec = self.dataset.Recording(root)
         self.assertEqual(rec.rollouts("gauge"), [])
         self.assertEqual(len(rec.rollouts("raw")), 2)
+
+    def test_without_the_y_of_every_chunk_the_recording_is_refused_by_name(self):
+        (self.root / "anchor" / "y_rollout_0001.npy").unlink()
+        rec = self.dataset.Recording(self.root)
+        with self.assertRaisesRegex(FileNotFoundError, "y_rollout_0001.npy.*record it again"):
+            rec.rollouts("none")
 
     def test_without_poses_nothing_is_usable(self):
         (self.root / "poses.jsonl").unlink()
@@ -137,17 +147,26 @@ class TestLoad(unittest.TestCase):
         self.assertIsInstance(ro, Rollout)
         n = 4
         self.assertEqual(tuple(ro.x0.shape), (n, 16, F, LAT_H, LAT_W))
-        self.assertEqual(tuple(ro.y0.shape), (20, F, LAT_H, LAT_W))
+        self.assertEqual(tuple(ro.y.shape), (n, 20, F, LAT_H, LAT_W))
         self.assertEqual(tuple(ro.plucker.shape), (n, 384, F, LAT_H, LAT_W))
         self.assertEqual(tuple(ro.cond.shape), (n, 4, F, LAT_H, LAT_W))
         self.assertEqual(ro.x0.dtype, torch.float32)
         self.assertEqual(ro.name, "lake_forward/r0")
         self.assertIsNone(ro.sink)
 
-    def test_latents_and_anchor_come_from_the_files(self):
+    def test_latents_and_y_come_from_the_files(self):
         rec, entry, ro = self.load("gauge")
         self.assertTrue(torch.equal(ro.x0[2], torch.from_numpy(np.load(rec._latents(2))).float()))
-        self.assertTrue(torch.equal(ro.y0, torch.from_numpy(np.load(rec._anchor(0))).float()))
+        full = torch.from_numpy(np.load(rec.y_file(0))).float()                 # [20, latents, H, W]
+        for i in range(4):                                                      # chunk i takes latents 4i..4i+3
+            self.assertTrue(torch.equal(ro.y[i], full[:, 4 * i:4 * i + 4]), f"chunk {i}")
+        self.assertFalse(torch.equal(ro.y[0], ro.y[1]))                          # not one y for every chunk
+
+    def test_a_y_file_too_short_for_the_chunks_is_refused(self):
+        rec, entry, ro = self.load("gauge")
+        np.save(rec.y_file(0), np.zeros((20, 12, LAT_H, LAT_W), dtype=np.float16))
+        with self.assertRaisesRegex(ValueError, r"need \[20, >= 16"):
+            rec.load(entry, torch.device("cpu"), torch.float32, "gauge")
 
     def test_the_condition_is_the_calibrated_inverse_depth(self):
         _, _, ro = self.load("gauge")
@@ -161,6 +180,17 @@ class TestLoad(unittest.TestCase):
         self.assertGreater(raw.cond.max().item(), 0.0)
         _, _, none = self.load("none")
         self.assertEqual(none.cond.count_nonzero().item(), 0)
+
+    def test_random_depth_needs_no_files_and_is_the_same_every_time(self):
+        import dataset
+        rec = self.dataset.Recording(self.root)
+        entry = next(e for e in rec.rollouts("random") if e["rollout"] == 1)
+        a = rec.load(entry, torch.device("cpu"), torch.float32, "random")
+        b = rec.load(entry, torch.device("cpu"), torch.float32, "random")
+        self.assertTrue(torch.equal(a.cond, b.cond))
+        self.assertEqual(tuple(a.cond.shape), (2, 4, F, LAT_H, LAT_W))
+        self.assertFalse(torch.equal(a.cond[0], a.cond[1]))
+        self.assertTrue((a.cond[:, 0] >= 0).all() and (a.cond[:, 0] <= 0.6).all())       # inverse depth in [0, 0.6]
 
     def test_each_rollout_gets_its_own_calibration(self):
         _, _, ro = self.load("gauge", rollout=1)
@@ -183,7 +213,7 @@ class TestSynthetic(unittest.TestCase):
         self.assertEqual(len(ros), 3)
         for i, ro in enumerate(ros):
             self.assertEqual(tuple(ro.x0.shape), (6, 16, 4, 4, 6))
-            self.assertEqual(tuple(ro.y0.shape), (20, 4, 4, 6))
+            self.assertEqual(tuple(ro.y.shape), (6, 20, 4, 4, 6))
             self.assertEqual(tuple(ro.plucker.shape), (6, 384, 4, 4, 6))
             self.assertEqual(tuple(ro.cond.shape), (6, 4, 4, 4, 6))
             for j, other in enumerate(ros):

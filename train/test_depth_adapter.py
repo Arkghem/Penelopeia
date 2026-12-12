@@ -108,6 +108,18 @@ class TestAdapter(unittest.TestCase):
         self.assertEqual(adapter.depth_weight.count_nonzero().item(), 0)
         self.assertTrue(torch.equal(conditioned(adapter, rg, some_depth()), rg.base_output()))
 
+    def test_the_depth_weights_are_float32_on_the_base_device_whatever_the_base_dtype(self):
+        """On the GPU the base is bf16: the depth weights must be made on that device (autocast does not
+        cast a CPU weight, and the first real-model run failed on that) and stay float32, so that the
+        optimiser's small updates are not rounded away in bf16."""
+        m = tiny_model().eval().requires_grad_(False).to(torch.float64)
+        adapter = DepthAdapter(m)
+        self.assertEqual(adapter.depth_weight.device, m.patch_embedding.base_conv.weight.device)
+        self.assertEqual(adapter.depth_weight.dtype, torch.float32)
+        self.assertEqual(m.patch_embedding.base_conv.weight.dtype, torch.float64)   # the base is left alone
+        self.assertTrue(adapter.depth_weight.requires_grad)
+        self.assertFalse(m.patch_embedding.base_conv.weight.requires_grad)
+
     def test_no_information_is_the_base_model_whatever_the_weights(self):
         rg = self.rg
         adapter = random_depth_weights(DepthAdapter(rg.m))

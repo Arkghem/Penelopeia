@@ -13,9 +13,13 @@ the engine actually produced:
 rollout (the start image and the first 1.5 s, never evicted) and the last `local_attn_size - sink_size`
 latents. Three things make filling it for an arbitrary chunk c both faithful and cheap:
 
-- The sink is written exactly: chunk 0 with its own y (the start image's latent) and, when the sink is
-  longer than a chunk, the first latents of chunk 1. Their K/V depend on nothing before them. Every
-  chunk after the first gets an all-zero y. The sink is filled with no depth condition (NO_INFORMATION):
+- The sink is written exactly: chunk 0 with its own y and, when the sink is longer than a chunk, the
+  first latents of chunk 1. Their K/V depend on nothing before them. Every chunk is written with the y
+  the pipeline gives it (Rollout.y). That is not zero after the first chunk: the pipeline concatenates
+  the mask, zero there, with the VAE's encoding of the start image followed by black frames, and the
+  encoder's latents of black frames are as large as the image's own (2026-12-12, check_cache.py on the
+  real checkpoint: a zero y in place of chunk 1's changed the next chunk's prediction by 11 per cent).
+  The sink is filled with no depth condition (NO_INFORMATION):
   at play time the client has no map yet for the first chunks, so the zero condition is what the model
   will see there, and it makes the sink's K/V independent of the adapter's weights, so they are computed
   once per rollout and reused (1.7 GB for the 1.3B model).
@@ -83,19 +87,23 @@ class Rollout:
     """One rollout on the device, as the trainer consumes it.
 
     x0:      [n, 16, F, H, W]  the latents the engine produced, per chunk
-    y0:      [20, F, H, W]     chunk 0's y: the mask and the start image's latent
+    y:       [n, 20, F, H, W]  what the pipeline concatenates to them, per chunk: the mask and the VAE's
+                             encoding of the start image followed by black frames, sliced per chunk
     plucker: [n, 384, F, H, W] the camera condition per chunk, as the pipeline builds it
     cond:    [n, 4, F, H, W]   the depth condition per chunk (train/depth_adapter.py)
     sink:    filled by the Trainer on first use: (keys, values) per layer, [1, sink tokens, heads, head_dim]
     """
 
-    def __init__(self, x0, y0, plucker, cond, name="rollout"):
-        for t in (x0, y0, plucker, cond):
+    def __init__(self, x0, y, plucker, cond, name="rollout"):
+        for t in (x0, y, plucker, cond):
             if not torch.is_tensor(t):
                 raise TypeError("a rollout is made of tensors")
-        if not (x0.shape[0] == plucker.shape[0] == cond.shape[0]):
-            raise ValueError(f"chunks disagree: x0 {x0.shape[0]}, plucker {plucker.shape[0]}, cond {cond.shape[0]}")
-        self.x0, self.y0, self.plucker, self.cond, self.name = x0, y0, plucker, cond, name
+        n = x0.shape[0]
+        if not (y.shape[0] == plucker.shape[0] == cond.shape[0] == n):
+            raise ValueError(f"chunks disagree: x0 {n}, y {y.shape[0]}, plucker {plucker.shape[0]}, cond {cond.shape[0]}")
+        if y.shape[1] != 20 or y.shape[2:] != x0.shape[2:]:
+            raise ValueError(f"y {tuple(y.shape)} does not lay out like x0 {tuple(x0.shape)} with 20 channels")
+        self.x0, self.y, self.plucker, self.cond, self.name = x0, y, plucker, cond, name
         self.sink = None
 
     @property
@@ -127,8 +135,6 @@ class Trainer:
         if checkpoint:                                             # after init_crossattn_cache, which walks the blocks
             install_checkpointing(model)
         self.t_zero, self.t, self.sigma = sched["t_zero"], sched["t"], sched["sigma_x0"]
-        y_channels = model.in_dim - 16
-        self.zero_y = torch.zeros(y_channels, chunk, lat_h, lat_w, dtype=self.dtype, device=self.device)
         self.no_information = torch.zeros(DEPTH_CHANNELS, chunk, lat_h, lat_w, dtype=self.dtype, device=self.device)
         if not (0 < model.sink_size < model.local_attn_size):
             raise ValueError(f"sink {model.sink_size} and window {model.local_attn_size} latents: need 0 < sink < window")
@@ -145,7 +151,8 @@ class Trainer:
             c["local_end_index"].fill_(0)
 
     def _write(self, x0, y, plucker, cond, start, n):
-        """One cache fill, the engine's t=0 forward: latents [n] of a chunk starting at latent `start`."""
+        """One cache fill, the engine's t=0 forward: the first [n] latents of a chunk that starts at latent
+        `start`, with that chunk's own y and camera rays."""
         self.model.set_condition(cond[:, :n])
         with self.autocast():
             dit_forward(self.model, x0[:, :n], self.t_zero, self.ctx, y[:, :n],
@@ -156,9 +163,9 @@ class Trainer:
     def _fill_sink(self, ro: Rollout):
         sink_latents = self.model.sink_size
         self._reset()
-        self._write(ro.x0[0], ro.y0, ro.plucker[0], self.no_information, 0, min(self.chunk, sink_latents))
+        self._write(ro.x0[0], ro.y[0], ro.plucker[0], self.no_information, 0, min(self.chunk, sink_latents))
         if sink_latents > self.chunk:        # the sink reaches into chunk 1: its first latents
-            self._write(ro.x0[1], self.zero_y, ro.plucker[1], self.no_information, self.chunk, sink_latents - self.chunk)
+            self._write(ro.x0[1], ro.y[1], ro.plucker[1], self.no_information, self.chunk, sink_latents - self.chunk)
         return ([c["k"][:, :self.sink_tokens].clone() for c in self.kv],
                 [c["v"][:, :self.sink_tokens].clone() for c in self.kv])
 
@@ -195,8 +202,8 @@ class Trainer:
         if c - context <= 1:                 # the context would overlap the sink: fill from the start, exact
             self._reset()
             for j in range(0, c):
-                self._write(ro.x0[j], ro.y0 if j == 0 else self.zero_y, ro.plucker[j],
-                            self.no_information if j == 0 else ro.cond[j], j * self.chunk, self.chunk)
+                self._write(ro.x0[j], ro.y[j], ro.plucker[j], self.no_information if j == 0 else ro.cond[j],
+                            j * self.chunk, self.chunk)
             self._make_room(self.chunk_tokens)
             return
         self._reset()
@@ -204,7 +211,7 @@ class Trainer:
             ro.sink = self._fill_sink(ro)
         self._load_sink(ro.sink, (c - context) * self.chunk * self.fs)
         for j in range(c - context, c):
-            self._write(ro.x0[j], self.zero_y, ro.plucker[j], ro.cond[j], j * self.chunk, self.chunk)
+            self._write(ro.x0[j], ro.y[j], ro.plucker[j], ro.cond[j], j * self.chunk, self.chunk)
         self._make_room(self.chunk_tokens)
 
     @torch.no_grad()
@@ -223,15 +230,17 @@ class Trainer:
         if not 1 <= c < ro.n_chunks:
             raise ValueError(f"chunk {c} is not in 1..{ro.n_chunks - 1}")
         self.fill(ro, c, context)
-        x0 = ro.x0[c].to(self.dtype)
+        # x_t and the target in float32, as the pipeline adds noise (lingbot_world.py: current_latent is
+        # float32 there); the forward's autocast casts x_t, as it casts the pipeline's
+        x0 = ro.x0[c].float()
         if eps is None:
-            eps = torch.randn(x0.shape, dtype=self.dtype, device=self.device, generator=generator)
-        sigma = self.sigma[sigma_idx].to(self.dtype)
-        target = (eps.float() - x0.float())
+            eps = torch.randn(x0.shape, dtype=torch.float32, device=self.device, generator=generator)
+        sigma = self.sigma[sigma_idx].float()
+        target = eps - x0
         x_t = (1 - sigma) * x0 + sigma * eps
         self.model.set_condition(ro.cond[c] if cond is None else cond)
         with self.autocast():
-            out = dit_forward(self.model, x_t, self.t[sigma_idx], self.ctx, self.zero_y,
+            out = dit_forward(self.model, x_t, self.t[sigma_idx], self.ctx, ro.y[c],
                               {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
                               c * self.chunk * self.fs, self.window_tokens)
         return (out.float() - target).square().mean()

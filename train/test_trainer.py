@@ -37,9 +37,9 @@ def make_rollout(seed=0, n=N):
     Ks = torch.tensor([[30.0, 30.0, 24.0, 16.0]]).repeat(F, 1)
     cam = plucker(rel, Ks, IMG_H, IMG_W, LAT_H, LAT_W)[0][0]                    # [384, F, H, W]
     x0 = torch.randn(n, 16, F, LAT_H, LAT_W, generator=g)
-    y0 = torch.randn(20, F, LAT_H, LAT_W, generator=g)
+    y = torch.randn(n, 20, F, LAT_H, LAT_W, generator=g)        # per chunk: after the first one it is not zero
     q = torch.rand(n, F, LAT_H, LAT_W, generator=g) * 0.6
-    return Rollout(x0, y0, cam[None].expand(n, *cam.shape).clone(),
+    return Rollout(x0, y, cam[None].expand(n, *cam.shape).clone(),
                    torch.stack([sequence_condition(q[i]) for i in range(n)]), name=f"synthetic-{seed}")
 
 
@@ -51,8 +51,8 @@ def make_trainer(checkpoint=True, seed=3):
 
 
 def chunk_j(tr, ro, j):
-    """What chunk j brings: its own y only for the first, no depth condition only for the first."""
-    return ro.x0[j], ro.y0 if j == 0 else tr.zero_y, ro.plucker[j], tr.no_information if j == 0 else ro.cond[j]
+    """What chunk j brings: its own y, and no depth condition only for the first."""
+    return ro.x0[j], ro.y[j], ro.plucker[j], tr.no_information if j == 0 else ro.cond[j]
 
 
 def replay_from_the_start(tr, ro, upto):
@@ -63,14 +63,17 @@ def replay_from_the_start(tr, ro, upto):
             tr._write(*chunk_j(tr, ro, j), j * tr.chunk, tr.chunk)
 
 
-def query(tr, ro, c, sigma_idx, eps, cond=None):
+def raw_output(tr, ro, c, sigma_idx, eps, cond=None):
     """Chunk c denoised once on whatever the cache holds; the engine evicts by itself if it must."""
     sigma = SCHED["sigma_x0"][sigma_idx]
     tr.model.set_condition(ro.cond[c] if cond is None else cond)
-    out = dit_forward(tr.model, (1 - sigma) * ro.x0[c] + sigma * eps, tr.t[sigma_idx], tr.ctx, tr.zero_y,
-                      {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, tr.kv, tr.cross, c * tr.chunk * tr.fs,
-                      tr.window_tokens)
-    return (out.float() - (eps - ro.x0[c])).square().mean()
+    return dit_forward(tr.model, (1 - sigma) * ro.x0[c] + sigma * eps, tr.t[sigma_idx], tr.ctx, ro.y[c],
+                       {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, tr.kv, tr.cross, c * tr.chunk * tr.fs,
+                       tr.window_tokens)
+
+
+def query(tr, ro, c, sigma_idx, eps, cond=None):
+    return (raw_output(tr, ro, c, sigma_idx, eps, cond).float() - (eps - ro.x0[c])).square().mean()
 
 
 class TestCache(unittest.TestCase):
@@ -153,7 +156,7 @@ class TestStep(unittest.TestCase):
         with torch.no_grad():
             direct._reset()
             direct._write(*chunk_j(direct, ro, 0), 0, 4)
-            direct._write(ro.x0[1], direct.zero_y, ro.plucker[1], direct.no_information, 4, 2)
+            direct._write(ro.x0[1], ro.y[1], ro.plucker[1], direct.no_information, 4, 2)
             for cache in direct.kv:          # the next chunk is 4: the cache appends after what it holds
                 cache["global_end_int"] = 4 * direct.chunk * direct.fs
             for j in (4, 5, 6):
@@ -161,6 +164,30 @@ class TestStep(unittest.TestCase):
             direct._make_room(direct.chunk_tokens)
         b = query(direct, ro, c, 0, noise(c))
         self.assertTrue(torch.allclose(a, b, rtol=1e-4, atol=1e-7), f"{a.item():.6g} vs {b.item():.6g}")
+
+    def test_every_chunk_is_written_with_its_own_y_and_zero_in_place_of_it_shows(self):
+        """The engine's y after the first chunk is the encoder's latents of black frames, not zero; the
+        first run against the real checkpoint (check_cache.py) found zero there and an 11 per cent error."""
+        ro = self.ro
+        with_y = make_trainer().loss(ro, 3, 2, 0, eps=noise(3))
+        zeroed = Rollout(ro.x0, torch.cat([ro.y[:1], torch.zeros_like(ro.y[1:])]), ro.plucker, ro.cond)
+        without = make_trainer().loss(zeroed, 3, 2, 0, eps=noise(3))
+        self.assertFalse(torch.isclose(with_y, without), f"{with_y.item():.6g} vs {without.item():.6g}")
+        own = []                                 # and the y of the predicted chunk itself, not only the cache's
+        for y3 in (ro.y[3], torch.zeros_like(ro.y[3])):
+            ro.y = torch.cat([ro.y[:3], y3[None], ro.y[4:]])
+            tr = make_trainer()
+            with torch.no_grad():
+                tr.fill(ro, 3, 2)
+                own.append(raw_output(tr, ro, 3, 0, noise(3)))
+        self.assertFalse(torch.equal(*own))
+
+    def test_a_rollout_whose_y_does_not_lay_out_like_x0_is_refused(self):
+        ro = self.ro
+        with self.assertRaises(ValueError):
+            Rollout(ro.x0, ro.y[0], ro.plucker, ro.cond)                # one chunk's y for every chunk
+        with self.assertRaises(ValueError):
+            Rollout(ro.x0, ro.y[:, :16], ro.plucker, ro.cond)           # 16 channels: that is a latent, not y
 
     def test_checkpointing_changes_neither_the_loss_nor_the_gradient_nor_the_cache(self):
         results = []

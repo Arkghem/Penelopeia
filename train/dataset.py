@@ -2,14 +2,15 @@
 """Recordings as rollouts for the trainer: the real ones (protocol/PROTOCOL.md appendix A with the D1
 extras that bridge/record_chunks.py saves) and synthetic ones for tests and --tiny.
 
-A recording is complete for training when it has, for every chunk it keeps: the x0 latents and the four
-relative poses (record_chunks.py), the inverse depth of its frames (train/pseudo_depth.py) and, per
-rollout, the anchor and a calibration (train/depth_units.py: one affine per rollout that puts the
+A recording is complete for training when it has, for every chunk it keeps: the x0 latents, the four
+relative poses, and per rollout the y of every chunk (record_chunks.py), the inverse depth of its frames
+(train/pseudo_depth.py) and a calibration (train/depth_units.py: one affine per rollout that puts the
 estimator's inverse depth into the model's length unit u). `depth` says what is required:
 
-    gauge  depth and calibration: q = a * d + b in 1/u      (training)
-    raw   depth without calibration, q = d                  (a smoke test of the loop)
-    none  no depth at all: every condition is NO_INFORMATION
+    gauge   depth and calibration: q = a * d + b in 1/u    (training)
+    raw     depth without calibration, q = d               (a smoke test of the loop)
+    random  no depth either: a condition drawn per chunk, like --tiny (the gradient path on the real model)
+    none    no depth at all: every condition is NO_INFORMATION (whose gradient is zero by construction)
 
 The synthetic rollouts have the same fields and the engine's shapes, with random contents: they exercise
 the loop, they do not teach anything.
@@ -25,6 +26,9 @@ import torch
 from depth_adapter import sequence_condition
 from engine_lite import intrinsics, plucker
 from trainer import Rollout
+
+
+DEPTHS = ("gauge", "raw", "random", "none")
 
 
 class Recording:
@@ -55,6 +59,21 @@ class Recording:
     def _anchor(self, rollout):
         return self.dir / "anchor" / f"rollout_{rollout:04d}.npy"
 
+    def y_file(self, rollout):
+        """anchor/y_rollout_NNNN.npy: the y of every chunk of the rollout, float16 [20, latents, lat_h, lat_w].
+        The pipeline concatenates the mask with the VAE's encoding of the start image followed by black
+        frames and slices it per chunk: after the first chunk that is not zero."""
+        return self.dir / "anchor" / f"y_rollout_{rollout:04d}.npy"
+
+    def y(self, rollout, chunks):
+        """[len(chunks), 20, chunk, lat_h, lat_w]: the y of each chunk of `chunks` (consecutive from the
+        rollout's first), in order."""
+        full = np.load(self.y_file(rollout))
+        n = len(chunks)
+        if full.ndim != 4 or full.shape[0] != 20 or full.shape[1] < self.chunk * n:
+            raise ValueError(f"{self.y_file(rollout)} has shape {full.shape}; need [20, >= {self.chunk * n}, ...]")
+        return torch.from_numpy(full[:, :self.chunk * n].reshape(20, n, self.chunk, *full.shape[2:])).permute(1, 0, 2, 3, 4)
+
     def rollout_chunks(self, rollout, depth):
         """The chunks of one rollout from its first, while each one has what `depth` asks for. The first
         chunk of a rollout has 4 * (chunk_size - 1) + 1 frames, the others 4 * chunk_size. The run stops
@@ -75,14 +94,18 @@ class Recording:
 
     def rollouts(self, depth="gauge"):
         """[{recording, rollout, chunks, calibrated}] for every rollout with at least two usable chunks."""
-        if depth not in ("gauge", "raw", "none"):
-            raise ValueError(f"depth must be gauge, raw or none, not {depth!r}")
+        if depth not in DEPTHS:
+            raise ValueError(f"depth must be one of {DEPTHS}, not {depth!r}")
         out = []
         for rollout in sorted({r["rollout"] for r in self.chunks}):
             chunks = self.rollout_chunks(rollout, depth)
             calibrated = str(rollout) in self.gauge
-            if len(chunks) < 2 or not self._anchor(rollout).is_file():
+            if len(chunks) < 2:
                 continue
+            if not self.y_file(rollout).is_file():
+                raise FileNotFoundError(
+                    f"{self.y_file(rollout)}: a recording without the y of every chunk (made before 2026-12-12 "
+                    "with --save-latents) cannot be trained on; record it again")
             if depth == "gauge" and not calibrated:
                 continue
             out.append(dict(recording=self, rollout=rollout, chunks=chunks, calibrated=calibrated))
@@ -96,17 +119,21 @@ class Recording:
         chunks, n = entry["chunks"], len(entry["chunks"])
         load = lambda path: torch.from_numpy(np.load(path))
         x0 = torch.stack([load(self._latents(c)) for c in chunks]).to(device=device, dtype=dtype)
-        y0 = load(self._anchor(entry["rollout"])).to(device=device, dtype=dtype)
+        y = self.y(entry["rollout"], chunks).to(device=device, dtype=dtype)
         ks = self.ks(device)
         cam = torch.stack([plucker(torch.from_numpy(self.poses[c]).to(device), ks, self.height, self.width,
                                    self.lat_h, self.lat_w)[0][0] for c in chunks]).to(dtype)
         if depth == "none":
             cond = torch.zeros(n, 4, self.chunk, self.lat_h, self.lat_w, dtype=dtype, device=device)
+        elif depth == "random":                    # the same draw every time, for the same chunk
+            q = torch.stack([torch.rand(self.chunk, self.lat_h, self.lat_w,
+                                        generator=torch.Generator().manual_seed(c)) * 0.6 for c in chunks])
+            cond = torch.stack([sequence_condition(q[i]) for i in range(n)]).to(device=device, dtype=dtype)
         else:
             d = torch.stack([load(self._depth(c)) for c in chunks]).to(device)
             q = d if depth == "raw" else self.gauge[str(entry["rollout"])]["a"] * d + self.gauge[str(entry["rollout"])]["b"]
             cond = torch.stack([sequence_condition(q[i]) for i in range(n)]).to(dtype)
-        return Rollout(x0, y0, cam, cond, name=f"{self.dir.name}/r{entry['rollout']}")
+        return Rollout(x0, y, cam, cond, name=f"{self.dir.name}/r{entry['rollout']}")
 
 
 def scan(paths, depth="gauge"):
@@ -128,9 +155,9 @@ def synthetic(n_rollouts=4, n_chunks=12, lat_h=4, lat_w=6, chunk=4, seed=0, devi
     out = []
     for r in range(n_rollouts):
         x0 = torch.randn(n_chunks, 16, chunk, lat_h, lat_w, generator=g)
-        y0 = torch.randn(20, chunk, lat_h, lat_w, generator=g)
+        y = torch.randn(n_chunks, 20, chunk, lat_h, lat_w, generator=g)
         q = torch.rand(n_chunks, chunk, lat_h, lat_w, generator=g) * 0.6
-        out.append(Rollout(x0, y0, cam[None].expand(n_chunks, *cam.shape).clone(),
+        out.append(Rollout(x0, y, cam[None].expand(n_chunks, *cam.shape).clone(),
                            torch.stack([sequence_condition(q[i]) for i in range(n_chunks)]),
                            name=f"synthetic-{seed}-{r}"))
     return [r for r in out]

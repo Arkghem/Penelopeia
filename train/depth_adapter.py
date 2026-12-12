@@ -138,8 +138,12 @@ class DepthAdapter(nn.Module):
             raise TypeError("the model already carries an adapter")
         self.channels = channels
         self.base = base
+        # The depth weights stay float32 on the base's device: the optimiser keeps small updates that
+        # bf16 would round away, and autocast casts them to the base's dtype in every forward. (On the
+        # GPU they have to be created here already: a CPU weight is not cast by autocast, and the first
+        # real-model run failed on exactly that.)
         depth_conv = nn.Conv3d(channels, conv.out_channels, kernel_size=conv.kernel_size,
-                               stride=conv.stride, bias=False)
+                               stride=conv.stride, bias=False, device=conv.weight.device)
         nn.init.zeros_(depth_conv.weight)
         base.patch_embedding = SplitPatchEmbedding(conv, depth_conv)
         self.depth = None       # [channels, F, lat_h, lat_w], set before a forward

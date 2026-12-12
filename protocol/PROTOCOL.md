@@ -248,6 +248,7 @@
     chunk_000000.npy    --save-latents：float16 [16, 4, 58, 104]
   anchor/
     rollout_0000.npy    --save-latents：float16 [20, 4, 58, 104]
+    y_rollout_0000.npy  --save-latents：float16 [20, 这轮的隐帧数, 58, 104]
   start.png             --save-start：每轮生成起始的那一帧
 ```
 
@@ -255,7 +256,9 @@
 
 `latents/chunk_NNNNNN.npy` 是这个 chunk 的 x0：最后一步去噪的 `x0 = x_t − σ·v`，就是引擎拿去解码、又用 t=0 写进 KV 缓存的那一份。值是 bf16 的，float16 能精确表示。每个隐帧对应 4 帧；第一个 chunk 是 13 帧，之后每个 16 帧，隐帧都是 4 个。
 
-`anchor/rollout_NNNN.npy` 是这一轮第一个 chunk 的 y：4 个通道的 msk 加起始图的 VAE 潜码。后面的 chunk 的 y 全是零。
+`anchor/rollout_NNNN.npy` 是这一轮第一个 chunk 的 y：4 个通道的 msk 加起始图的 VAE 潜码。
+
+`anchor/y_rollout_NNNN.npy` 是这一轮每个 chunk 的 y，按隐帧顺序排成一列，第 c 个 chunk 取第 4c 到 4c+3 个隐帧。**第一个 chunk 以后的 y 不是零**（12 月 12 日在真模型上量过）：管线把 msk 和“起始图后面跟全黑帧”的 VAE 编码拼在一起、按 chunk 切开，msk 在后面全是零，但黑帧的隐码和起始图的隐码一样大，头几个 chunk 之间还略有差别。训练要用引擎当时看到的这一份；12 月 12 日以前录的没有这个文件，不能拿来训练。
 
 `session.json` 里多出 `route`（脚本路线：`w` 是引擎的脚本按键，另有 `forward`、`turn`、`sweep`、`lookback`、`none`）和 `latents`（隐码的格式）；存了起始图时多出 `start_image`；`chunks.jsonl` 不变。收尾时 `session.json` 多一个 `missing_extras`：关掉时位姿或隐码还没到的 chunk 数，不是 0 就说明数据对不上，脚本以 1 退出。
 

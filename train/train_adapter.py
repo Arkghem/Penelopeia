@@ -62,7 +62,9 @@ def parse_args(argv=None):
     p.add_argument("--context-drop", type=float, default=0.6,
                    help="probability that a sample sees less than the whole rolling context")
     p.add_argument("--zero-region", type=float, default=0.3, help="probability of blanking part of the condition")
-    p.add_argument("--depth", choices=("gauge", "raw", "none"), default="gauge")
+    p.add_argument("--depth", choices=("gauge", "raw", "random", "none"), default="gauge",
+                   help="gauge: calibrated inverse depth (training); raw: the estimator's own scale; "
+                        "random: a meaningless condition, to run the gradient path; none: NO_INFORMATION")
     p.add_argument("--holdout-every", type=int, default=6, help="every n-th rollout is held out for evaluation")
     p.add_argument("--eval-every", type=int, default=500, help="steps between evaluations; 0 is never")
     p.add_argument("--eval-samples", type=int, default=64, help="held-out samples per evaluation, per process")
@@ -268,7 +270,7 @@ def evaluate(trainer, sampler, n, seed):
                 trainer.set_text(item["text"])
                 prompt = item["prompt"]
             c = 1 + (i * 5) % (rollout.n_chunks - 1)
-            eps = torch.randn(rollout.x0[c].shape, dtype=trainer.dtype, device=trainer.device, generator=g)
+            eps = torch.randn(rollout.x0[c].shape, dtype=torch.float32, device=trainer.device, generator=g)
             own.append(trainer.loss(rollout, c, 0, i % 4, eps=eps).item())
             blind.append(trainer.loss(rollout, c, 0, i % 4, eps=eps,
                                       cond=torch.zeros_like(rollout.cond[c])).item())

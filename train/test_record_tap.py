@@ -92,6 +92,28 @@ class TestX0Tap(unittest.TestCase):
             self.assertEqual(saved.dtype, np.float16)
             self.assertTrue(np.allclose(saved, y0.to(torch.float16).numpy()))
 
+    def test_the_y_of_every_chunk_is_written_once_per_rollout(self):
+        _, tap = self.make()
+        ys = []
+        for c in range(3):
+            y = torch.randn(20, F, H, W)
+            ys.append(y)
+            chunk_forwards(tap, None, c, y=y)
+        self.assertEqual(sorted(p.name for p in (self.dir / "anchor").iterdir()), ["rollout_0000.npy"])
+        for c in range(3):                                       # the next rollout, three chunks
+            y = torch.randn(20, F, H, W)
+            ys.append(y)
+            chunk_forwards(tap, None, c, y=y)
+        names = sorted(p.name for p in (self.dir / "anchor").iterdir())
+        self.assertEqual(names, ["rollout_0000.npy", "rollout_0001.npy", "y_rollout_0000.npy"])
+        full = np.load(self.dir / "anchor" / "y_rollout_0000.npy")
+        self.assertEqual(full.shape, (20, 3 * F, H, W))
+        self.assertTrue(np.array_equal(full[:, F:2 * F], ys[1].half().numpy()))     # float16, as saved
+        tap.flush()                                              # the recording ends: the last rollout
+        self.assertEqual(np.load(self.dir / "anchor" / "y_rollout_0001.npy").shape, (20, 3 * F, H, W))
+        tap.flush()                                              # nothing new: no rewrite, no error
+        self.assertTrue(np.array_equal(np.load(self.dir / "anchor" / "y_rollout_0001.npy")[:, :F], ys[3].half().numpy()))
+
     def test_a_schedule_that_is_not_the_engines_sets_the_error(self):
         _, tap = self.make()
         other = {**SCHED, "t": [torch.tensor([t]) for t in (1000, 900, 800, 700)]}
