@@ -19,7 +19,7 @@ import torch.nn as nn
 
 warnings.filterwarnings("ignore", message="CUDA is not available")   # the engine's autocast('cuda') on a CPU
 
-from depth_adapter import (DEPTH_CHANNELS, Q_MAX, DepthAdapter, depth_channels, sequence_condition,
+from depth_adapter import (DEPTH_CHANNELS, Q_MAX, DepthAdapter, OuterDepthAdapter, depth_channels, sequence_condition,
                            to_latent_grid, zero_region)
 from engine_lite import dit_forward, init_text, make_caches, plucker, tiny_model
 
@@ -321,7 +321,29 @@ class TestDepthFunctions(unittest.TestCase):
             DepthAdapter(m)                    # already carrying an adapter
         with self.assertRaises(ValueError):
             adapter.set_condition(torch.zeros(DEPTH_CHANNELS + 1, F, LAT_H, LAT_W))
+        with self.assertRaises(TypeError):
+            OuterDepthAdapter(m)               # not wrapped by torch.compile
 
+    def test_around_a_compiled_model(self):
+        """What the bridge finds with the fast preset: pipe.model is torch.compile's wrapper."""
+        rg = Rig(seed=5)
+        top = torch.compile(rg.m, backend="eager")           # the wrapper, without a compiler
+        outer = OuterDepthAdapter(top)
+
+        def answer(model):
+            kv, cross = rg.caches()
+            with torch.no_grad():
+                return rg.run(model, 0, kv, cross)
+
+        self.assertIs(outer.base, rg.m)                      # everything else is looked up as on DepthAdapter
+        outer.set_depth(torch.zeros(F, LAT_H, LAT_W))        # zero inverse depth, zero weights: the base model
+        self.assertTrue(torch.equal(answer(outer), answer(rg.m)))
+        with torch.no_grad():
+            outer.depth_weight.normal_(0, 0.05)
+        outer.set_depth(some_depth())
+        self.assertFalse(torch.equal(answer(outer), answer(rg.m)))
+        outer.scale = 0.0
+        self.assertTrue(torch.equal(answer(outer), answer(rg.m)))
 
 if __name__ == "__main__":
     unittest.main()

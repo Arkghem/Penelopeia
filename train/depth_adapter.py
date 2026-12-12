@@ -34,6 +34,8 @@ reduction of the same pyramid (the largest q in a cell, the nearest surface); th
 
 The engine is not modified: `pipe.model = DepthAdapter(pipe.model)`. The forward concatenates the depth
 channels to y and calls the original forward; every other attribute is looked up on the original model.
+Around a model the engine compiled as a whole (its fast preset) it is `OuterDepthAdapter(pipe.model)`:
+the convolution goes inside before the first trace, the channels are joined outside it.
 
 The adapter file (.npz) holds only the depth convolution's weights, 24,576 float32 values for the 1.3B
 model. It is a derivative of weights licensed CC BY-NC-SA 4.0 and carries the same licence.
@@ -181,14 +183,18 @@ class DepthAdapter(nn.Module):
 
     # the forward ---------------------------------------------------------------------------
 
-    def forward(self, x, t, *args, **kwargs):
-        """The engine calls model(x=[...], t=..., cross_attn_first_call=False, **kwargs) with y among the
-        keywords; y is also accepted as the fifth positional argument, where the DiT declares it."""
+    def call(self, model, x, t, *args, **kwargs):
+        """model's answer to this forward with the depth channels joined to y. The engine calls
+        model(x=[...], t=..., cross_attn_first_call=False, **kwargs) with y among the keywords; y is also
+        accepted as the fifth positional argument, where the DiT declares it."""
         if len(args) >= 3:
             args = (*args[:2], self._with_depth(args[2]), *args[3:])
         elif "y" in kwargs:
             kwargs["y"] = self._with_depth(kwargs["y"])
-        return self.base(x, t, *args, **kwargs)
+        return model(x, t, *args, **kwargs)
+
+    def forward(self, x, t, *args, **kwargs):
+        return self.call(self.base, x, t, *args, **kwargs)
 
     def __getattr__(self, name):
         # init_crossattn_cache, config, blocks, decoder_stream, ...: everything that is not the adapter's is the
@@ -237,3 +243,39 @@ class DepthAdapter(nn.Module):
         """(weight, bias) of the single convolution that equals this adapter: [dim, 36 + channels, pt, ph, pw]."""
         split = self.base.patch_embedding
         return (torch.cat([split.base_conv.weight, self.depth_weight], dim=1), split.base_conv.bias)
+
+
+class OuterDepthAdapter(nn.Module):
+    """For a model the engine has compiled as a whole: the fast preset does (LINGBOT_TORCH_COMPILE=1, so
+    pipe.model is torch.compile's OptimizedModule, and calling the module inside it would run eager code).
+    The convolution is replaced inside it, before the first trace; the condition is joined to y out
+    here, so the compiled graph sees the four channels more and the blocks stay compiled. Used as
+    DepthAdapter: set_depth, set_condition, scale, depth_weight, load; pipe.model = OuterDepthAdapter(pipe.model).
+    """
+
+    def __init__(self, top: nn.Module):
+        super().__init__()
+        if getattr(top, "_orig_mod", None) is None:
+            raise TypeError("not a model torch.compile wraps: wrap it with DepthAdapter")
+        self.top = top
+        self.inner = DepthAdapter(top._orig_mod)
+
+    def forward(self, x, t, *args, **kwargs):
+        return self.inner.call(self.top, x, t, *args, **kwargs)
+
+    @property
+    def scale(self):
+        return self.inner.scale
+
+    @scale.setter
+    def scale(self, value):                 # nn.Module.__setattr__ would keep it out here, where nothing reads it
+        self.inner.scale = value
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)                   # top and inner: nn.Module's own lookups
+        except AttributeError:
+            inner = self._modules.get("inner")
+            if inner is not None:
+                return getattr(inner, name)                   # set_depth, scale, depth_weight, load, config, ...
+            raise

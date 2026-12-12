@@ -163,9 +163,8 @@ def parse_args(argv=None):
     p.add_argument("--tag", default="", help="the label set and gauge the model was trained on "
                    "(train_adapter.py --depth-tag)")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
-    p.add_argument("--alpha", type=float, default=1.0,
-                   help="the condition's strength: the adapter's depth columns are scaled by it (1 is as trained; "
-                        "the adapter is linear in them, so this is the knob the design promises)")
+    p.add_argument("--save-frames", default=None,
+                   help="directory for the decoded frames, <sample>_<rollout>_c<chunk>_<context>/<condition>.jpg")
     p.add_argument("--alpha", type=float, default=1.0,
                    help="the condition's strength: the adapter's depth columns are scaled by it (1 is as trained; "
                         "the adapter is linear in them, so this is the knob the design promises)")
@@ -200,9 +199,6 @@ def main(argv=None) -> int:
     model, dtype = setup["model"], setup["dtype"]
     if args.weight:
         load_weights(model, args.weight)
-    if args.weight and args.alpha != 1.0:
-        with torch.no_grad():
-            model.depth_weight.mul_(args.alpha)
     if args.weight and args.alpha != 1.0:
         with torch.no_grad():
             model.depth_weight.mul_(args.alpha)
@@ -266,6 +262,11 @@ def main(argv=None) -> int:
                             if kind in depth and "zero" in depth:
                                 rec["rho_zero_on"][kind] = round(corr(depth["zero"], conds[kind][1][-1]), 4)
                                 rec["follow"][kind] = round(rec["rho"][kind] - rec["rho_zero_on"][kind], 4)
+                        if args.save_frames:
+                            folder = Path(args.save_frames).expanduser() / f"{si:03d}_{ro.name.replace('/', '_')}_c{c}_{label}"
+                            folder.mkdir(parents=True, exist_ok=True)
+                            for name in names:
+                                Image.fromarray(frames[name]).save(folder / f"{name}.jpg", quality=92)
                         records.append(rec)
                     si += 1
                     print(f"{si}/{args.samples}: {item['name']} chunk {c} " +
