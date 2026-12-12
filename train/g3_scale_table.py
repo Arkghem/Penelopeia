@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -72,7 +73,7 @@ def main(argv=None) -> int:
     paths = sorted(Path(args.folder).expanduser().glob("g3_*_*.json"))
     if not paths:
         sys.exit(f"no g3_<weight>_<set>.json under {args.folder}")
-    text = table(paths)
+    text = re.sub(r"-(?=\d)", "\u2212", table(paths))     # a minus sign before a digit, as the other tables in the results have it
     print(text, end="")
     if args.out:
         Path(args.out).expanduser().write_text(text)
