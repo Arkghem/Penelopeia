@@ -118,6 +118,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 | `paper/` | Mac | LaTeX（`acmart`，`sigconf`） | 技术报告的终稿：英文，4 到 6 页，`latexmk` 出 PDF。图由脚本从 `data/metrics/` 画。A10 建骨架 |
 | `AI_Usage_Log.md` | 无 | Markdown | 课程要求的 AI 使用记录：用了哪些 AI 工具和模型、关键提示词、手动解决的工程问题。每完成一项就追加 |
 | `JOURNAL.md` | 无 | 无 | 每日站会记录 |
+| `README.md` | 无 | Markdown | 给 GitHub 看的说明，仓库是公开的。12 月 12 日写了第一版（C6 里的一项提前做）：项目是什么、怎么接的、图形这边做了什么、实测数据、怎么跑起来、现状。数字只从 `data/metrics/` 里来并注明出处和机器，命令和本文件一致；改了现状、命令或数据就同步它。操作细节（pod、SSH 别名）只链接到这里，不往里搬。头图在 `docs/images/`，是从 `data/metrics/2026-12-11_G2/window/recording_62s.png` 里裁出来的窗口 |
 
 ## 架构规则
 
