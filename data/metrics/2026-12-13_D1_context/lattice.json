@@ -1,0 +1,738 @@
+{
+ "pilot4_a2_wall_lookaway_all": {
+  "label": "\u8bd5\u8d85\u53c2\u7b2c 4 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2\uff0812 \u65e5\uff09",
+  "set": "wall_lookaway_all",
+  "frames": [
+   {
+    "folder": "005_wall_lookaway_s129_r3_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 3.7617818460007384,
+    "oracle": 3.5573862701098378,
+    "follow_oracle": 0.2523
+   }
+  ],
+  "rows_over": 1,
+  "lattice": 1
+ },
+ "pilot4_a2_stonehenge_lookaway": {
+  "label": "\u8bd5\u8d85\u53c2\u7b2c 4 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2\uff0812 \u65e5\uff09",
+  "set": "stonehenge_lookaway",
+  "frames": [
+   {
+    "folder": "002_stonehenge_lookaway_s128_r4_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 0.9671309344021517,
+    "oracle": 0.9445446292882471,
+    "follow_oracle": -0.0053
+   }
+  ],
+  "rows_over": 0,
+  "lattice": 0
+ },
+ "stageA_a2_wall_lookaway_all": {
+  "label": "\u9636\u6bb5 A\uff0c\u5f3a\u5ea6\u4e58 2\uff0812 \u65e5\uff09",
+  "set": "wall_lookaway_all",
+  "frames": [
+   {
+    "folder": "005_wall_lookaway_s129_r3_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 5.854451303267069,
+    "oracle": 7.665609712953025,
+    "follow_oracle": 0.5727
+   }
+  ],
+  "rows_over": 1,
+  "lattice": 1
+ },
+ "stageA_a2_stonehenge_lookaway": {
+  "label": "\u9636\u6bb5 A\uff0c\u5f3a\u5ea6\u4e58 2\uff0812 \u65e5\uff09",
+  "set": "stonehenge_lookaway",
+  "frames": [
+   {
+    "folder": "002_stonehenge_lookaway_s128_r4_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 3.750004071268809,
+    "oracle": 3.0977408756414713,
+    "follow_oracle": 0.1258
+   }
+  ],
+  "rows_over": 1,
+  "lattice": 1
+ },
+ "wrong4_1200_wall_lookaway_all": {
+  "label": "\u7b2c 4 \u7ec4\uff08P = 1.0\uff09\uff0c1200 \u6b65",
+  "set": "wall_lookaway_all",
+  "frames": [
+   {
+    "folder": "000_wall_lookaway_s129_r1_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 1.2406421281839597,
+    "oracle": 1.4120084141000402,
+    "follow_oracle": 0.0266
+   },
+   {
+    "folder": "001_wall_lookaway_s129_r1_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 1.3748365563884961,
+    "oracle": 1.3226349890874736,
+    "follow_oracle": 0.2171
+   },
+   {
+    "folder": "002_wall_lookaway_s129_r2_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 3.6092440232219856,
+    "oracle": 3.031713994265527,
+    "follow_oracle": 0.3485
+   },
+   {
+    "folder": "003_wall_lookaway_s129_r2_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 3.5619167568155143,
+    "oracle": 2.8053342620216166,
+    "follow_oracle": 0.0423
+   },
+   {
+    "folder": "004_wall_lookaway_s129_r3_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 5.140069102864878,
+    "oracle": 4.595508532943087,
+    "follow_oracle": 0.1605
+   },
+   {
+    "folder": "005_wall_lookaway_s129_r3_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 4.700055746697322,
+    "oracle": 4.40789932184017,
+    "follow_oracle": 0.469
+   },
+   {
+    "folder": "006_wall_lookaway_s129_r4_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 2.8233167911070773,
+    "oracle": 3.268679093966993,
+    "follow_oracle": 0.9538
+   },
+   {
+    "folder": "007_wall_lookaway_s129_r4_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 2.7905211759842667,
+    "oracle": 2.718922867223469,
+    "follow_oracle": 0.9275
+   },
+   {
+    "folder": "008_wall_lookaway_s129_r5_c18_full",
+    "si": 8,
+    "context": "full",
+    "map": 2.7376066484814747,
+    "oracle": 2.3065887952967543,
+    "follow_oracle": 0.2317
+   },
+   {
+    "folder": "009_wall_lookaway_s129_r5_c20_full",
+    "si": 9,
+    "context": "full",
+    "map": 2.416136230141518,
+    "oracle": 2.644001340018937,
+    "follow_oracle": 0.6921
+   },
+   {
+    "folder": "010_wall_lookaway_s129_r6_c18_full",
+    "si": 10,
+    "context": "full",
+    "map": 4.508199772014237,
+    "oracle": 2.9588834760839617,
+    "follow_oracle": 0.2994
+   },
+   {
+    "folder": "011_wall_lookaway_s129_r6_c20_full",
+    "si": 11,
+    "context": "full",
+    "map": 3.72060881039329,
+    "oracle": 3.5237226070125276,
+    "follow_oracle": 0.5535
+   },
+   {
+    "folder": "012_wall_lookaway_s129_r7_c18_full",
+    "si": 12,
+    "context": "full",
+    "map": 4.821736476192791,
+    "oracle": 4.180644860030247,
+    "follow_oracle": 0.92
+   },
+   {
+    "folder": "013_wall_lookaway_s129_r7_c20_full",
+    "si": 13,
+    "context": "full",
+    "map": 4.180552767458451,
+    "oracle": 4.38434493973645,
+    "follow_oracle": 0.9613
+   },
+   {
+    "folder": "014_wall_lookaway_s129_r8_c18_full",
+    "si": 14,
+    "context": "full",
+    "map": 1.6178340113487264,
+    "oracle": 1.4009806409521577,
+    "follow_oracle": 0.1695
+   },
+   {
+    "folder": "015_wall_lookaway_s129_r8_c20_full",
+    "si": 15,
+    "context": "full",
+    "map": 1.126657072394019,
+    "oracle": 1.0219748910543933,
+    "follow_oracle": -0.0045
+   },
+   {
+    "folder": "016_wall_lookaway_s129_r9_c18_full",
+    "si": 16,
+    "context": "full",
+    "map": 3.350341252527685,
+    "oracle": 1.6488608986974553,
+    "follow_oracle": 0.2415
+   },
+   {
+    "folder": "017_wall_lookaway_s129_r9_c20_full",
+    "si": 17,
+    "context": "full",
+    "map": 3.5453315393290668,
+    "oracle": 2.4201734781302604,
+    "follow_oracle": 0.3172
+   }
+  ],
+  "rows_over": 15,
+  "lattice": 14
+ },
+ "wrong4_1200_stonehenge_lookaway": {
+  "label": "\u7b2c 4 \u7ec4\uff08P = 1.0\uff09\uff0c1200 \u6b65",
+  "set": "stonehenge_lookaway",
+  "frames": [
+   {
+    "folder": "000_stonehenge_lookaway_s128_r2_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 1.8697649521292898,
+    "oracle": 4.4553699567605305,
+    "follow_oracle": 0.0525
+   },
+   {
+    "folder": "001_stonehenge_lookaway_s128_r2_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 1.9449390566659503,
+    "oracle": 7.434338750825133,
+    "follow_oracle": 0.2173
+   },
+   {
+    "folder": "002_stonehenge_lookaway_s128_r4_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 1.5062529004731946,
+    "oracle": 1.6977570058314568,
+    "follow_oracle": 0.0192
+   },
+   {
+    "folder": "003_stonehenge_lookaway_s128_r4_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 1.0459777704881201,
+    "oracle": 1.3969655458790688,
+    "follow_oracle": 0.0045
+   },
+   {
+    "folder": "004_stonehenge_lookaway_s128_r6_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 1.3357475514728185,
+    "oracle": 2.053779133939213,
+    "follow_oracle": 0.0024
+   },
+   {
+    "folder": "005_stonehenge_lookaway_s128_r6_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 1.673231480970341,
+    "oracle": 3.295542790376655,
+    "follow_oracle": 0.0024
+   },
+   {
+    "folder": "006_stonehenge_lookaway_s128_r8_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 2.1803490518273745,
+    "oracle": 2.8920332884619917,
+    "follow_oracle": 0.0912
+   },
+   {
+    "folder": "007_stonehenge_lookaway_s128_r8_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 2.7450359339987513,
+    "oracle": 3.8566602918424935,
+    "follow_oracle": 0.2167
+   }
+  ],
+  "rows_over": 4,
+  "lattice": 4
+ },
+ "wrong3_a2_wall_lookaway_all": {
+  "label": "\u7b2c 3 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2",
+  "set": "wall_lookaway_all",
+  "frames": [
+   {
+    "folder": "000_wall_lookaway_s129_r1_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 2.5790382322460705,
+    "oracle": 2.2681387122680476,
+    "follow_oracle": 0.4673
+   },
+   {
+    "folder": "001_wall_lookaway_s129_r1_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 2.62785302612423,
+    "oracle": 2.2932379219117363,
+    "follow_oracle": 0.5975
+   },
+   {
+    "folder": "002_wall_lookaway_s129_r2_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 4.407330940898885,
+    "oracle": 4.499886993667041,
+    "follow_oracle": 0.945
+   },
+   {
+    "folder": "003_wall_lookaway_s129_r2_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 5.445462527192825,
+    "oracle": 5.53319306352397,
+    "follow_oracle": 0.9673
+   },
+   {
+    "folder": "004_wall_lookaway_s129_r3_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 5.530846331561046,
+    "oracle": 5.675030113260308,
+    "follow_oracle": 0.5937
+   },
+   {
+    "folder": "005_wall_lookaway_s129_r3_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 5.671028660699261,
+    "oracle": 5.778359920469444,
+    "follow_oracle": 0.6344
+   },
+   {
+    "folder": "006_wall_lookaway_s129_r4_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 2.9109161381969755,
+    "oracle": 3.443263766619397,
+    "follow_oracle": 0.9274
+   },
+   {
+    "folder": "007_wall_lookaway_s129_r4_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 3.761513891282413,
+    "oracle": 3.294886134577564,
+    "follow_oracle": 0.8775
+   },
+   {
+    "folder": "008_wall_lookaway_s129_r5_c18_full",
+    "si": 8,
+    "context": "full",
+    "map": 2.9829378988373536,
+    "oracle": 3.4008220445730823,
+    "follow_oracle": 0.7403
+   },
+   {
+    "folder": "009_wall_lookaway_s129_r5_c20_full",
+    "si": 9,
+    "context": "full",
+    "map": 3.443112269953023,
+    "oracle": 3.1073473274822616,
+    "follow_oracle": 0.6871
+   },
+   {
+    "folder": "010_wall_lookaway_s129_r6_c18_full",
+    "si": 10,
+    "context": "full",
+    "map": 4.336629207509783,
+    "oracle": 5.409835347577959,
+    "follow_oracle": 0.523
+   },
+   {
+    "folder": "011_wall_lookaway_s129_r6_c20_full",
+    "si": 11,
+    "context": "full",
+    "map": 4.000331593978127,
+    "oracle": 3.649462228831613,
+    "follow_oracle": 0.6019
+   },
+   {
+    "folder": "012_wall_lookaway_s129_r7_c18_full",
+    "si": 12,
+    "context": "full",
+    "map": 3.927952064055511,
+    "oracle": 4.302764466416791,
+    "follow_oracle": 1.0281
+   },
+   {
+    "folder": "013_wall_lookaway_s129_r7_c20_full",
+    "si": 13,
+    "context": "full",
+    "map": 4.9833677013566335,
+    "oracle": 5.4703894144623515,
+    "follow_oracle": 1.0182
+   },
+   {
+    "folder": "014_wall_lookaway_s129_r8_c18_full",
+    "si": 14,
+    "context": "full",
+    "map": 2.8119267764880016,
+    "oracle": 1.956821444298145,
+    "follow_oracle": 1.2013
+   },
+   {
+    "folder": "015_wall_lookaway_s129_r8_c20_full",
+    "si": 15,
+    "context": "full",
+    "map": 3.371642146561443,
+    "oracle": 2.2516626228495538,
+    "follow_oracle": 1.1054
+   },
+   {
+    "folder": "016_wall_lookaway_s129_r9_c18_full",
+    "si": 16,
+    "context": "full",
+    "map": 4.370521068390972,
+    "oracle": 4.462959116653753,
+    "follow_oracle": 0.4223
+   },
+   {
+    "folder": "017_wall_lookaway_s129_r9_c20_full",
+    "si": 17,
+    "context": "full",
+    "map": 3.89796813613865,
+    "oracle": 4.506381137100326,
+    "follow_oracle": 0.4405
+   }
+  ],
+  "rows_over": 18,
+  "lattice": 18
+ },
+ "wrong3_a2_stonehenge_lookaway": {
+  "label": "\u7b2c 3 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2",
+  "set": "stonehenge_lookaway",
+  "frames": [
+   {
+    "folder": "000_stonehenge_lookaway_s128_r2_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 4.447669886046621,
+    "oracle": 11.385764163423866,
+    "follow_oracle": 0.6409
+   },
+   {
+    "folder": "001_stonehenge_lookaway_s128_r2_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 6.97530378282064,
+    "oracle": 12.90095445834191,
+    "follow_oracle": 0.6124
+   },
+   {
+    "folder": "002_stonehenge_lookaway_s128_r4_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 2.5433794630545927,
+    "oracle": 4.160927076709608,
+    "follow_oracle": 0.0385
+   },
+   {
+    "folder": "003_stonehenge_lookaway_s128_r4_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 2.680555561723775,
+    "oracle": 4.654208643895899,
+    "follow_oracle": 0.1093
+   },
+   {
+    "folder": "004_stonehenge_lookaway_s128_r6_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 3.71105087169015,
+    "oracle": 6.983898341362909,
+    "follow_oracle": 0.1719
+   },
+   {
+    "folder": "005_stonehenge_lookaway_s128_r6_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 6.433903897602295,
+    "oracle": 6.3173964771629105,
+    "follow_oracle": 0.1867
+   },
+   {
+    "folder": "006_stonehenge_lookaway_s128_r8_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 5.302108823256696,
+    "oracle": 6.3684352635012305,
+    "follow_oracle": 0.3121
+   },
+   {
+    "folder": "007_stonehenge_lookaway_s128_r8_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 7.488639218954711,
+    "oracle": 7.024100076642727,
+    "follow_oracle": 0.145
+   }
+  ],
+  "rows_over": 7,
+  "lattice": 7
+ },
+ "wrong4_a2_wall_lookaway_all": {
+  "label": "\u7b2c 4 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2",
+  "set": "wall_lookaway_all",
+  "frames": [
+   {
+    "folder": "000_wall_lookaway_s129_r1_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 2.452105001596894,
+    "oracle": 1.9943802903599583,
+    "follow_oracle": 0.2709
+   },
+   {
+    "folder": "001_wall_lookaway_s129_r1_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 2.376021397647021,
+    "oracle": 1.9760490983122447,
+    "follow_oracle": 0.5222
+   },
+   {
+    "folder": "002_wall_lookaway_s129_r2_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 2.935886506345106,
+    "oracle": 3.8571463034125135,
+    "follow_oracle": 0.9545
+   },
+   {
+    "folder": "003_wall_lookaway_s129_r2_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 3.775394085795636,
+    "oracle": 3.9691988577731214,
+    "follow_oracle": 0.9728
+   },
+   {
+    "folder": "004_wall_lookaway_s129_r3_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 3.9440880105310945,
+    "oracle": 5.009133294317044,
+    "follow_oracle": 0.5095
+   },
+   {
+    "folder": "005_wall_lookaway_s129_r3_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 4.280259948671181,
+    "oracle": 4.88203034768506,
+    "follow_oracle": 0.49
+   },
+   {
+    "folder": "006_wall_lookaway_s129_r4_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 2.2044788999359994,
+    "oracle": 2.1629199854742476,
+    "follow_oracle": 0.9097
+   },
+   {
+    "folder": "007_wall_lookaway_s129_r4_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 2.5916891192412663,
+    "oracle": 2.345821721464209,
+    "follow_oracle": 0.8514
+   },
+   {
+    "folder": "008_wall_lookaway_s129_r5_c18_full",
+    "si": 8,
+    "context": "full",
+    "map": 2.1666442836259634,
+    "oracle": 2.27487695452844,
+    "follow_oracle": 0.556
+   },
+   {
+    "folder": "009_wall_lookaway_s129_r5_c20_full",
+    "si": 9,
+    "context": "full",
+    "map": 2.361994801129513,
+    "oracle": 2.3695055631163777,
+    "follow_oracle": 0.6141
+   },
+   {
+    "folder": "010_wall_lookaway_s129_r6_c18_full",
+    "si": 10,
+    "context": "full",
+    "map": 3.2372467045149684,
+    "oracle": 3.917801720049927,
+    "follow_oracle": 0.5724
+   },
+   {
+    "folder": "011_wall_lookaway_s129_r6_c20_full",
+    "si": 11,
+    "context": "full",
+    "map": 3.0516165707195944,
+    "oracle": 2.525425961298866,
+    "follow_oracle": 0.5352
+   },
+   {
+    "folder": "012_wall_lookaway_s129_r7_c18_full",
+    "si": 12,
+    "context": "full",
+    "map": 2.722118492013438,
+    "oracle": 2.916795960727448,
+    "follow_oracle": 0.953
+   },
+   {
+    "folder": "013_wall_lookaway_s129_r7_c20_full",
+    "si": 13,
+    "context": "full",
+    "map": 3.24187566676436,
+    "oracle": 3.562176373203231,
+    "follow_oracle": 0.9059
+   },
+   {
+    "folder": "014_wall_lookaway_s129_r8_c18_full",
+    "si": 14,
+    "context": "full",
+    "map": 3.0935621527244184,
+    "oracle": 1.8298485532181579,
+    "follow_oracle": 1.2145
+   },
+   {
+    "folder": "015_wall_lookaway_s129_r8_c20_full",
+    "si": 15,
+    "context": "full",
+    "map": 3.2469181267373974,
+    "oracle": 2.166569957046567,
+    "follow_oracle": 1.0766
+   },
+   {
+    "folder": "016_wall_lookaway_s129_r9_c18_full",
+    "si": 16,
+    "context": "full",
+    "map": 3.0455407619785873,
+    "oracle": 3.948713285971171,
+    "follow_oracle": 0.3931
+   },
+   {
+    "folder": "017_wall_lookaway_s129_r9_c20_full",
+    "si": 17,
+    "context": "full",
+    "map": 2.3265823357841064,
+    "oracle": 2.7636972437052094,
+    "follow_oracle": 0.3842
+   }
+  ],
+  "rows_over": 18,
+  "lattice": 18
+ },
+ "wrong4_a2_stonehenge_lookaway": {
+  "label": "\u7b2c 4 \u7ec4\uff0c\u5f3a\u5ea6\u4e58 2",
+  "set": "stonehenge_lookaway",
+  "frames": [
+   {
+    "folder": "000_stonehenge_lookaway_s128_r2_c18_full",
+    "si": 0,
+    "context": "full",
+    "map": 6.889287343557465,
+    "oracle": 10.756401498730021,
+    "follow_oracle": 0.5679
+   },
+   {
+    "folder": "001_stonehenge_lookaway_s128_r2_c20_full",
+    "si": 1,
+    "context": "full",
+    "map": 9.49935833124359,
+    "oracle": 11.039469654018795,
+    "follow_oracle": 0.5318
+   },
+   {
+    "folder": "002_stonehenge_lookaway_s128_r4_c18_full",
+    "si": 2,
+    "context": "full",
+    "map": 5.023290858544702,
+    "oracle": 4.803326267921772,
+    "follow_oracle": -0.2449
+   },
+   {
+    "folder": "003_stonehenge_lookaway_s128_r4_c20_full",
+    "si": 3,
+    "context": "full",
+    "map": 5.3053126175614125,
+    "oracle": 6.624086007095535,
+    "follow_oracle": -0.1055
+   },
+   {
+    "folder": "004_stonehenge_lookaway_s128_r6_c18_full",
+    "si": 4,
+    "context": "full",
+    "map": 7.78722498020238,
+    "oracle": 10.786832372686446,
+    "follow_oracle": -0.208
+   },
+   {
+    "folder": "005_stonehenge_lookaway_s128_r6_c20_full",
+    "si": 5,
+    "context": "full",
+    "map": 11.792790829252922,
+    "oracle": 8.155176111394585,
+    "follow_oracle": 0.0861
+   },
+   {
+    "folder": "006_stonehenge_lookaway_s128_r8_c18_full",
+    "si": 6,
+    "context": "full",
+    "map": 9.457063648413538,
+    "oracle": 8.698111048055368,
+    "follow_oracle": 0.1394
+   },
+   {
+    "folder": "007_stonehenge_lookaway_s128_r8_c20_full",
+    "si": 7,
+    "context": "full",
+    "map": 13.229479409507046,
+    "oracle": 10.680383481369434,
+    "follow_oracle": 0.1229
+   }
+  ],
+  "rows_over": 5,
+  "lattice": 5
+ }
+}

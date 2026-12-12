@@ -30,7 +30,7 @@ def load(n, step, s):
 
 
 def main():
-    data = {(n, t, s): load(n, t, s) for n in P for t in STEPS for s, _ in SETS}
+    data = {(n, t, s): load(n, t, s) for n in P for t in STEPS for s, *_ in SETS}
     sgn = lambda v: "—" if v is None else f"{v:+.3f}".replace("-", "−")
     text = ""
     for s, title, _ in SETS:
