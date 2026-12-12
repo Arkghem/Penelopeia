@@ -10,7 +10,8 @@ docs/深度条件训练方案.md.
 
 Without torchrun it is one process. Rank 0 writes config.json, adapter_NNNNNN.npz every --save-every
 steps and at the end, state.pt to resume from. Every process writes its own train_log_rankN.csv (one row
-per --log-every steps) and samples_rankN.csv (every sample: rollout, chunk, context, noise level, blanked).
+per --log-every steps) and samples_rankN.csv (every sample: rollout, chunk, context, noise level, blanked,
+wrong context).
 
 Each process holds the frozen DiT (nothing else of the pipeline: the prompts' T5 embeddings are read
 from the pipeline's on-disk cache, which the recorder fills; --encode-only fills it by hand), its caches
@@ -19,9 +20,16 @@ rollout's attention sink), and trains on its own share of the rollouts. Context 
 probability --context-drop (trainer.py says why), and with probability --zero-region part of the depth
 condition is blanked, as a place the client's map has not reached looks at play time.
 
+With probability --wrong-context a sample's context is wrong: the whole rolling context is three other
+chunks of the same rollout, at least --wrong-distance chunks away, and the condition is still the chunk's
+own labels. In every other sample the two agree, so the adapter was never asked to choose between them;
+a revisit at play time is the sample that asks (the last 3 s say "looking elsewhere", the map says what
+is here: G3, docs/深度条件训练方案.md).
+
 Evaluation (--eval-every) is on held-out rollouts (--holdout-every: every n-th one), with no rolling
 context at all, where only the depth condition can help: the loss with the chunk's own condition and
-with NO_INFORMATION. The second minus the first is how much the model leans on the condition.
+with NO_INFORMATION. The second minus the first is how much the model leans on the condition. With
+--wrong-context on, the same two losses are read once more under a whole but wrong context.
 """
 from __future__ import annotations
 
@@ -61,6 +69,12 @@ def parse_args(argv=None):
     p.add_argument("--context-drop", type=float, default=0.6,
                    help="probability that a sample sees less than the whole rolling context")
     p.add_argument("--zero-region", type=float, default=0.3, help="probability of blanking part of the condition")
+    p.add_argument("--wrong-context", type=float, default=0.0,
+                   help="probability that a sample's context contradicts its condition: the whole rolling context "
+                        "made of other chunks of the rollout (--wrong-distance away), the chunk's own labels as the "
+                        "condition; on the chunks that have such a context, the rest are drawn as usual")
+    p.add_argument("--wrong-distance", type=int, default=12,
+                   help="chunks: how far the wrong context lies from the chunk it is given to")
     p.add_argument("--depth", choices=("gauge", "raw", "random", "none"), default="gauge",
                    help="gauge: calibrated inverse depth (training); raw: the estimator's own scale; "
                         "random: a meaningless condition, to run the gradient path; none: NO_INFORMATION")
@@ -252,24 +266,50 @@ def split(items, every, rank, world):
     return rest[rank::world], held[rank::world]
 
 
+def wrong_blocks(n_chunks, c, context, distance):
+    """Where a wrong context for chunk c may begin: blocks of `context` whole chunks of the same rollout
+    that are not chunks 0 and 1 (they reach into the sink), lie at least `distance` chunks from c, and
+    leave c room after them (c - context >= 2, as Trainer.fill wants of chunks standing in for the ones
+    before c). Empty for a chunk too near the start or the end: a recording is 22 chunks, so 12 chunks of
+    distance leave 9 of the 21 chunks a block, 8 leave all but the first four."""
+    if c - context < 2:
+        return []
+    return [k for k in range(2, n_chunks - context + 1)
+            if c - (k + context - 1) >= distance or k - c >= distance]
+
+
 def draw(trainer, rollout, args, rng):
-    """What one training sample is: a chunk, how much context it sees, its noise level, its condition."""
+    """What one training sample is: a chunk, how much context it sees, its noise level, its condition. With
+    probability --wrong-context, on the chunks that have one, the context is wrong: the whole rolling
+    context is a block of other chunks of the rollout (wrong_blocks) and the condition is still the chunk's
+    own labels. No number is drawn for it at probability 0: the samples are then those of before."""
     context = trainer.full_context
     if rng.random() < args.context_drop:
         context = rng.randrange(trainer.full_context)
     c = rng.randrange(1, rollout.n_chunks)
     cond = zero_region(rollout.cond[c], rng) if rng.random() < args.zero_region else None
-    return dict(c=c, context=context, sigma_idx=rng.randrange(len(trainer.t)), cond=cond)
+    s = dict(c=c, context=context, sigma_idx=rng.randrange(len(trainer.t)), cond=cond)
+    if args.wrong_context > 0 and rng.random() < args.wrong_context:
+        blocks = wrong_blocks(rollout.n_chunks, c, trainer.full_context, args.wrong_distance)
+        if blocks:
+            k = blocks[rng.randrange(len(blocks))]
+            s["context"], s["chunks"] = trainer.full_context, list(range(k, k + trainer.full_context))
+    return s
 
 
-def evaluate(trainer, sampler, n, seed):
+def evaluate(trainer, sampler, n, seed, wrong_distance=0):
     """Losses on held-out samples with no rolling context: with the chunk's own condition, and with
     NO_INFORMATION. Deterministic: same rollouts, chunks and noise for a given seed and model state.
-    Returns (own, blind), two lists of one value per sample; both empty when there is nothing held out."""
+    Returns (own, blind), two lists of one value per sample; both empty when there is nothing held out.
+
+    With wrong_distance, two more lists: the same samples under a whole but wrong context (the middle of
+    their wrong_blocks, so the same one every time), with the condition and without. They hold only the
+    samples that have such a context. Read every --eval-every steps, it says whether the model leans on the
+    condition when the context says something else, before G3 does."""
     if len(sampler) == 0:
-        return [], []
+        return [], [], [], []
     g = torch.Generator(device=trainer.device).manual_seed(seed)
-    own, blind = [], []
+    own, blind, wrong_own, wrong_blind = [], [], [], []
     prompt = None
     with torch.no_grad():
         for i in range(n):
@@ -282,7 +322,14 @@ def evaluate(trainer, sampler, n, seed):
             own.append(trainer.loss(rollout, c, 0, i % 4, eps=eps).item())
             blind.append(trainer.loss(rollout, c, 0, i % 4, eps=eps,
                                       cond=torch.zeros_like(rollout.cond[c])).item())
-    return own, blind
+            blocks = wrong_blocks(rollout.n_chunks, c, trainer.full_context, wrong_distance) if wrong_distance else []
+            if blocks:
+                k = blocks[len(blocks) // 2]
+                chunks = list(range(k, k + trainer.full_context))
+                wrong_own.append(trainer.loss(rollout, c, trainer.full_context, i % 4, eps=eps, chunks=chunks).item())
+                wrong_blind.append(trainer.loss(rollout, c, trainer.full_context, i % 4, eps=eps,
+                                                cond=torch.zeros_like(rollout.cond[c]), chunks=chunks).item())
+    return own, blind, wrong_own, wrong_blind
 
 
 def main(argv=None):
@@ -362,11 +409,12 @@ def main(argv=None):
     log_f = open(out / f"train_log_rank{rank}.csv", "a", newline="")
     log = csv.writer(log_f)
     if log_f.tell() == 0:
-        log.writerow(["step", "loss", "lr", "samples_per_s", "peak_mem_gb", "eval_loss", "eval_loss_no_information"])
+        log.writerow(["step", "loss", "lr", "samples_per_s", "peak_mem_gb", "eval_loss", "eval_loss_no_information",
+                      "eval_loss_wrong_context", "eval_loss_wrong_context_no_information"])
     samples_f = open(out / f"samples_rank{rank}.csv", "a", newline="")
     samples = csv.writer(samples_f)                    # every sample: which rollout, which chunk, what it saw
     if samples_f.tell() == 0:
-        samples.writerow(["step", "rollout", "chunk", "context", "sigma_idx", "zeroed"])
+        samples.writerow(["step", "rollout", "chunk", "context", "sigma_idx", "zeroed", "wrong_context"])
 
     def save(tag):
         if rank != 0:
@@ -383,8 +431,9 @@ def main(argv=None):
             trainer.set_text(item["text"])
             prompt = item["prompt"]
         s = draw(trainer, rollout, args, rng)
-        samples.writerow([step + 1, rollout.name, s["c"], s["context"], s["sigma_idx"], int(s["cond"] is not None)])
-        loss = trainer.loss(rollout, s["c"], s["context"], s["sigma_idx"], cond=s["cond"])
+        samples.writerow([step + 1, rollout.name, s["c"], s["context"], s["sigma_idx"], int(s["cond"] is not None),
+                          int("chunks" in s)])
+        loss = trainer.loss(rollout, s["c"], s["context"], s["sigma_idx"], cond=s["cond"], chunks=s.get("chunks"))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         average_gradients(params)
@@ -396,19 +445,21 @@ def main(argv=None):
         if step % args.log_every == 0 or step == args.steps:
             mean = mean_over_group(sum(window), len(window), device)
             rate = len(window) / (time.monotonic() - t0)
-            ev = ([], [])
+            ev = ([], [], [], [])
             if args.eval_every and (step % args.eval_every == 0 or step == args.steps):
-                ev = evaluate(trainer, held, args.eval_samples, args.seed * 1000 + 900)
+                ev = evaluate(trainer, held, args.eval_samples, args.seed * 1000 + 900,
+                              args.wrong_distance if args.wrong_context > 0 else 0)
                 prompt = None                                   # the evaluation moved the trainer's text
                 held.release()                                  # ... and its rollouts go, back to the state before it
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
             ev = tuple(mean_over_group(sum(v), len(v), device) for v in ev)
-            log.writerow([step, f"{mean:.6g}", opt.param_groups[0]["lr"], f"{rate:.3f}", f"{peak():.2f}",
-                          "" if ev[0] is None else f"{ev[0]:.6g}", "" if ev[1] is None else f"{ev[1]:.6g}"])
+            log.writerow([step, f"{mean:.6g}", opt.param_groups[0]["lr"], f"{rate:.3f}", f"{peak():.2f}"]
+                         + ["" if v is None else f"{v:.6g}" for v in ev])
             log_f.flush()
             if rank == 0:
                 extra = "" if ev[0] is None else f" | held out, no context: {ev[0]:.4g} with the condition, {ev[1]:.4g} without"
+                extra += "" if ev[2] is None else f" | wrong context: {ev[2]:.4g} with the condition, {ev[3]:.4g} without"
                 print(f"step {step} loss {mean:.4g} | {rate:.2f} samples/s per process | peak {peak():.1f} GB{extra}",
                       flush=True)
             window, t0 = [], time.monotonic()
