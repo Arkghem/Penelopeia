@@ -5,6 +5,7 @@
 #
 #   bash bridge/pod_job.sh start d1pilot 'cd ~/Penelopeia && bash train/pilot.sh'
 #   ONLY=4 bash bridge/pod_job.sh start d1pilot4 'cd ~/Penelopeia && ONLY=4 bash train/pilot.sh'   # one of them again
+#   bash bridge/pod_job.sh start d1g2 'cd ~/Penelopeia && G2_ONLY=1 bash train/pilot.sh'            # G2 again, on the adapters there are
 #   bash bridge/pod_job.sh log d1pilot
 #
 # Trains on the rollouts whose calibration held (the wall walked forward and looked back: with --tag
@@ -35,6 +36,9 @@ LR=(1e-3 3e-4 3e-3 1e-3)
 DROP=(0.6 0.6 0.6 0.9)
 mkdir -p "$RUNS" "$EVAL"
 
+if [ -n "${G2_ONLY:-}" ]; then
+  echo "pilot: G2 only, the adapters as they are in $RUNS  ($(date -u +%H:%M:%S))"
+else
 echo "pilot: $STEPS steps on ${#TRAIN[@]} recordings, configurations $ONLY  ($(date -u +%H:%M:%S))"
 pids=()
 for n in $ONLY; do
@@ -50,6 +54,8 @@ codes=()
 for pid in "${pids[@]}"; do wait "$pid" && codes+=(0) || codes+=($?); done
 echo "pilot training done, exit codes ${codes[*]}  ($(date -u +%H:%M:%S))"
 for n in $ONLY; do grep -a "RESULT\|Traceback\|Error" "$RUNS/pilot$n.log" | tail -n 3 | sed "s/^/  pilot$n: /"; done
+
+fi
 
 echo "G2 on the held-out wall rollouts and on stonehenge  ($(date -u +%H:%M:%S))"
 pids=()

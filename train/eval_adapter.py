@@ -22,8 +22,12 @@ The last latent's last frame is decoded (the engine's VAE), Depth Anything V2 Sm
 condition's own inverse depth cell by cell, as a Pearson correlation rho. Per context length:
 
     base     rho(zero) against the own labels: how well the engine's own picture matches the labels
-    follow   rho(x) - rho(zero), against x's own inverse depth, x one of wall, floor, mirror: does the
-             picture's depth move toward the target? G2: at least +0.10 on one of them
+    follow   rho of the picture made under x against x's own inverse depth, minus the base model's
+             picture's rho against that same target, x one of wall, floor, mirror: does the picture's
+             depth move toward the target? G2: at least +0.10 on one of them. (Until the afternoon of
+             2026-12-12 this subtracted rho(zero) against the own labels, another target: with the base
+             at 0.85 that made +0.15 the most any adapter could score. The base's rho against each
+             target is kept as rho_zero_on.)
     keep     rho(depth(own), depth(zero)) and the PSNR between the two frames: does the adapter leave
              the picture alone when the condition agrees with it? G2: rho at least 0.9
 
@@ -139,13 +143,14 @@ def summarize(rows: list) -> dict:
                     p90=round(v[min(len(v) - 1, 9 * len(v) // 10)], 4))
 
     out = {}
-    for context in sorted({r["context"] for r in rows}):
+    for context in sorted({r["context"] for r in rows}, key=str):           # 0, 1, ... and "full"
         group = [r for r in rows if r["context"] == context]
         out[context] = dict(
             base=stats(r["rho"].get("zero") for r in group), own=stats(r["rho"].get("own") for r in group),
-            follow={kind: stats(r["rho"][kind] - r["rho"]["zero"] for r in group
-                                if kind in r["rho"] and "zero" in r["rho"])
-                    for kind in PERTURBATIONS if any(kind in r["rho"] for r in group)},
+            follow={kind: stats(r["follow"][kind] for r in group if kind in r.get("follow", {}))
+                    for kind in PERTURBATIONS if any(kind in r.get("follow", {}) for r in group)},
+            base_on_target={kind: stats(r["rho_zero_on"][kind] for r in group if kind in r.get("rho_zero_on", {}))
+                            for kind in PERTURBATIONS if any(kind in r.get("rho_zero_on", {}) for r in group)},
             keep_rho=stats(r.get("keep_rho") for r in group),
             keep_psnr_db=stats(r.get("keep_psnr_db") for r in group))
     return out
@@ -158,6 +163,12 @@ def parse_args(argv=None):
     p.add_argument("--tag", default="", help="the label set and gauge the model was trained on "
                    "(train_adapter.py --depth-tag)")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
+    p.add_argument("--alpha", type=float, default=1.0,
+                   help="the condition's strength: the adapter's depth columns are scaled by it (1 is as trained; "
+                        "the adapter is linear in them, so this is the knob the design promises)")
+    p.add_argument("--alpha", type=float, default=1.0,
+                   help="the condition's strength: the adapter's depth columns are scaled by it (1 is as trained; "
+                        "the adapter is linear in them, so this is the knob the design promises)")
     p.add_argument("--out", required=True, help="the JSON to write")
     p.add_argument("--samples", type=int, default=32, help="chunks to generate from, over all the rollouts")
     p.add_argument("--chunks-per-rollout", type=int, default=2, help="chunks per rollout, spread over it")
@@ -189,6 +200,12 @@ def main(argv=None) -> int:
     model, dtype = setup["model"], setup["dtype"]
     if args.weight:
         load_weights(model, args.weight)
+    if args.weight and args.alpha != 1.0:
+        with torch.no_grad():
+            model.depth_weight.mul_(args.alpha)
+    if args.weight and args.alpha != 1.0:
+        with torch.no_grad():
+            model.depth_weight.mul_(args.alpha)
     items, (lat_h, lat_w) = train_adapter.real_items(args, device, dtype)
     items = items[::args.holdout_every] if args.holdout_every > 1 else items      # as the trainer's split
     if not items:
@@ -233,7 +250,7 @@ def main(argv=None) -> int:
                     conds = conditions(ro.cond[c])
                     for context in contexts:
                         label = "full" if context == full else context
-                        rec = dict(item=item["name"], chunk=c, context=label, rho={})
+                        rec = dict(item=item["name"], chunk=c, context=label, rho={}, follow={}, rho_zero_on={})
                         depth, frames = {}, {}
                         for name in names:
                             gen = torch.Generator(device=device).manual_seed(args.seed * 1000003 + si)
@@ -245,6 +262,10 @@ def main(argv=None) -> int:
                         if "own" in depth and "zero" in depth:
                             rec["keep_rho"] = round(corr(depth["own"], depth["zero"]), 4)
                             rec["keep_psnr_db"] = round(psnr(frames["own"], frames["zero"]), 2)
+                        for kind in PERTURBATIONS:          # the base model's picture, judged against the same target
+                            if kind in depth and "zero" in depth:
+                                rec["rho_zero_on"][kind] = round(corr(depth["zero"], conds[kind][1][-1]), 4)
+                                rec["follow"][kind] = round(rec["rho"][kind] - rec["rho_zero_on"][kind], 4)
                         records.append(rec)
                     si += 1
                     print(f"{si}/{args.samples}: {item['name']} chunk {c} " +
@@ -255,12 +276,17 @@ def main(argv=None) -> int:
             torch.cuda.empty_cache()
             if si >= args.samples:
                 break
-    summary = summarize(records)
+    try:
+        summary = summarize(records)
+    except Exception as e:                   # the rows are the measurement: they are written even so
+        summary, failed = dict(error=repr(e)), True
+    else:
+        failed = False
     out = Path(args.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(dict(args=vars(args), weight=args.weight, summary=summary, rows=records), indent=1))
     print("G2 " + json.dumps(summary), flush=True)
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

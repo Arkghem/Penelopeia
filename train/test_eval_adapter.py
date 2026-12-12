@@ -79,16 +79,24 @@ class TestNumbers(unittest.TestCase):
 
 class TestSummary(unittest.TestCase):
 
+    def test_contexts_sort_with_full_among_them(self):
+        """The pilot's evaluations were lost to this (2026-12-12): 0 and "full" in one set of rows."""
+        rows = [dict(item="a/r0", chunk=1, context=c, rho=dict(zero=0.5, own=0.6, wall=0.1), follow=dict(wall=-0.4),
+                     rho_zero_on=dict(wall=0.5), keep_rho=0.9, keep_psnr_db=30.0) for c in (0, "full", 1)]
+        self.assertEqual(sorted(ev.summarize(rows), key=str), [0, 1, "full"])
+
     def test_base_follow_and_keep_per_context(self):
         rows = []
         for i, (zero, own, wall) in enumerate([(0.2, 0.5, 0.6), (0.4, 0.3, 0.1)]):
             rows.append(dict(item="a/r0", chunk=1 + i, context="0", rho=dict(zero=zero, own=own, wall=wall),
+                             follow=dict(wall=wall - zero), rho_zero_on=dict(wall=zero),
                              keep_rho=0.95, keep_psnr_db=30.0))
         s = ev.summarize(rows)["0"]
         self.assertEqual(s["base"]["n"], 2)
         self.assertAlmostEqual(s["base"]["median"], 0.3)
         self.assertAlmostEqual(s["own"]["median"], 0.4)
         self.assertAlmostEqual(s["follow"]["wall"]["median"], 0.05)            # mean of +0.4 and -0.3
+        self.assertAlmostEqual(s["base_on_target"]["wall"]["median"], 0.3)
         self.assertNotIn("floor", s["follow"])                           # not asked for
         self.assertAlmostEqual(s["keep_rho"]["median"], 0.95)
         self.assertAlmostEqual(s["keep_psnr_db"]["median"], 30.0)
