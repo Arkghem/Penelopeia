@@ -1,0 +1,194 @@
+--- a/lingbot/pipelines/lingbot_world.py
++++ b/lingbot/pipelines/lingbot_world.py
+@@ -150,9 +150,32 @@
+     return model.to(dtype=torch_dtype)
+ 
+ 
++class _ChunkCondition:
++    """Penelopeia's rollout-stream patch (bridge/engine_patches/rollout_stream.patch): what
++    `y.split(chunk_size, dim=1)` gives in the stock loop, built one chunk at a time.
++
++    y_img: the start image's latent for its first `anchor` latent frames and, from there on, the
++    latent the black frames settle on ([16, anchor, lat_h, lat_w]). masks: `msk.split(chunk_size,
++    dim=1)`, ones on latent 0 and zeros elsewhere. Chunk c gets masks[c] over the latent frames
++    4c .. 4c+3 of y_img, read as min(frame, anchor - 1).
++    """
++
++    def __init__(self, y_img, masks, anchor):
++        self._y_img, self._masks, self._anchor = y_img, masks, anchor
++
++    def __getitem__(self, c):
++        n = self._masks[c].shape[1]
++        frames = torch.arange(n * c, n * (c + 1), device=self._y_img.device).clamp_max(self._anchor - 1)
++        return torch.concat([self._masks[c], self._y_img.index_select(1, frames)])
++
++
+ class LingBotWorldPipeline:
+     """Image + text + camera path -> video, chunk by chunk, on one GPU.
+ 
++    LINGBOT_ROLLOUT_STREAM=1 (Penelopeia's rollout-stream patch, off by default; the stock loop when
++    off): generate() allocates per chunk instead of for the whole rollout, so VRAM does not grow with
++    frame_num. See _encode_start_short for the one thing it assumes about the encoder.
++
+     Hooks used by `lingbot play` (lingbot/play/live.py):
+       frame_sink(chunk_id, frames[C,F,H,W] in [-1,1], vae_stream, chunk_gen_start[, offset])
+           receives each decoded chunk on the decoder stream (needs LINGBOT_VAE_STREAM=1)
+@@ -317,6 +340,48 @@
+             sigma_noise=sched.sigmas[noise_idx].reshape(n - 1, 1, 1, 1, 1).to(self.device),
+         )
+ 
++    @staticmethod
++    def _rollout_stream():
++        """Penelopeia's rollout-stream patch: LINGBOT_ROLLOUT_STREAM=1 lets a rollout run to the position
++        table's limit (1024 latent frames, 4 min 16 s at 16 fps) without VRAM growing with its length."""
++        return os.environ.get("LINGBOT_ROLLOUT_STREAM") == "1"
++
++    def _encode_start_short(self, img, anchor, h, w):
++        """Penelopeia's rollout-stream patch. The first `anchor` latent frames of the stock y's image part
++        ([16, anchor, lat_h, lat_w]), for a rollout of any length.
++
++        The stock loop encodes the whole rollout at once to get y: the start image followed by F - 1 black
++        frames, [3, F, 464, 832] float32 on the GPU (4.4 MiB a frame; 18 GB at the 1024-latent limit). Every
++        frame after the first few gets the same latent, so encoding 4 * anchor + 1 frames is enough, provided
++        the latents have settled by frame `anchor`. That is checked, because otherwise later chunks would get
++        a conditioning the stock loop never gives them. The result equals the stock y only if a latent frame
++        depends on the frames before it and a few after it, not on the whole clip: mock/test_rollout_stream.py
++        checks the wiring with a mock encoder, bridge/rollout_stream_check.py measures it on the real one.
++        Cached per start image.
++        """
++        key = (hash(img.cpu().numpy().tobytes()), anchor, h, w)
++        cache = getattr(self, "_y_stream_cache", None)
++        if cache is not None and cache[0] == key:
++            return cache[1]
++        frames = 4 * anchor + 1
++        y = self.vae.encode([
++            torch.concat([
++                torch.nn.functional.interpolate(img[None].cpu(), size=(h, w), mode='bicubic').transpose(0, 1),
++                torch.zeros(3, frames - 1, h, w)
++            ], dim=1).to(self.device)
++        ])[0]
++        if y.shape[1] < anchor:
++            raise RuntimeError(f"LINGBOT_ROLLOUT_STREAM: the encoder returned {y.shape[1]} latent frames for "
++                               f"{frames} frames, fewer than the anchor of {anchor}")
++        y = y[:, :anchor].contiguous()
++        delta = (y[:, -1].float() - y[:, -2].float()).abs().max().item()
++        if delta > float(os.environ.get("LINGBOT_ROLLOUT_STREAM_SETTLE", "1e-3")):
++            raise RuntimeError(
++                f"LINGBOT_ROLLOUT_STREAM: the black frames' latent has not settled after {anchor} latent frames "
++                f"(max |delta| {delta:.3g}): raise LINGBOT_ROLLOUT_STREAM_ANCHOR, or leave the patch off")
++        self._y_stream_cache = (key, y)
++        return y
++
+     def generate(self, input_prompt, img, action_path, chunk_size=3, max_area=480 * 832, frame_num=81,
+                  timesteps_index=(0, 250, 500, 750), shift=5.0, seed=-1, offload_model=True,
+                  max_sequence_length=512, max_attention_size=None):
+@@ -350,6 +415,14 @@
+         lat_f = (F - 1) // self.vae_stride[0] + 1
+         lat_f = int(lat_f - (lat_f % chunk_size))
+         F = (lat_f - 1) * 4 + 1
++        # Penelopeia's rollout-stream patch (LINGBOT_ROLLOUT_STREAM=1): allocate per chunk, not per rollout.
++        stream = self._rollout_stream()
++        anchor = int(os.environ.get("LINGBOT_ROLLOUT_STREAM_ANCHOR", "17"))
++        if stream and lat_f > self.model.freqs.shape[0]:
++            # The temporal rope table has one row a latent frame; past its end causal_rope_freqs slices
++            # short and the model fails on a shape error. Say so here instead.
++            raise ValueError(f"{frame_num} frames is {lat_f} latent frames, past the position table's "
++                             f"{self.model.freqs.shape[0]}: at most {(self.model.freqs.shape[0] - 1) * 4 + 1} frames")
+         max_seq_len = int(math.ceil(chunk_size * lat_h * lat_w // (self.patch_size[1] * self.patch_size[2])))
+ 
+         seed = seed if seed >= 0 else random.randint(0, sys.maxsize)
+@@ -390,25 +463,37 @@
+         Ks = Ks.repeat(len(c2ws_infer), 1)
+         c2ws_infer = c2ws_infer.to(self.device)
+         Ks = Ks.to(self.device)
+-        c2ws_plucker_emb = get_plucker_embeddings(c2ws_infer, Ks, h, w)
+-        c2ws_plucker_emb = rearrange(c2ws_plucker_emb, 'f (h c1) (w c2) c -> (f h w) (c c1 c2)',
+-                                     c1=int(h // lat_h), c2=int(w // lat_w))
+-        c2ws_plucker_emb = c2ws_plucker_emb[None, ...]  # [b, f*h*w, c]
+-        c2ws_plucker_emb = rearrange(c2ws_plucker_emb, 'b (f h w) c -> b c f h w',
+-                                     f=lat_f, h=lat_h, w=lat_w).to(self.param_dtype)
++        if stream and self.pose_provider is not None:
++            # Penelopeia's rollout-stream patch: with a pose provider every chunk replaces its slice below
++            # (the camera rays come from the poses it returns), so this is never read, and it grows with
++            # the rollout: [lat_f, 464, 832, 6] float32 before the cast.
++            c2ws_plucker_emb = None
++        else:
++            c2ws_plucker_emb = get_plucker_embeddings(c2ws_infer, Ks, h, w)
++            c2ws_plucker_emb = rearrange(c2ws_plucker_emb, 'f (h c1) (w c2) c -> (f h w) (c c1 c2)',
++                                         c1=int(h // lat_h), c2=int(w // lat_w))
++            c2ws_plucker_emb = c2ws_plucker_emb[None, ...]  # [b, f*h*w, c]
++            c2ws_plucker_emb = rearrange(c2ws_plucker_emb, 'b (f h w) c -> b c f h w',
++                                         f=lat_f, h=lat_h, w=lat_w).to(self.param_dtype)
+ 
+-        y_key = (hash(img.cpu().numpy().tobytes()), F, h, w)
+-        if self._y_cache is not None and self._y_cache[0] == y_key:
+-            y = self._y_cache[1]
++        if stream:
++            # Penelopeia's rollout-stream patch: each chunk's conditioning is built when it is needed
++            # (_ChunkCondition) from a short encode of the start image, instead of encoding F frames at once.
++            condition_chunk = _ChunkCondition(self._encode_start_short(img, anchor, h, w),
++                                              msk.split(chunk_size, dim=1), anchor)
+         else:
+-            y = self.vae.encode([
+-                torch.concat([
+-                    torch.nn.functional.interpolate(img[None].cpu(), size=(h, w), mode='bicubic').transpose(0, 1),
+-                    torch.zeros(3, F - 1, h, w)
+-                ], dim=1).to(self.device)
+-            ])[0]
+-            self._y_cache = (y_key, y)
+-        y = torch.concat([msk, y])
++            y_key = (hash(img.cpu().numpy().tobytes()), F, h, w)
++            if self._y_cache is not None and self._y_cache[0] == y_key:
++                y = self._y_cache[1]
++            else:
++                y = self.vae.encode([
++                    torch.concat([
++                        torch.nn.functional.interpolate(img[None].cpu(), size=(h, w), mode='bicubic').transpose(0, 1),
++                        torch.zeros(3, F - 1, h, w)
++                    ], dim=1).to(self.device)
++                ])[0]
++                self._y_cache = (y_key, y)
++            y = torch.concat([msk, y])
+ 
+         model_args = self.model.config
+         frame_seqlen = int(noise.shape[-2] * noise.shape[-1] // 4)
+@@ -432,8 +517,9 @@
+                 'shift': torch.zeros([batch_size, max_seq_len, model_args.dim], dtype=self.pipe_dtype, device=self.device),
+             } for _ in range(model_args.num_layers)]
+             latents_chunk = noise.split(chunk_size, dim=1)  # [c, f, h, w]
+-            condition_chunk = y.split(chunk_size, dim=1)
+-            c2ws_plucker_emb_chunk = c2ws_plucker_emb.split(chunk_size, dim=2)
++            if not stream:
++                condition_chunk = y.split(chunk_size, dim=1)
++            c2ws_plucker_emb_chunk = None if c2ws_plucker_emb is None else c2ws_plucker_emb.split(chunk_size, dim=2)
+             num_inference_chunk = len(latents_chunk)
+             pred_latent_chunks = []
+             # LINGBOT_VAE_STREAM=1: decode chunk N on a side stream while chunk N+1 denoises; the
+@@ -473,7 +559,7 @@
+                 _rf = torch.profiler.record_function("prep"); _rf.__enter__()
+                 current_latent = latents_chunk[chunk_id]
+                 current_condition = condition_chunk[chunk_id]
+-                current_c2ws_plucker_emb = c2ws_plucker_emb_chunk[chunk_id]
++                current_c2ws_plucker_emb = None if c2ws_plucker_emb_chunk is None else c2ws_plucker_emb_chunk[chunk_id]
+                 if self.pose_provider is not None:
+                     rel = torch.from_numpy(np.asarray(self.pose_provider(chunk_id, chunk_size), dtype=np.float32)).to(self.device)
+                     emb = get_plucker_embeddings(rel, Ks[:chunk_size], h, w)
+@@ -524,7 +610,8 @@
+                         current_latent = (1 - sigma_t) * x0 + sigma_t * next_noise
+                     _rf.__exit__(None, None, None)
+ 
+-                pred_latent_chunks.append(x0)
++                if not stream or self.frame_sink is None:  # rollout-stream patch: the frames leave chunk by chunk
++                    pred_latent_chunks.append(x0)
+                 if vae_stream_on and decode_first:
+                     # Decode this chunk now, latent by latent, handing each latent's frames to the sink
+                     # as they finish; the main stream then waits, so the frames leave before the next
+@@ -568,7 +655,7 @@
+                 profiler.after_chunk(chunk_id)
+                 cuda_prof.after_chunk(chunk_id)
+ 
+-            pred_latent_chunks = torch.cat(pred_latent_chunks, dim=1)
++            pred_latent_chunks = torch.cat(pred_latent_chunks, dim=1) if pred_latent_chunks else None
+             kwargs['cam_cache'] = cam_cache = None  # ~1.1 GB; free before the decode
+ 
+             if offload_model:
