@@ -12,20 +12,112 @@ environment, build_pipe, LiveSource, InputState) and taps W on the headless sche
 of presenting frames it writes them to disk with their timing. The model, the pacing and the input
 model are the engine's; only the wiring and the writing are ours.
 
+For the depth adapter's training set (D1, docs/深度条件训练方案.md) three more things can be saved,
+each with its switch and each leaving the files above untouched:
+
+    --save-poses    poses.jsonl: for every chunk, the 4 relative poses [4, 4, 4] the model was given
+    --save-latents  latents/chunk_NNNNNN.npy: float16 [16, 4, lat_h, lat_w], the x0 the engine decoded
+                    and wrote into its KV cache (x0 = x_t - sigma * v, as the pipeline's loop computes it)
+    --save-start    start.png: the first frame the rollout starts from, and its size in session.json
+
+The latents come from a wrapper around pipe.model: the fourth forward of every chunk is the last
+denoising step, the fifth writes the cache at t = 0. Both are checked against the schedule, so a
+change in the engine's loop ends the recording with an error instead of mislabelling the data.
+
+--route picks the scripted input (--keys script): the engine's taps of W, a straight walk, a walk
+while turning, a look-left-right sweep, or a walk of 8 s, a turn of 180 degrees and a look back.
+
 Written against kaarelkaarelson/lingbot-world-v2-realtime at commit 89e8b7f (read on 2026-12-07).
-Not yet run on a GPU: it is the optional step of the G1 checklist.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import queue
 import sys
 import threading
 import time
 from pathlib import Path
 
 PROTOCOL_VERSION = 1
+
+# scripted routes: (seconds from the start of the rollout, keys held) until the next entry
+ROUTES = {
+    "w": "the engine's headless schedule: W for 0.4 s every 2.5 s",
+    "forward": "W held: a straight walk",
+    "turn": "W and Right held: a walk while turning at full rate",
+    "sweep": "W held, looking left and right for 4 s each",
+    "lookback": "W for 8 s, Right for 4 s (180 degrees), then standing and looking back",
+    "none": "no input",
+}
+LOOKBACK = [(8.0, {"KeyW"}), (12.0, {"ArrowRight"}), (float("inf"), set())]
+SWEEP_SECONDS = 4.0
+
+
+def route_keys(route: str, t: float) -> set:
+    """The keys a scripted route holds `t` seconds after the start of a rollout."""
+    if route == "w":                                    # lingbot/play/window.py: SCRIPT_TAP_*
+        return {"KeyW"} if t >= 0.1 and (t - 0.1) % 2.5 < 0.4 else set()
+    if route == "forward":
+        return {"KeyW"}
+    if route == "turn":
+        return {"KeyW", "ArrowRight"}
+    if route == "sweep":
+        return {"KeyW", "ArrowRight" if int(t / SWEEP_SECONDS) % 2 == 0 else "ArrowLeft"}
+    if route == "lookback":
+        return next(keys for limit, keys in LOOKBACK if t < limit)
+    return set()
+
+
+class X0Tap:
+    """Around pipe.model: after the last denoising forward of each chunk, the chunk's x0, and at the first
+    forward of every rollout the anchor: the y of chunk 0, which carries the start image's latent.
+
+    The pipeline calls the model five times per chunk: four denoising steps at sched['t'][0..3], then
+    the cache write at sched['t_zero']. x0 is what the loop computes from the fourth (lingbot/
+    pipelines/lingbot_world.py: x0 = x - sigma_x0 * v, in the prediction's dtype), the latent it
+    decodes and feeds to the fifth. Every chunk after the first gets an all-zero y; only chunk 0 has
+    the image, and a training sample's KV cache has to start from it, because at play time the
+    attention sink always holds those first frames. x0s are queued in generation order, one per chunk;
+    the anchor is written to anchor/rollout_NNNN.npy as soon as it is seen (rollouts are counted
+    here the way LiveSource counts them).
+    """
+
+    def __init__(self, model, anchor_dir):
+        import torch
+        self.torch, self.model, self.anchor_dir = torch, model, anchor_dir
+        self.forward_in_chunk = 0
+        self.rollouts = -1
+        self.sigma_last = self.t_last = self.t_zero = None
+        self.queue: queue.Queue = queue.Queue()
+        self.error: str | None = None
+
+    def set_schedule(self, sched):
+        self.sigma_last, self.t_last, self.t_zero = sched["sigma_x0"][-1], sched["t"][-1], sched["t_zero"]
+
+    def __call__(self, x, t, **kwargs):
+        torch = self.torch
+        out = self.model(x, t, **kwargs)
+        k, self.forward_in_chunk = self.forward_in_chunk, (self.forward_in_chunk + 1) % 5
+        if self.error is None:
+            if k == 0 and kwargs.get("current_start", 0) == 0:      # the first forward of a rollout
+                self.rollouts += 1
+                y = kwargs["y"][0].to(torch.float16).cpu()
+                anchor_dir.mkdir(exist_ok=True)
+                np.save(anchor_dir / f"rollout_{self.rollouts:04d}.npy", y.numpy())
+            if k == 3:
+                if not torch.equal(t, self.t_last):
+                    self.error = f"the fourth forward of a chunk ran at t={t.tolist()}, expected the last denoising step"
+                else:
+                    x0 = (x[0].double() - self.sigma_last * out[0].double()).to(out[0].dtype)
+                    self.queue.put(x0.to(torch.float16).cpu())   # bf16 values are exact in float16
+            elif k == 4 and not torch.equal(t, self.t_zero):
+                self.error = f"the fifth forward of a chunk ran at t={t.tolist()}, expected the cache write at 0"
+        return out
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)       # config, init_crossattn_cache, decoder_stream, ...
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,7 +140,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max_chunks_queued", type=int, default=32,
                    help="chunks the source may queue before dropping (lingbot play uses 2)")
     p.add_argument("--keys", choices=("script", "none"), default="script",
-                   help="script: W for 0.4 s every 2.5 s, the headless schedule of lingbot play")
+                   help="script: the route below; none: no input")
+    p.add_argument("--route", choices=tuple(ROUTES), default="w", help="; ".join(f"{k}: {v}" for k, v in ROUTES.items()))
+    p.add_argument("--save-poses", action="store_true", help="poses.jsonl: the 4 relative poses of every chunk")
+    p.add_argument("--save-latents", action="store_true",
+                   help="latents/chunk_NNNNNN.npy: every chunk's x0, float16 [16, 4, lat_h, lat_w] (not with --dry)")
+    p.add_argument("--save-start", action="store_true", help="start.png: the first frame of every rollout")
     p.add_argument("--dry", action="store_true", help="CPU stand-in model: checks the wiring, no GPU")
     return p
 
@@ -61,6 +158,10 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     out = Path(args.out).expanduser()
     (out / "frames").mkdir(parents=True, exist_ok=True)
+    if args.save_latents:
+        (out / "latents").mkdir(exist_ok=True)
+        if args.dry:
+            sys.exit("record_chunks: --save-latents needs the real model; the CPU stand-in has no DiT")
 
     # Late imports: --help must work without the engine, which lives in its own venv.
     from lingbot import cli  # the engine repository, installed editable
@@ -74,11 +175,12 @@ def main(argv=None) -> int:
     image = args.image or os.path.join(scene, "image.jpg")
     prompt = args.prompt or open(os.path.join(scene, "prompt.txt"), encoding="utf-8").read().strip()
 
+    import numpy as np
     import torch
     from PIL import Image
     from lingbot.play.control import InputState
     from lingbot.play.live import DryPipe, LiveSource, build_pipe, output_size
-    from lingbot.play.window import POLL_HZ, ScriptedKeys
+    from lingbot.play.window import POLL_HZ
 
     control = InputState(mode=args.input_mode)
     t_process = time.monotonic()
@@ -101,20 +203,53 @@ def main(argv=None) -> int:
                      loop=not args.dry, control=control, max_chunks_queued=args.max_chunks_queued)
     stop = threading.Event()
 
+    # Poses: the engine's provider is asked once per chunk, before the chunk is generated. Wrap it
+    # the same way bridge.py does, after LiveSource has installed it.
+    poses_q: queue.Queue = queue.Queue()
+    if args.save_poses:
+        engine_provider = pipe.pose_provider
+
+        def pose_tap(chunk_id, n_latents):
+            poses = engine_provider(chunk_id, n_latents)
+            poses_q.put([np.asarray(p, dtype=np.float32).reshape(-1).tolist() for p in poses])
+            return poses
+
+        pipe.pose_provider = pose_tap
+        intrinsics = Path(scene) / "intrinsics.npy"       # what the engine turns into Plucker rays for this scene
+        if intrinsics.is_file():
+            np.save(out / "intrinsics.npy", np.load(intrinsics))
+
+    # Latents: around the model and the schedule. LiveSource has started generating by now; the
+    # first chunk takes seconds to compile with the real model, so the taps are in place in time.
+    tap = None
+    if args.save_latents:
+        tap = X0Tap(pipe.model, out / "anchor")
+        pipe.model = tap
+        engine_schedule = pipe._schedule
+
+        def schedule_tap(timesteps):
+            sched = engine_schedule(timesteps)
+            tap.set_schedule(sched)
+            return sched
+
+        pipe._schedule = schedule_tap
+
     def feed_input():
-        """Poll the scripted keys into InputState at the rate lingbot play does. The taps count
-        from the end of the warm-up, as in play_loop."""
-        script, seq, prev = None, 0, set()
+        """Poll the route into InputState at the rate lingbot play does. The route's clock restarts with
+        every rollout, as the camera does, and starts at the end of the warm-up, as in play_loop."""
+        t0, seq, prev, rollout = None, 0, set(), src.rollouts
         while not stop.wait(1.0 / POLL_HZ):
-            if script is None:
+            if t0 is None:
                 if not src.ready.is_set():
                     control.update(set())
                     continue
-                script = ScriptedKeys(time.monotonic())
-            held, reset, _, dx, dy = script.poll()
+                t0, rollout = time.monotonic(), src.rollouts
+            if src.rollouts != rollout:
+                t0, rollout = time.monotonic(), src.rollouts
+            held = route_keys(args.route, time.monotonic() - t0)
             if held and not prev:
                 seq += 1
-            control.update(held, dx, dy, seq=seq, reset=reset)
+            control.update(held, 0.0, 0.0, seq=seq)
             prev = held
 
     if args.keys == "script":
@@ -134,13 +269,29 @@ def main(argv=None) -> int:
         gpu=torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         preset="dry" if args.dry else args.preset, local_attn_size=args.local_attn_size,
         sink_size=args.sink_size, chunk_size=args.chunk_size, frame_num=args.frame_num, seed=args.seed,
-        input_mode=args.input_mode, warm_chunks=src.warm_chunks, keys=args.keys, build_s=round(build_s, 3),
-        started_unix_ms=int(time.time() * 1000), argv=sys.argv[1:])
+        input_mode=args.input_mode, warm_chunks=src.warm_chunks, keys=args.keys, route=args.route,
+        build_s=round(build_s, 3), started_unix_ms=int(time.time() * 1000), argv=sys.argv[1:])
+    if args.save_start and img is not None:
+        img.save(out / "start.png")
+        session["start_image"] = dict(file="start.png", width=img.size[0], height=img.size[1], source=image)
+    if args.save_latents:
+        session["latents"] = dict(dir="latents", dtype="float16", shape=[16, args.chunk_size, height // 8, width // 8],
+                                  meaning="the chunk's x0: x_t - sigma * v at the last denoising step",
+                                  anchor="anchor/rollout_NNNN.npy: the y of chunk 0, float16 [20, 4, lat_h, lat_w]")
     (out / "session.json").write_text(json.dumps(session, indent=2, ensure_ascii=False))
 
     chunks_f = open(out / "chunks.jsonl", "w", encoding="utf-8")
+    poses_f = open(out / "poses.jsonl", "w", encoding="utf-8") if args.save_poses else None
     cur, n_frames = None, 0
+    missing = 0          # chunks that closed before their pose or latent arrived: data would be mislabelled
     t_first = t_steady = steady_s = None
+
+    def take(q):
+        nonlocal missing
+        if q.empty():     # a chunk is never closed before the generation thread has produced its extras
+            missing += 1
+            return None
+        return q.get()
 
     def close_chunk(c: dict):
         row = next((r for r in src.timing_rows if r["chunk"] == c["chunk"]), None)
@@ -152,10 +303,24 @@ def main(argv=None) -> int:
             dropped_chunks=src.dropped_chunks, vram_used_mb=used, vram_alloc_peak_mb=peak, vram_total_mb=total)
         chunks_f.write(json.dumps(c) + "\n")
         chunks_f.flush()
+        if poses_f is not None:
+            poses_f.write(json.dumps(dict(chunk=c["chunk"], rollout=c["rollout"], poses=take(poses_q))) + "\n")
+            poses_f.flush()
+        if tap is not None:
+            x0 = take(tap.queue)
+            if x0 is None:
+                return
+            expected = (16, args.chunk_size, height // 8, width // 8)
+            if tuple(x0.shape) != expected:
+                tap.error = tap.error or f"chunk {c['chunk']}: x0 has shape {tuple(x0.shape)}, expected {expected}"
+                return
+            np.save(out / "latents" / f"chunk_{c['chunk']:06d}.npy", x0.numpy())
 
     try:
         for f in src.frames():
             if src.error is not None:
+                break
+            if tap is not None and tap.error is not None:
                 break
             if cur is None or f.chunk != cur["chunk"]:      # chunk ids keep counting across rollouts
                 if cur is not None:
@@ -181,6 +346,8 @@ def main(argv=None) -> int:
         if cur is not None:
             close_chunk(cur)
         chunks_f.close()
+        if poses_f is not None:
+            poses_f.close()
         if t_steady is not None:
             steady_s = time.monotonic() - t_steady
         used, peak, total = vram()
@@ -189,7 +356,8 @@ def main(argv=None) -> int:
                        first_frame_s=round(t_first - t_process, 3) if t_first else None,
                        steady_s=round(steady_s, 3) if steady_s is not None else None,
                        dropped_chunks=src.dropped_chunks, vram_used_mb=used, vram_alloc_peak_mb=peak,
-                       vram_total_mb=total, error=str(src.error) if src.error else None)
+                       vram_total_mb=total, missing_extras=missing,
+                       error=str(src.error) if src.error else (tap.error if tap is not None and tap.error else None))
         (out / "session.json").write_text(json.dumps(session, indent=2, ensure_ascii=False))
 
     print(f"RECORDED chunks={session['chunks']} frames={n_frames} steady={session['steady_s']}s "
@@ -198,6 +366,12 @@ def main(argv=None) -> int:
           f"-> {out}")
     if src.error is not None:
         print(f"record_chunks: the source failed: {src.error}", file=sys.stderr)
+        return 1
+    if tap is not None and tap.error is not None:
+        print(f"record_chunks: {tap.error}", file=sys.stderr)
+        return 1
+    if missing:
+        print(f"record_chunks: {missing} chunk(s) closed without their pose or latent", file=sys.stderr)
         return 1
     return 0
 
