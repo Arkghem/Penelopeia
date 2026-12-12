@@ -17,11 +17,13 @@
 set -euo pipefail
 
 POD=${POD:-penelopeia-pod}
+# A pod that has no entry in ~/.ssh/config: POD=root@host POD_PORT=28374 (the daily 4-GPU pod since 2026-12-12).
+POD_PORT=${POD_PORT:-}
 DIR=${DIR:-/root/g1}
 STALL_MIN=${STALL_MIN:-12}
 INTERVAL=${INTERVAL:-30}
 
-ssh_pod() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$POD" "$@"; }
+ssh_pod() { ssh -o BatchMode=yes -o ConnectTimeout=20 ${POD_PORT:+-p "$POD_PORT"} "$POD" "$@"; }
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 case "${1:-}" in
@@ -49,7 +51,7 @@ case "${1:-}" in
       state=$(ssh_pod "d='$DIR/$name'; \
         printf 'RX=%s SIZE=%s GPU=%s' \"\$(awk '/:/ {s+=\$2} END {printf \"%.0f\", s}' /proc/net/dev)\" \
           \"\$(stat -c %s \$d.log 2>/dev/null || echo 0)\" \
-          \"\$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')\"; \
+          \"\$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | tr -d ' ' | paste -sd/ -)\"; \
         [ -f \$d.done ] && printf ' DONE=%s' \"\$(cat \$d.done)\"; echo; \
         grep -v '^$' \$d.log 2>/dev/null | tail -n 3 | cut -c1-120") || { echo "ssh to the pod failed; retrying"; continue; }
       rx="" size="" gpu="" code=""
@@ -59,8 +61,10 @@ case "${1:-}" in
       [ -n "$rx" ] || { echo "could not read the pod's state; retrying"; continue; }
       rate=0
       [ -n "$last_rx" ] && rate=$(( (rx - last_rx) / INTERVAL ))
-      printf '[%4d min] download %6d KB/s | log %5d KB | gpu %s MiB, %s %% | %s\n' \
-        "$(( (SECONDS - begin) / 60 ))" "$((rate / 1024))" "$((size / 1024))" "${gpu%%,*}" "${gpu##*,}" \
+      # gpu is "used,util/used,util/..." with one pair per card
+      gpu_fmt=$(printf '%s' "$gpu" | awk -F'[/,]' '{for (i = 1; i < NF; i += 2) printf "%s%s MiB %s %%", (i > 1 ? ", " : ""), $i, $(i + 1)}')
+      printf '[%4d min] download %6d KB/s | log %5d KB | gpu %s | %s\n' \
+        "$(( (SECONDS - begin) / 60 ))" "$((rate / 1024))" "$((size / 1024))" "$gpu_fmt" \
         "$(printf '%s\n' "$state" | sed -n 2p | cut -c1-70)"
       if [ "$rate" -lt 102400 ] && [ "$size" = "$last_size" ]; then idle=$((idle + INTERVAL)); else idle=0; fi
       if [ -n "$code" ]; then

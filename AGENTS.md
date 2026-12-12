@@ -4,7 +4,7 @@
 
 **项目定位**：一个适配层，把 16 FPS、延迟约 2 秒的神经视频流接进 Vulkan 实时渲染器，作为一层背景使用；外加一个最小的可玩闭环。
 
-**最终平台**（12 月 11 日定）：一台有 RTX 5090 的 Linux 真机，不用云端实例；云端 pod 只是开发期的过渡，G3（12 月 15 日）是最后一次租用。那台机器 12 月 18 日（G4）起能用，引擎、桥接和渲染器都搬过去，桥接到渲染器走本机回环；它和 Mac 不在同一个局域网。渲染器移植到 Linux 是 B10，要在 G4 之前做完。要做的事在路线图第 9 节“目标机器”，还没定的两件在第 13 节（从 Mac 上怎么连到那台机器；它是不是 18 日以后一直能用）。
+**最终平台**（12 月 11 日定）：一台有 RTX 5090 的 Linux 真机，不用云端实例；云端 pod 只是开发期的过渡。12 月 12 日起另有一台日租的 4 卡 pod，24 小时开着，D1（深度条件适配器）的训练直接在它上面做，见“云端 pod 连接”。那台机器 12 月 18 日（G4）起能用，引擎、桥接和渲染器都搬过去，桥接到渲染器走本机回环；它和 Mac 不在同一个局域网。渲染器移植到 Linux 是 B10，要在 G4 之前做完。要做的事在路线图第 9 节“目标机器”，还没定的两件在第 13 节（从 Mac 上怎么连到那台机器；它是不是 18 日以后一直能用）。
 
 **报告**（12 月 11 日定）：英文写，TeX 排版，SIGGRAPH 的会议格式（ACM 的 `acmart` 类，`sigconf` 选项），4 到 6 页。源文件放 `paper/`，中文的 `docs/报告草稿.md` 是底稿。这台 Mac 上 TeX Live 2026、`acmart`、`latexmk`、`bibtex` 和 matplotlib 都已经装好。
 
@@ -19,7 +19,7 @@
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的两件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定。内参取自上游 `examples/03`，12 月 11 日在 G2 里对过，pod 上是同一个文件。平移的重投影、转出画面那一侧的补全没有做。
-- pod：12 月 11 日 15:00 用户重开做了 G2，15:37 数据拉回，之后由用户释放（再连被拒就是释放了或者关着）。重开和释放实例都由用户本人做，`~/.ssh/config` 里的地址变了也由用户改。
+- pod：12 月 12 日用户新开了一台日租的 4 卡 pod（4 张 RTX 5090），24 小时开着，D1 的训练直接在它上面做，方案在 `docs/深度条件训练方案.md`。它是全新实例，引擎、仓库、venv 开通时都没有，要从头装。上一台单卡 pod 12 月 11 日 15:00 重开做了 G2，15:37 数据拉回，之后由用户释放。重开和释放实例都由用户本人做，`~/.ssh/config` 里别名的地址变了也由用户改。
 - 渲染器移植到 Linux（B10，12 月 11 日定）。**第一步 12 月 11 日在 Mac 上做完了，但 Linux 的分支至今没有在 Linux 上编过。** macOS 专用的代码只在四个文件里，改了三处：`renderer/src/metrics/Metrics.cpp` 的 `detectClientMachine`（Linux 上读 `/etc/os-release` 和 `/proc/cpuinfo`）；`renderer/src/hud/Hud.cpp` 的字体（Linux 有一组候选路径，另有 `--font-mono`、`--font-cjk` 两个开关，一个都找不到时 HUD 用英文）；`renderer/CMakeLists.txt` 里 libjpeg-turbo 两种找法（先 CMake 配置，没有再 pkg-config）。第四处 `renderer/src/platform/WindowVisibility.cpp` 从渲染器骨架起就有别的平台的实现，不用改。Mac 上验证过的：原路径全量重编零警告，9 个 ctest 和 53 条 Python 测试全过；强制走 pkg-config 那条路能编出解码测试，链接的是同一个库；Linux 取机器型号的解析逻辑把条件编译翻开、在 Mac 上用样例文件对过六项。第二步是在 Linux 上真编一遍（Mac 上的 Linux 容器；Docker 的命令行装了，Docker Desktop 初始化过但没开，要用户开），然后 G4 在目标机器上构建和校准。细节在路线图冲刺 2 的 B10 下面。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -51,6 +51,8 @@ renderer/build/penelopeia_renderer --port 9000 --poses --script-keys --headless 
 bash bridge/setup_pod.sh --selftest            # pod 安装脚本的下载自检：从魔搭取两个小文件
 bash bridge/test_uv_wrapper.sh bridge/setup_pod.sh   # 安装脚本里 uv 封装的测试，不用网络，也不用引擎
 ```
+
+下面几条里的 `penelopeia-pod` 是 `~/.ssh/config` 里的别名，现在还指着上一台（已释放）。连当前这台 4 卡 pod：`pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374`，`ssh` 写全 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`，见“云端 pod 连接”。
 
 云端的长任务挂在 pod 上跑，从 Mac 这边启动和盯日志：
 
@@ -160,8 +162,9 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 
 ## 云端 pod 连接
 
-- 已配免密 SSH，别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`）。任何会话直接 `ssh penelopeia-pod '命令'` 即可，不要用密码，也不要改动 `~/.ssh/config` 里的这条。
-- 实例信息：UCloud compshare，RTX 5090（32 GB），Ubuntu 22.04，14 核，64 GB 内存，Python 3.10（没有 pip 和 uv），另有只读的 `/model` 平台盘。镜像里没有 git、tmux、libGL.so.1 和 g++：`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++，tmux 要自己 `apt-get install -y tmux`。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空，清空了要重来一遍。2026-12-07 开通；12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，之后由用户释放。实例可能被回收，连不上时先向用户确认实例是否还在。
+- 上一台用免密 SSH 的别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`），不要用密码，也不要改动 `~/.ssh/config` 里的这一条。**12 月 12 日起用的是一台新的 4 卡 pod，别名还指着旧的。** 连它直接写 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`：用户的公钥当天已经装上去，走密钥。用户给过一次密码，只用来装公钥，密码不写进仓库和数据文件。`bridge/pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374` 换到这台。
+- **当前这台（12 月 12 日 03:10 开通，pod 上的时钟）**：UCloud compshare，4 张 RTX 5090（每张 32607 MiB），驱动 610.57.04，56 核，192 GB 内存，系统盘 100 GB、开通时可用 98 GB，Ubuntu 22.04.5，系统 Python 3.10（没有 pip 和 uv），镜像里没有 git、tmux、rsync。开通时引擎、仓库、venv 都没有。
+- **上一台（12 月 7 日开通，单卡）的情况留作参照**：RTX 5090（32 GB），14 核，64 GB 内存，另有只读的 `/model` 平台盘；镜像里没有 git、tmux、libGL.so.1 和 g++，`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空。12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，之后由用户释放。实例可能被回收，连不上时先向用户确认实例是否还在。
 - 2026-12-07 实测的补充：系统盘当天从 50 GB 扩到 100 GB。它是容器盘，实例释放或重启后清空，数据要及时拉回。出网走代理，GitHub 和 PyPI 可达。
 - **权重从魔搭（ModelScope）取，不从 Hugging Face 取。** 这台 pod 从 Hugging Face 及其镜像站下载只有约 0.17 MB/s。模型在魔搭上有同一份，下载实测 6 到 12 MB/s，大文件的 sha256 两个站点逐个相同。用 `bridge/setup_pod.sh` 安装引擎：它原样运行引擎的 `setup.sh`，只把 `hf download` 换成魔搭并校验 sha256，所以不需要 HF token。
 - **从 pod 上取任何东西都要先选源，必要时绕过代理。** 出网总带宽实测约 12 MB/s，各源的速度相差上百倍。走代理时：清华 PyPI 镜像 5.7 MB/s、download.pytorch.org 4.5 MB/s、GitHub 镜像 gh-proxy.com 3.6 到 6.6 MB/s；PyPI 直连 0.32 MB/s、GitHub 发布文件 0.2 MB/s、GitHub raw 0.012 MB/s，克隆握手失败，压缩包停滞。绕过代理时：pypi.nvidia.cn 11.2 MB/s（走代理是 0.78）、PyTorch 的 wheel 约 10 MB/s、GitHub 的压缩包 6 MB/s。所以遇到慢的源，先用 `curl --noproxy '*'` 和默认各测 15 秒再决定；301 跳转之后的域名也要在 `NO_PROXY` 里。引擎的文件和两个预编译内核用 `bridge/fetch_engine.py` 取，逐个下载并和 GitHub API 的哈希比对。PyTorch 这一组用 `bridge/fetch_wheels.py`：uv 把下载全压在一条长连接上，在 pod 上一次次塌掉，所以改成 uv 解析出锁文件、curl 逐个下载并按 sha256 校验、uv 再从本地安装。pip 和 uv 的索引配置在 pod 的 `~/.config/pip/pip.conf` 和 `~/.config/uv/uv.toml`，都指向清华镜像。
@@ -170,7 +173,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 ## 操作规则
 
 - **改动要随时提交。** 每完成一个有意义的单元（写完一个文件、改通一个功能、记录一次数据）就 commit，不要攒。推送不强制，提交信息用中文，说清楚改了什么、为什么。
-- **pod 按小时计费，动它之前要用户明确同意。** G3（12 月 15 日）还要开一次，那以后改用目标机器；重开和释放都由用户本人做，释放过的话容器盘已清空，要重装。未经同意不要在上面安装东西、跑长任务或释放实例。云端任务攒成会话，会话前先写好清单（要跑的命令、预期输出、要记录的指标），开机只执行、不调试。不要边写代码边开着实例。
+- **日租的 4 卡 pod 放手用（12 月 12 日用户定）。** 这台是日租、24 小时开着，不用在乎计费和使用时间：在上面装东西、起长任务（训练、录数据）、边写代码边对着它调，都不用先问，四张卡占满也不用省。重开和释放仍然由用户本人做；要释放时先说一声，释放会清空容器盘。训练出来的适配器、数据集的摘要和量进报告的数据及时拉回 Mac。要进报告的测量照旧先写清单（要跑的命令、预期输出、要记的指标），结果写进 `data/metrics/`；上一台按小时计费时“开机只执行、不调试”的约束在这台上不适用。
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
 - **不量本机的 GPU 性能。** 12 月 10 日用户定下的：A9 这类工具功能正常、套件跑通即可。最终运行的平台是有 RTX 5090 的真机（12 月 11 日定），不是这台 Mac；本机的 GPU 时间只用来确认量级和列是对的，不花时间反复测、比较和分析。到了目标平台再用同一套工具量，换平台先跑 `penelopeia_gpu_timer_test` 校准。报告里的每个数都注明是在哪台机器上量的。
 - **量之前先看机器空不空，电源状态照记录写。** 延迟、节拍、欠载这些量和机器状态有关：测之前关掉游戏等占 GPU 和 CPU 的程序，动手前跑一次 `pmset -g batt` 和 `uptime` 存进数据目录，写文档时照抄，不要凭印象写（12 月 10 日我把用电池测的数写成了“插着电时测的”，翻记录才发现）。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）；12 月 10 日同样用电池、游戏关掉以后节拍就是 60.0 帧/秒，所以原因是游戏，不是电池。
