@@ -28,8 +28,11 @@ HEAD = (["适配器", "集合", "评了的段", "没评的段", "图够到的比
          "跟随（上下文 0）：带图 / 带完美图", "跟随（上下文满）：带图 / 带完美图", "过 +0.05 的行（0 / 满），对完美图"],
         ["适配器", "集合", "行数", "对完美图的 ρ：原模型 → 隐码地图 → 隐码地图加完美图", "跟随：隐码地图 / 再加完美图（对完美图）",
          "过 +0.05 的行，隐码地图", "对图的跟随：隐码地图",
-         "PSNR 对首访的帧：引擎录下的回访 / 原模型 / 隐码地图 / 隐码地图加完美图"])
-TITLES = ("对伪标签建的图", "对完美图（首访在同一台相机上的标签）", "隐码地图（首访的隐码放回上下文；上下文满）")
+         "PSNR 对首访的帧：引擎录下的回访 / 原模型 / 隐码地图 / 隐码地图加完美图"],
+        ["适配器", "集合", "行数", "对前一帧的 PSNR：引擎录下的回访 / 原模型 / 隐码地图 / 隐码地图加完美图",
+         "对完美图的 ρ，放回以后第几块：0 / 1 / 2 / 3 / 4（隐码地图）", "同上，引擎自己（它录下的那几块）"])
+TITLES = ("对伪标签建的图", "对完美图（首访在同一台相机上的标签）", "隐码地图（首访的隐码放回上下文；上下文满）",
+          "隐码地图的切换和维持（上下文满）")
 COUNTS = (("n_follow_above_gate", "follow"), ("n_follow_oracle_above_gate", "follow_oracle"),
           ("n_follow_latent_above_gate", "follow_latent_oracle"))
 
@@ -66,7 +69,7 @@ def row_of(path: Path, weight: str, set_name: str, g: dict) -> list:
     s = g.get("summary") or {}
     name = SETS.get(set_name, set_name)
     if "error" in s:
-        return [weight, name, f"汇总出错：{s['error'][:60]}"] * 3 + [""] * 24
+        return [weight, name, f"汇总出错：{s['error'][:60]}"] * 4 + [""] * 30
     refused = g.get("refused", {})
     n0, nf = s["by_context"].get("0") or {}, s["by_context"].get("full") or {}
     rows = g.get("rows", [])
@@ -94,7 +97,19 @@ def row_of(path: Path, weight: str, set_name: str, g: dict) -> list:
                   " / ".join(fmt(med(s, "full", f"psnr_visit_{k}"), False, 1) for k in ("recorded", "zero", "latent", "latent_oracle"))]
     else:
         third += [""] * 5
-    return first + second + third
+    fourth = [weight, name, str(n_latent) if n_latent else "没有"]
+    if n_latent:
+        def db(key):
+            return fmt(med(s, "full", key), False, 1)
+
+        def rhos(first, prefix):
+            """Against the oracle: the revisit chunk, then the chunks generated on (the medians)."""
+            return " / ".join(fmt(v, True) for v in [med(s, "full", first)] + [med(s, "full", f"{prefix}{n}") for n in range(1, 5)])
+        fourth += [" / ".join(db(f"psnr_prev_{k}") for k in ("recorded", "zero", "latent", "latent_oracle")),
+                   rhos("rho_latent_oracle", "rho_persist_"), rhos("base_revisit_oracle", "rho_recorded_")]
+    else:
+        fourth += [""] * 3
+    return first + second + third + fourth
 
 
 def maps_row(g: dict, set_name: str) -> list:
@@ -124,8 +139,8 @@ def main(argv=None) -> int:
         _, weight, set_name = path.stem.split("_", 2)
         rows.append(row_of(path, weight, set_name, json.loads(path.read_text())))
     text = ""
-    for i, (a, b) in enumerate(((0, 11), (11, 20), (20, 28))):
-        if not rows or (i == 2 and all(r[22] in ("没有", "") for r in rows)):
+    for i, (a, b) in enumerate(((0, 11), (11, 20), (20, 28), (28, 34))):
+        if not rows or (i >= 2 and all(r[22] in ("没有", "") for r in rows)):
             continue
         lines = ["| " + " | ".join(HEAD[i]) + " |", "|" + "---|" * len(HEAD[i])]
         lines += ["| " + " | ".join(r[a:b]) + " |" for r in rows]

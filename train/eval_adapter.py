@@ -140,12 +140,16 @@ def build_decoder(ckpt_dir, assets_dir, device):
     return FusedDecoder(vae, compile_mode=None)
 
 
-def decode_frame(x0: torch.Tensor, i: int, decoder, device, dtype) -> np.ndarray:
-    """The chunk's latent i's last frame, [H, W, 3] uint8. The decoder is causal in time, so the chunk's
-    latents are decoded in order from a fresh state."""
+def decode_frame(x0: torch.Tensor, i: int, decoder, device, dtype, warm=None) -> np.ndarray:
+    """The chunk's latent i's last frame, [H, W, 3] uint8. The decoder is causal in time, and in the engine
+    its state is carried from chunk to chunk: a chunk decoded from a fresh state shows scan lines in its
+    first latent's frames. warm, the chunk before, is decoded first for its state when i is small (the
+    last latent has three before it in its own chunk)."""
     state, frames = None, None
-    for j in range(i + 1):
-        frames, state = decoder.decode_step(x0[:, j:j + 1].to(device=device, dtype=dtype), state)
+    steps = [] if warm is None else [warm[:, j:j + 1] for j in range(warm.shape[1])]
+    steps += [x0[:, j:j + 1] for j in range(i + 1)]
+    for step in steps:
+        frames, state = decoder.decode_step(step.to(device=device, dtype=dtype), state)
     return to_uint8(frames.float()[:, -1].cpu())
 
 

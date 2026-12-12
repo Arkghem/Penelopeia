@@ -18,7 +18,8 @@ the ones the map reaches:
 
 The first drawing of the map is read as well, under _single: one point a label, the nearest one wins.
 On stonehenge's lookaway its map_vs_oracle was -0.08 (G3's first run, 2026-12-12): speckle, which the
-adapter drew.
+adapter drew. --save DIR keeps the first --save-rows revisits as a strip (the oracle, the engine's own
+labels, the first drawing, the map), each to its own range, black where there is nothing.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -49,6 +51,23 @@ def corr(a: np.ndarray, b: np.ndarray) -> float:
         else float("nan")
 
 
+def tile(t: np.ndarray, factor: int = 4) -> np.ndarray:
+    """An inverse-depth map to its own range (black: nothing there), nearest-neighbour upscaled."""
+    pos = t > 0
+    lo = t[pos].min() if pos.any() else 0.0
+    g = np.where(pos, (t - lo) / max(float(t.max() - lo), 1e-12), 0.0)
+    return np.repeat(np.repeat((g * 255).round().astype(np.uint8), factor, 0), factor, 1)
+
+
+def strip(maps, factor: int = 4) -> np.ndarray:
+    tiles = [tile(m, factor) for m in maps]
+    gap = np.full((tiles[0].shape[0], 6), 255, np.uint8)
+    out = tiles[0]
+    for t in tiles[1:]:
+        out = np.concatenate([out, gap, t], axis=1)
+    return out
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument("--recording", nargs="+", required=True, help="recordings of a revisit route")
@@ -58,6 +77,8 @@ def parse_args(argv=None):
     p.add_argument("--every", type=int, default=2, help="every n-th chunk of the revisit (as g3_revisit.py)")
     p.add_argument("--max-chunks", type=int, default=4, help="chunks read per rollout")
     p.add_argument("--out", required=True, help="the JSON to write")
+    p.add_argument("--save", default=None, help="directory for the first revisits as strips (PNG)")
+    p.add_argument("--save-rows", type=int, default=3, help="how many revisits --save keeps")
     return p.parse_args(argv)
 
 
@@ -104,6 +125,10 @@ def main(argv=None) -> int:
                            own_vs_oracle=round(corr(q[m][seen], q[k][seen]), 4),
                            map_vs_oracle_single=round(corr(single[sb], q[k][sb]), 4) if int(sb.sum()) >= MIN_CELLS else None)
             rows.append(row)
+            if args.save and len(rows) <= args.save_rows and k is not None:
+                folder = Path(args.save).expanduser()
+                folder.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(strip([q[k], q[m], single, v])).save(folder / f"{rec.dir.name}_r{e['rollout']}_c{c}.png")
         if not made:
             refused[name] = "the map reaches too little of the revisit"
     summary = dict(rollouts=len({r["item"] for r in rows}),

@@ -323,7 +323,9 @@ def main(argv=None) -> int:
                             frames[name] = ev.decode_last(x0, decoder, decoder_device, dtype)
                             depth[name] = to_latent_grid(torch.from_numpy(
                                 estimator([Image.fromarray(frames[name])])[0])).to(device)
-                        visit = ev.decode_frame(ro.x0[ks[-1] // 4], ks[-1] % 4, decoder, decoder_device, dtype)   # the first visit there
+                        visit_chunk = ks[-1] // 4
+                        visit = ev.decode_frame(ro.x0[visit_chunk], ks[-1] % 4, decoder, decoder_device, dtype,   # the first visit there
+                                                warm=ro.x0[visit_chunk - 1] if visit_chunk >= 1 else None)
                         recorded = ev.decode_last(ro.x0[c], decoder, decoder_device, dtype)     # what the engine drew at the revisit
                         prev = ev.decode_last(ro.x0[c - 1], decoder, decoder_device, dtype)     # on screen the frame before
                         if args.persist > 0:                    # the stream goes on from the latent map's chunk

@@ -31,6 +31,8 @@ FRAMES=${FRAMES:-0}
 SKIP=${SKIP:-1}
 GATE=${GATE:-0.6}
 MAPS=${MAPS:-0}
+ALPHA=${ALPHA:-1}          # the condition's strength (g3_revisit.py --alpha); not 1: the files end _a<ALPHA>
+CONTEXTS=${CONTEXTS:-0,full}   # the context lengths to read (g3_revisit.py --contexts)
 declare -A RECORDINGS=(
   [wall_lookback]="$R/wall_lookback_s106 $R/wall_lookback_s118 --holdout-every 6"
   [wall_walkback]="$R/wall_walkback_s125 --holdout-every 6"
@@ -56,14 +58,19 @@ fi
 
 for weight in $WEIGHTS; do
   w=$(basename "$weight"); w=${w%.npy}; w=${w%.npz}
-  [ "$w" = adapter ] && w=$(basename "$(dirname "$weight")")        # a run's final adapter: the run's name
+  case "$w" in                                    # a run's files: the run's name (adapter -> pilot4, adapter_009600 -> stageA_009600)
+    adapter) [ "$(dirname "$weight")" != "." ] && w=$(basename "$(dirname "$weight")") ;;
+    adapter_*) [ "$(dirname "$weight")" != "." ] && w=$(basename "$(dirname "$weight")")_${w#adapter_} ;;
+  esac
+  [ "$ALPHA" != 1 ] && w="${w}_a$ALPHA"            # another strength of the condition: its own evaluations
   for name in $SETS; do
     out="$EVAL/g3_${w}_${name}.json"
     if [ "$SKIP" = 1 ] && [ -s "$out" ]; then echo "  g3_${w}_${name}: already there"; continue; fi
     frames=()
     [ "$FRAMES" = 1 ] && frames=(--save-frames "$EVAL/frames/g3_${w}_${name}")
     CUDA_VISIBLE_DEVICES=$GPU python train/g3_revisit.py --recording ${RECORDINGS[$name]} --tag _metric \
-        --gate-score "$GATE" --weight "$weight" "${frames[@]}" --out "$out" > "${out%.json}.log" 2>&1
+        --gate-score "$GATE" --weight "$weight" --alpha "$ALPHA" --contexts "$CONTEXTS" "${frames[@]}" \
+        --out "$out" > "${out%.json}.log" 2>&1
     echo "  g3_${w}_${name}: exit $?  ($(date -u +%H:%M:%S))"
     grep -a "^G3 " "${out%.json}.log" | cut -c1-1500 | sed "s|^|g3_${w}_${name}: |"
   done
