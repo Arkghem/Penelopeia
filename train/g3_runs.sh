@@ -9,11 +9,13 @@
 # so there is an oracle), return (back the way it came, still facing where it was going: the view never
 # leaves the window, the base remembers; a control), lookback (standing and looking back) and walkback
 # (walking back the way it came): in the last two a camera 22 to 26 m up sees ground the first visit never
-# reached, the map reaches 4 to 15 per cent of the revisit (train/g3_maps.py, labels only), too little to
-# read: not in the default sets, still there by name. In the scene the adapters were trained on (the
-# wall: the trainer's held-out rollouts) and in the one nothing was trained on (stonehenge: every second
-# rollout). The _all sets are every rollout of a wall recording, the ones training saw too: the wall has
-# only two held-out rollouts a recording, too few to read.
+# reached, the map reaches 10 to 15 per cent of the revisit (train/g3_maps.py, labels only), too little to
+# read: not in the default sets, still there by name. The wall is the scene the adapters were trained on,
+# stonehenge the scene nothing was trained on (every second rollout). The lookaway and return recordings
+# are not in the training data (the trainer saw the wall walked forward and looked back: train/stage_a.sh),
+# so on the wall every set is rollouts the adapters never trained on, from the same start image. A set
+# without _all is every sixth rollout of the same recording, cut as the trainer's split cuts its own: a
+# subset, not more held out than the rest.
 # One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
 # evaluations that are already there; FRAMES=1 keeps the frames and depth maps (about 40 MB a rollout).
 # MAPS=1 reads the maps first, labels only and no model (train/g3_maps.py): ~/d1/eval/g3maps_<set>.json.

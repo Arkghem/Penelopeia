@@ -1,6 +1,6 @@
 # D1-a：深度条件适配器的数据、定标和试超参（4 卡 pod）
 
-日期：12 月 12 日（周六），04:46 起（pod 的时钟，UTC），试超参到 08:04，之后的 G2、阶段 A、G4、回访的录制到 13:00 前后。机器是日租的 4 卡 pod（4 张 RTX 5090，驱动 610.57.04，Python 3.12.16，PyTorch 2.8.0+cu128）。对应 `docs/深度条件训练方案.md` 的工作流第 2 到 5 步：G1 的冒烟、录数据、打标签、G0 的定标、试超参、G2、阶段 A、G4。
+日期：12 月 12 日（周六），04:46 起（pod 的时钟，UTC），试超参到 08:04，之后的 G2、阶段 A、G4、回访的录制和 G3 到 14:04。机器是日租的 4 卡 pod（4 张 RTX 5090，驱动 610.57.04，Python 3.12.16，PyTorch 2.8.0+cu128）。对应 `docs/深度条件训练方案.md` 的工作流第 2 到 5 步：G1 的冒烟、录数据、打标签、G0 的定标、试超参、G2、阶段 A、G4。
 
 **这份清单是事后补的。** 计划里写的是“要进报告的测量先写清单再跑”；这次是在日租的 pod 上边调边量的（本人定了这台放手用、不用在乎时间），每一步的命令和结果当时记在 pod 的 `~/g1/<任务>.{cmd,start,done,log}` 里，这里照那些文件抄回来。数在各处的 `RESULTS.md` 里：G1 在 `data/metrics/2026-12-12_D1_g1_smoke/`，G0 在 `data/metrics/2026-12-12_D1_g0/`，试超参和 G2 在 `data/metrics/2026-12-12_D1_pilot/`，G4 在 `data/metrics/2026-12-12_D1_g4/`。
 
@@ -108,7 +108,7 @@ bash bridge/pod_job.sh start d1ddp 'cd ~/Penelopeia && bash train/ddp_smoke.sh'
 bash bridge/pod_job.sh start d1stageA 'cd ~/Penelopeia && LR=1e-3 DROP=0.9 bash train/stage_a.sh'
 ```
 
-三张卡数据并行，9600 步（28,800 个样本），每 800 步存一个适配器（`~/d1/runs/stageA/adapter_00xxxx.npz`），每进程 0.65 到 0.70 样本每秒、26.0 GB，约 3.5 小时。第四张卡留给 G2 和桥接。存档出来一个就在它上面做一次 G2（学习曲线）：
+三张卡数据并行，9600 步（28,800 个样本），每 800 步存一个适配器（`~/d1/runs/stageA/adapter_00xxxx.npz`）。**训完**：08:43:21 到 12:40:29，3 小时 57 分；每进程 0.647 到 0.711 样本每秒（中位 0.686），显存峰值 26.0 GB；训练损失 0.0733（前 1000 步）到 0.0619（后 600 步）。第四张卡留给 G2 和桥接。存档出来一个就在它上面做一次 G2（学习曲线，12:08 到 14:03，8 个存档各两个场景）：
 
 ```bash
 bash bridge/pod_job.sh start d1curve 'cd ~/Penelopeia && bash train/g2_stage_a.sh'
@@ -122,7 +122,13 @@ bash bridge/pod_job.sh start d1g4 'cd ~/Penelopeia && bash train/g4_bridge.sh'
 
 桥接在真模型上（`fast` 档，整个 DiT 被编译）不带和带适配器各跑 150 秒，同一个场景、同一种子。带适配器时条件是一份录制的标签（`--depth-script`）。数在 `data/metrics/2026-12-12_D1_g4/`。
 
-**两遍。** 第一遍（任务 `d1g4`，09:30 到 09:38）：每 chunk 的周期 0.9653 对 0.9698 秒，可是 DiT 那一段 0.4217 对 0.4532 秒，慢 7.5%，每个 rollout 都均匀地慢。查出来是钩子把条件留在主机上，适配器每次前向里拷一次上卡。改掉以后第二遍（任务 `d1g4b`，`OUT=$HOME/d1/g4b`，09:43 到 09:51）：0.9662 对 0.9680 秒，DiT 那一段 0.4221 对 0.4236 秒。门槛定在周期上（不超过 1.05 秒），过。
+**两遍。** 第一遍（任务 `d1g4`，09:30 到 09:38）：每 chunk 的周期 0.9653 对 0.9698 秒，可是 DiT 那一段 0.4217 对 0.4532 秒，慢 7.5%，每个 rollout 都均匀地慢。查出来是钩子把条件留在主机上，适配器每次前向里拷一次上卡。改掉以后第二遍（任务 `d1g4b`，`OUT=$HOME/d1/g4b`，09:43 到 09:51）：0.9662 对 0.9680 秒，DiT 那一段 0.4221 对 0.4236 秒。门槛定在周期上（不超过 1.05 秒），过。第三遍对调顺序（12:54 到 13:02，GPU 0，先带后不带）：
+
+```bash
+bash bridge/pod_job.sh start d1g4c 'cd ~/Penelopeia && GPU=0 ORDER="adapter base" OUT=$HOME/d1/g4c bash train/g4_bridge.sh'
+```
+
+带适配器 0.9687 秒，不带 0.9660 秒，比值 1.0028（DiT 一段 1.0043）；顺序没有影响。
 
 ### 9. 回访的录制（09:52 起，GPU 3）
 
@@ -158,6 +164,23 @@ bash bridge/pod_job.sh start d1g0d 'cd ~/Penelopeia && METRIC_GPU=3 RELATIVE_GPU
 
 看开再回头看这条路线在 CPU 上空跑过建图这一半（`g3_revisit.py` 的 `revisit_chunks`）：第 1 段以后第一遍在第 37 个隐帧结束（走完 8 秒），回访从第 70 个隐帧读起（看回来以后），图盖到回访画面的 6032 个格子里的 6032 个。第 0 段的路线是错位的（录制脚本的路线时钟和引擎这一轮的起点对不上），读不到回访，评测里会被拒掉。
 
+### 10. G3：回访（10:20 起，三遍）
+
+```bash
+bash bridge/pod_job.sh start d1g3 'cd ~/Penelopeia && GPU=3 FRAMES=1 bash train/g3_runs.sh'                                                  # 第二遍（摊开取中位数、加完美图），11:17 到 11:35
+bash bridge/pod_job.sh start d1g3b 'cd ~/Penelopeia && GPU=3 FRAMES=1 EVAL=$HOME/d1/eval/latent bash train/g3_runs.sh'                       # 加隐码地图，11:39 到 12:03
+bash bridge/pod_job.sh start d1g3c0 'cd ~/Penelopeia && GPU=0 FRAMES=1 EVAL=$HOME/d1/eval/g3v3 SETS="stonehenge_lookaway wall_lookaway_all" bash train/g3_runs.sh'      # 第三遍，四个进程
+bash bridge/pod_job.sh start d1g3c1 'cd ~/Penelopeia && GPU=1 FRAMES=1 EVAL=$HOME/d1/eval/g3v3 SETS="wall_lookaway stonehenge_return wall_return" bash train/g3_runs.sh'
+bash bridge/pod_job.sh start d1g3c2 'cd ~/Penelopeia && GPU=2 FRAMES=1 EVAL=$HOME/d1/eval/g3v3 WEIGHTS=$HOME/d1/runs/stageA/adapter_009600.npz SETS="wall_lookaway_all" bash train/g3_runs.sh'
+bash bridge/pod_job.sh start d1g3c3 'cd ~/Penelopeia && GPU=1 FRAMES=1 EVAL=$HOME/d1/eval/g3v3 WEIGHTS=$HOME/d1/runs/stageA/adapter_009600.npz SETS="stonehenge_lookaway wall_lookaway stonehenge_return wall_return" bash train/g3_runs.sh'
+bash bridge/pod_job.sh start d1g3a2 'cd ~/Penelopeia && GPU=1 FRAMES=0 EVAL=$HOME/d1/eval/g3v3 ALPHA=2 CONTEXTS=full SETS="wall_lookaway_all stonehenge_lookaway" bash train/g3_runs.sh'   # 强度乘 2；阶段 A 的把 WEIGHTS 换成 9600 步的存档（d1g3sa2）
+bash bridge/pod_job.sh start d1g3a3 'cd ~/Penelopeia && GPU=1 FRAMES=0 EVAL=$HOME/d1/eval/g3v3 ALPHA=3 CONTEXTS=full SETS="wall_lookaway_all stonehenge_lookaway" bash train/g3_runs.sh'   # 乘 3（d1g3sa3 同上）；第一遍和 α=2 起在同一张卡上爆了显存，重跑
+```
+
+第一遍（10:20 到 10:55，直接跑的，结果在 `2026-12-12_D1_g3/speckled_map/`）的图是“一个标签一个点、最近者胜”，换到回访的相机上是满屏散点，量出 +0.20 的假跟随，作废。只有标签、不出图的检查（`train/g3_maps.py`，十份录制）是 11:32 到 11:35 在 pod 上直接跑的（不上模型），结果在 `2026-12-12_D1_g3/eval/g3maps_*.json`。
+
+**结果**（`data/metrics/2026-12-12_D1_g3/RESULTS.md`）：适配器不过，隐码地图过。数在那里，这里不重抄。
+
 ## 要记的数和它们在哪
 
 | 数 | 在哪 |
@@ -168,7 +191,10 @@ bash bridge/pod_job.sh start d1g0d 'cd ~/Penelopeia && METRIC_GPU=3 RELATIVE_GPU
 | 尺子在合成画面上的误差和范围 | `2026-12-12_D1_g0/synthetic.json` |
 | 单进程的速度和显存 | `2026-12-12_D1_g1_smoke/runs/`、`2026-12-12_D1_pilot/` |
 | 四组超参的训练曲线、留出 loss、G2 的跟随度和不破坏 | `2026-12-12_D1_pilot/` |
-| 适配器在实时链路上的每 chunk 秒数、DiT 一段的秒数、显存 | `2026-12-12_D1_g4/` |
+| 适配器在实时链路上的每 chunk 秒数、DiT 一段的秒数、显存 | `2026-12-12_D1_g4/`；对调顺序的那一遍在 `2026-12-12_D1_stageA/g4_reversed/` |
+| 阶段 A 的训练日志、每个存档的范数、留出评测的损失比、学习曲线 | `2026-12-12_D1_stageA/`（`runs/`、`eval/weight_norms.json`、`eval/stageA_*.json`、`curve.md`、`curve.jpg`） |
+| 回访的跟随、对完美图的跟随、不破坏、隐码地图的 ρ 和维持、切换那一帧 | `2026-12-12_D1_g3/`（`eval/g3_*.json`、`table.md`；`check_numbers.py` 核对 `RESULTS.md` 里的数） |
+| 只有标签时图够到多少、图和完美图的相关 | `2026-12-12_D1_g3/eval/g3maps_*.json` |
 
 ## 现场决定
 
@@ -176,8 +202,15 @@ bash bridge/pod_job.sh start d1g0d 'cd ~/Penelopeia && METRIC_GPU=3 RELATIVE_GPU
 - **门槛 0.15 不再照它判，训练的门槛用 0.6。** 0.15 是为前一条路定的占位值，在光流这把尺子上低于它的底噪。0.6 把自洽的三组（长城前进、长城回头、巨石阵前进）和其余的分开，是为了取训练数据，不是一个定准了的物理量。
 - **训练只用长城。** 巨石阵整个留作没见过的场景，试超参里量它，看适配器跟不跟着没训过的场景。
 - **试超参第一遍全崩，修了两处重来。** 四个进程都在第 400 步的留出评测之后爆显存：评测用的留出 rollout 一直留在显存里，和训练缓存挤在一起，再叠加碎片。评测完放开它们并 `empty_cache`，启动时开 PyTorch 的可扩展段。第一遍的日志留在 `2026-12-12_D1_pilot/pilot_run1_oom.log`。
+- **G3 的图改成“摊开取中位数、至少三个首访隐帧都够到”。** 第一遍的散点图量出假的跟随。摊开以后只来自一帧的图也会铺满全屏，所以加了视角数。
+- **加完美图。** 首访里朝向和回访相机差 2 度以内、位置最近的那个隐帧的标签。它是一张完美的图，用来分清是图不好还是适配器不跟。先按位置找会找到原地转向的帧，改成先按朝向筛。
+- **加隐码地图（不用训练）。** 适配器不跟以后，试把首访的隐码直接放回注意力窗口，看“记不住”是不是只因为 K、V 不在窗口里。是：回访的 ρ 到 +0.79 和 +0.92。
+- **适配器到阶段 A 为止，不上阶段 B。** G3 不过，完美图给进去也一样，所以卡住的不是地图的误差。
+- **把正在跑的 `g3_runs.sh` 覆盖过一次。** bash 边读边执行，覆盖以后它从旧的偏移读新内容；把旧内容逐字节写回去才正常结束。推文件以前先看它在不在跑。
 
 ## 没做的
 
+- 隐码地图接进实时链路、切换的淡入淡出、边走边换、回访位置离存的隐码更远时的表现；在桥接上量换一次的代价。
+- 回访只量了一个种子、一条路线、两个场景；长城上只有一份不在训练数据里的录制（起始图和训练的一样）。
 - 单段过拟合（G1 的第三件）。
 - 让朝向自由的定标（看视频在前进时有没有自己带偏航）；小巷、城堡、龙的前进路线残差高是标签的还是画面的；扫视和原地转路线的另一把尺子。
