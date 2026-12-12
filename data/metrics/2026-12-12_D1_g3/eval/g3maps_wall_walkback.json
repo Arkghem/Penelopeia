@@ -1,0 +1,29 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/wall_walkback_s125"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 6,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_wall_walkback.json"
+ },
+ "summary": {
+  "rollouts": 0,
+  "cover": null,
+  "own_vs_map": null,
+  "map_vs_oracle": null,
+  "own_vs_oracle": null,
+  "oracle_gap_u": null,
+  "cover_single": null,
+  "own_vs_map_single": null,
+  "map_vs_oracle_single": null
+ },
+ "refused": {
+  "wall_walkback_s125/r0": "the map reaches too little of the revisit",
+  "wall_walkback_s125/r7": "the map reaches too little of the revisit"
+ },
+ "rows": []
+}

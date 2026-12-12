@@ -18,10 +18,14 @@ import json
 import sys
 from pathlib import Path
 
-SETS = dict(stonehenge_lookaway="巨石阵，看开 7 秒再回头看", wall_lookaway="长城，看开再回头看（留出）", wall_lookaway_all="长城，看开再回头看（全部段）",
-            wall_return_all="长城，倒着退回来（全部段）", wall_return="长城，倒着退回来（留出）", wall_lookback="长城，站着回头（留出）",
+# The revisit recordings of the lookaway and return routes are not in the training data at all (the trainer
+# saw the wall walked forward and looked back), so "every sixth rollout" of them is a subset, not more
+# held out than the rest; the lookback and walkback ones are cut as the trainer's split cuts its own.
+SETS = dict(stonehenge_lookaway="巨石阵，看开 7 秒再回头看", wall_lookaway="长城，看开再回头看（子集，每 6 段取 1 段）", wall_lookaway_all="长城，看开再回头看（全部段）",
+            wall_return_all="长城，倒着退回来（全部段）", wall_return="长城，倒着退回来（子集，每 6 段取 1 段）", wall_lookback="长城，站着回头（留出）",
             wall_walkback="长城，走回去（留出）", stonehenge_return="巨石阵，倒着退回来", stonehenge_lookback="巨石阵，站着回头",
             stonehenge_walkback="巨石阵，走回去")
+REASONS = {"the map reaches too little of the revisit": "图够到的太少", "the camera neither turns around nor comes back": "既不回头也不往回走"}
 HEAD = (["适配器", "集合", "评了的段", "没评的段", "图够到的比例", "引擎自己回访的 ρ", "对图的 ρ：原模型 → 带图（上下文满）",
          "跟随（上下文 0 / 满）", "过 +0.05 的行（0 / 满）", "不破坏 ρ（0 / 满）", "图够不到的地方 ρ（满）"],
         ["适配器", "集合", "有完美图的行", "图和完美图的 ρ", "引擎自己回访的 ρ", "对完美图的 ρ：原模型 → 带图 → 带完美图（上下文满）",
@@ -73,7 +77,8 @@ def row_of(path: Path, weight: str, set_name: str, g: dict) -> list:
     refused = g.get("refused", {})
     n0, nf = s["by_context"].get("0") or {}, s["by_context"].get("full") or {}
     rows = g.get("rows", [])
-    lost = str(len(refused)) + (f"（{'; '.join(sorted(set(refused.values())))[:40]}）" if refused else "")
+    why = "；".join(sorted({REASONS.get(r, r) for r in refused.values()}))
+    lost = str(len(refused)) + (f"（{why}）" if refused else "")
     n_oracle = count(s, "follow_oracle")
     n_latent = count(s, "follow_latent_oracle")
     first = [weight, name, str(s.get("rollouts", len({r["item"] for r in rows}))), lost,
@@ -135,8 +140,9 @@ def main(argv=None) -> int:
     if not paths and not maps:
         sys.exit(f"no g3_<weight>_<set>.json and no g3maps_<set>.json under {args.folder}")
     rows = []
-    for path in paths:
-        _, weight, set_name = path.stem.split("_", 2)
+    for path in paths:                       # g3_<weight>_<set>: the weight may carry a step or an alpha, so the set is matched at the end
+        set_name = next(n for n in SETS if path.stem.endswith("_" + n))
+        weight = path.stem[len("g3_"):-len(set_name) - 1]
         rows.append(row_of(path, weight, set_name, json.loads(path.read_text())))
     text = ""
     for i, (a, b) in enumerate(((0, 11), (11, 20), (20, 28), (28, 34))):
