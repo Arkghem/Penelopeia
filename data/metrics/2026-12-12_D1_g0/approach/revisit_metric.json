@@ -1,0 +1,1626 @@
+{
+ "what": "the labels of the walk, kept as a map, against the engine's own labels at the look back",
+ "min_turn_deg": 2.0,
+ "settle": 4,
+ "every": 4,
+ "recordings": {
+  "alley_lookback_s111": {
+   "rollouts": [
+    {
+     "rollout": 0,
+     "walk_latents": 64,
+     "look_back_from": 85,
+     "n_latents": 1,
+     "cover": 0.5816,
+     "rho": -0.1407,
+     "control_rho": -0.1033,
+     "latents": [
+      {
+       "latent": 85,
+       "seconds_after": 5.25,
+       "cover": 0.5815649867374005,
+       "rho": -0.1407,
+       "control_rho": -0.1033
+      }
+     ]
+    },
+    {
+     "rollout": 1,
+     "walk_latents": 39,
+     "look_back_from": 59,
+     "n_latents": 8,
+     "cover": 0.9342,
+     "rho": 0.2054,
+     "control_rho": 0.0463,
+     "latents": [
+      {
+       "latent": 59,
+       "seconds_after": 5.0,
+       "cover": 0.934184350132626,
+       "rho": 0.1959,
+       "control_rho": 0.0224
+      },
+      {
+       "latent": 63,
+       "seconds_after": 6.0,
+       "cover": 0.934184350132626,
+       "rho": 0.1592,
+       "control_rho": 0.0375
+      },
+      {
+       "latent": 67,
+       "seconds_after": 7.0,
+       "cover": 0.934184350132626,
+       "rho": 0.2135,
+       "control_rho": 0.0493
+      },
+      {
+       "latent": 71,
+       "seconds_after": 8.0,
+       "cover": 0.934184350132626,
+       "rho": 0.221,
+       "control_rho": 0.0483
+      },
+      {
+       "latent": 75,
+       "seconds_after": 9.0,
+       "cover": 0.934184350132626,
+       "rho": 0.2111,
+       "control_rho": 0.0526
+      },
+      {
+       "latent": 79,
+       "seconds_after": 10.0,
+       "cover": 0.934184350132626,
+       "rho": 0.2124,
+       "control_rho": 0.0522
+      },
+      {
+       "latent": 83,
+       "seconds_after": 11.0,
+       "cover": 0.934184350132626,
+       "rho": 0.1997,
+       "control_rho": 0.0421
+      },
+      {
+       "latent": 87,
+       "seconds_after": 12.0,
+       "cover": 0.934184350132626,
+       "rho": 0.1964,
+       "control_rho": 0.0443
+      }
+     ]
+    },
+    {
+     "rollout": 2,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 3,
+     "walk_latents": 38,
+     "look_back_from": 59,
+     "n_latents": 8,
+     "cover": 0.3664,
+     "rho": -0.4154,
+     "control_rho": -0.6146,
+     "latents": [
+      {
+       "latent": 59,
+       "seconds_after": 5.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.3831,
+       "control_rho": -0.6237
+      },
+      {
+       "latent": 63,
+       "seconds_after": 6.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.45,
+       "control_rho": -0.6212
+      },
+      {
+       "latent": 67,
+       "seconds_after": 7.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4288,
+       "control_rho": -0.6101
+      },
+      {
+       "latent": 71,
+       "seconds_after": 8.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4725,
+       "control_rho": -0.614
+      },
+      {
+       "latent": 75,
+       "seconds_after": 9.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4267,
+       "control_rho": -0.6153
+      },
+      {
+       "latent": 79,
+       "seconds_after": 10.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4042,
+       "control_rho": -0.6062
+      },
+      {
+       "latent": 83,
+       "seconds_after": 11.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4042,
+       "control_rho": -0.6069
+      },
+      {
+       "latent": 87,
+       "seconds_after": 12.25,
+       "cover": 0.36637931034482757,
+       "rho": -0.4028,
+       "control_rho": -0.6158
+      }
+     ]
+    },
+    {
+     "rollout": 4,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 5,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.5018,
+     "rho": -0.1904,
+     "control_rho": -0.1635,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.2353,
+       "control_rho": -0.2006
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.2376,
+       "control_rho": -0.1937
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.2306,
+       "control_rho": -0.2186
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.1925,
+       "control_rho": -0.1616
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.1882,
+       "control_rho": -0.1507
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.1786,
+       "control_rho": -0.1543
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.1707,
+       "control_rho": -0.1637
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.5018236074270557,
+       "rho": -0.1043,
+       "control_rho": -0.1632
+      }
+     ]
+    },
+    {
+     "rollout": 7,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 8,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 9,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 10,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 2,
+     "cover": 0.4562,
+     "rho": -0.2428,
+     "control_rho": 0.2026,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.4562334217506631,
+       "rho": -0.2426,
+       "control_rho": 0.1648
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.4562334217506631,
+       "rho": -0.2429,
+       "control_rho": 0.2403
+      }
+     ]
+    }
+   ],
+   "a_of_recording": 0.3942903961645233,
+   "cover": 0.5018,
+   "rho": -0.1904,
+   "control_rho": -0.1033
+  },
+  "lake_lookback_s109": {
+   "rollouts": [
+    {
+     "rollout": 0,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 1,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 2,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 3,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 4,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 5,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 6,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 7,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 8,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 9,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 10,
+     "error": "the map reaches too little of the look back"
+    }
+   ],
+   "a_of_recording": 0.5355746031928486,
+   "cover": null,
+   "rho": null,
+   "control_rho": null
+  },
+  "wall_lookback_s106": {
+   "rollouts": [
+    {
+     "rollout": 0,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 1,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1084,
+     "rho": -0.0725,
+     "control_rho": 0.3986,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.052,
+       "control_rho": 0.5016
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.048,
+       "control_rho": 0.423
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.042,
+       "control_rho": 0.4987
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.0716,
+       "control_rho": 0.4266
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.0844,
+       "control_rho": 0.3742
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.0733,
+       "control_rho": 0.2738
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.1247,
+       "control_rho": 0.2555
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.10842175066312998,
+       "rho": -0.1286,
+       "control_rho": 0.2378
+      }
+     ]
+    },
+    {
+     "rollout": 2,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1447,
+     "rho": 0.1103,
+     "control_rho": 0.1451,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.1979,
+       "control_rho": 0.0442
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.1207,
+       "control_rho": 0.0301
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.1926,
+       "control_rho": 0.0175
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.1539,
+       "control_rho": 0.101
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.0998,
+       "control_rho": 0.1988
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.0247,
+       "control_rho": 0.2084
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.14472811671087532,
+       "rho": 0.0099,
+       "control_rho": 0.2057
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.14472811671087532,
+       "rho": -0.0001,
+       "control_rho": 0.1892
+      }
+     ]
+    },
+    {
+     "rollout": 3,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1325,
+     "rho": 0.4628,
+     "control_rho": 0.5376,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4438,
+       "control_rho": 0.5235
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.439,
+       "control_rho": 0.5222
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4285,
+       "control_rho": 0.5209
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4767,
+       "control_rho": 0.535
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4674,
+       "control_rho": 0.5403
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4704,
+       "control_rho": 0.541
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4734,
+       "control_rho": 0.597
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.13246021220159152,
+       "rho": 0.4583,
+       "control_rho": 0.6085
+      }
+     ]
+    },
+    {
+     "rollout": 4,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.2311,
+     "rho": -0.2545,
+     "control_rho": -0.3135,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2542,
+       "control_rho": -0.3322
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2572,
+       "control_rho": -0.3226
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2549,
+       "control_rho": -0.32
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2532,
+       "control_rho": -0.3157
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2507,
+       "control_rho": -0.3113
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2538,
+       "control_rho": -0.3101
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.2597,
+       "control_rho": -0.3098
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.23110079575596817,
+       "rho": -0.257,
+       "control_rho": -0.3041
+      }
+     ]
+    },
+    {
+     "rollout": 5,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.2982,
+     "rho": -0.3753,
+     "control_rho": -0.2979,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3767,
+       "control_rho": -0.2762
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3713,
+       "control_rho": -0.2865
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3749,
+       "control_rho": -0.2943
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3717,
+       "control_rho": -0.2983
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3752,
+       "control_rho": -0.2975
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3754,
+       "control_rho": -0.3013
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3766,
+       "control_rho": -0.3017
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.29824270557029176,
+       "rho": -0.3759,
+       "control_rho": -0.3047
+      }
+     ]
+    },
+    {
+     "rollout": 6,
+     "walk_latents": 36,
+     "look_back_from": 57,
+     "n_latents": 8,
+     "cover": 0.1046,
+     "rho": 0.0802,
+     "control_rho": 0.547,
+     "latents": [
+      {
+       "latent": 57,
+       "seconds_after": 5.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.1047,
+       "control_rho": 0.5391
+      },
+      {
+       "latent": 61,
+       "seconds_after": 6.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0871,
+       "control_rho": 0.5327
+      },
+      {
+       "latent": 65,
+       "seconds_after": 7.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.086,
+       "control_rho": 0.5347
+      },
+      {
+       "latent": 69,
+       "seconds_after": 8.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0884,
+       "control_rho": 0.5422
+      },
+      {
+       "latent": 73,
+       "seconds_after": 9.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0745,
+       "control_rho": 0.5518
+      },
+      {
+       "latent": 77,
+       "seconds_after": 10.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0591,
+       "control_rho": 0.5517
+      },
+      {
+       "latent": 81,
+       "seconds_after": 11.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0491,
+       "control_rho": 0.5602
+      },
+      {
+       "latent": 85,
+       "seconds_after": 12.25,
+       "cover": 0.10460875331564987,
+       "rho": 0.0496,
+       "control_rho": 0.5558
+      }
+     ]
+    },
+    {
+     "rollout": 7,
+     "walk_latents": 36,
+     "look_back_from": 57,
+     "n_latents": 8,
+     "cover": 0.0922,
+     "rho": 0.5716,
+     "control_rho": -0.2208,
+     "latents": [
+      {
+       "latent": 57,
+       "seconds_after": 5.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5457,
+       "control_rho": -0.2174
+      },
+      {
+       "latent": 61,
+       "seconds_after": 6.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5433,
+       "control_rho": -0.2031
+      },
+      {
+       "latent": 65,
+       "seconds_after": 7.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5496,
+       "control_rho": -0.1994
+      },
+      {
+       "latent": 69,
+       "seconds_after": 8.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5655,
+       "control_rho": -0.2162
+      },
+      {
+       "latent": 73,
+       "seconds_after": 9.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.583,
+       "control_rho": -0.2241
+      },
+      {
+       "latent": 77,
+       "seconds_after": 10.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5778,
+       "control_rho": -0.2244
+      },
+      {
+       "latent": 81,
+       "seconds_after": 11.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5976,
+       "control_rho": -0.2286
+      },
+      {
+       "latent": 85,
+       "seconds_after": 12.25,
+       "cover": 0.09217506631299735,
+       "rho": 0.5917,
+       "control_rho": -0.2324
+      }
+     ]
+    },
+    {
+     "rollout": 8,
+     "walk_latents": 36,
+     "look_back_from": 57,
+     "n_latents": 8,
+     "cover": 0.1129,
+     "rho": 0.0631,
+     "control_rho": 0.1313,
+     "latents": [
+      {
+       "latent": 57,
+       "seconds_after": 5.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.0623,
+       "control_rho": 0.2015
+      },
+      {
+       "latent": 61,
+       "seconds_after": 6.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.0793,
+       "control_rho": 0.123
+      },
+      {
+       "latent": 65,
+       "seconds_after": 7.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.0838,
+       "control_rho": 0.1294
+      },
+      {
+       "latent": 69,
+       "seconds_after": 8.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.0687,
+       "control_rho": 0.15
+      },
+      {
+       "latent": 73,
+       "seconds_after": 9.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.064,
+       "control_rho": 0.1332
+      },
+      {
+       "latent": 77,
+       "seconds_after": 10.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.058,
+       "control_rho": 0.0868
+      },
+      {
+       "latent": 81,
+       "seconds_after": 11.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.0553,
+       "control_rho": 0.0767
+      },
+      {
+       "latent": 85,
+       "seconds_after": 12.25,
+       "cover": 0.11289787798408488,
+       "rho": 0.045,
+       "control_rho": 0.1393
+      }
+     ]
+    },
+    {
+     "rollout": 9,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.097,
+     "rho": 0.1536,
+     "control_rho": 0.2313,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1783,
+       "control_rho": 0.2365
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1802,
+       "control_rho": 0.2303
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.129,
+       "control_rho": 0.2313
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1517,
+       "control_rho": 0.2313
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1699,
+       "control_rho": 0.2313
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1555,
+       "control_rho": 0.2313
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1435,
+       "control_rho": 0.2313
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.09698275862068965,
+       "rho": 0.1458,
+       "control_rho": 0.2313
+      }
+     ]
+    },
+    {
+     "rollout": 10,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 2,
+     "cover": 0.0486,
+     "rho": -0.007,
+     "control_rho": 0.8817,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.048574270557029176,
+       "rho": -0.009,
+       "control_rho": 0.9012
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.048574270557029176,
+       "rho": -0.005,
+       "control_rho": 0.8622
+      }
+     ]
+    }
+   ],
+   "a_of_recording": 0.892668630109807,
+   "cover": 0.11065,
+   "rho": 0.07164999999999999,
+   "control_rho": 0.1882
+  },
+  "wall_lookback_s118": {
+   "rollouts": [
+    {
+     "rollout": 0,
+     "error": "the map reaches too little of the look back"
+    },
+    {
+     "rollout": 1,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1683,
+     "rho": -0.2197,
+     "control_rho": -0.1983,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2158,
+       "control_rho": -0.1941
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2169,
+       "control_rho": -0.2026
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2184,
+       "control_rho": -0.2077
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2204,
+       "control_rho": -0.2152
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.219,
+       "control_rho": -0.2064
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2213,
+       "control_rho": -0.192
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2237,
+       "control_rho": -0.1881
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.16826923076923078,
+       "rho": -0.2265,
+       "control_rho": -0.1871
+      }
+     ]
+    },
+    {
+     "rollout": 2,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1038,
+     "rho": 0.3489,
+     "control_rho": 0.6204,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.2548,
+       "control_rho": 0.6316
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.2365,
+       "control_rho": 0.6291
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.0703,
+       "control_rho": 0.6125
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.4021,
+       "control_rho": 0.6209
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.4056,
+       "control_rho": 0.6193
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.459,
+       "control_rho": 0.6124
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.4301,
+       "control_rho": 0.62
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.10377984084880637,
+       "rho": 0.2957,
+       "control_rho": 0.6289
+      }
+     ]
+    },
+    {
+     "rollout": 3,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.0721,
+     "rho": 0.6636,
+     "control_rho": 0.3427,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6587,
+       "control_rho": 0.3178
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6607,
+       "control_rho": 0.311
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6558,
+       "control_rho": 0.2909
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6626,
+       "control_rho": 0.3308
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6646,
+       "control_rho": 0.3546
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6671,
+       "control_rho": 0.3781
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6759,
+       "control_rho": 0.3854
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.07211538461538461,
+       "rho": 0.6751,
+       "control_rho": 0.3857
+      }
+     ]
+    },
+    {
+     "rollout": 4,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.0724,
+     "rho": 0.4,
+     "control_rho": 0.2867,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.3778,
+       "control_rho": 0.4469
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.3781,
+       "control_rho": 0.267
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.3743,
+       "control_rho": 0.1208
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.3958,
+       "control_rho": 0.1783
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.4041,
+       "control_rho": 0.3764
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.4203,
+       "control_rho": 0.3414
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.4347,
+       "control_rho": 0.2844
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.07244694960212202,
+       "rho": 0.4175,
+       "control_rho": 0.289
+      }
+     ]
+    },
+    {
+     "rollout": 5,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1277,
+     "rho": 0.6927,
+     "control_rho": 0.0035,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.7812,
+       "control_rho": 0.2955
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.7146,
+       "control_rho": 0.1568
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.6708,
+       "control_rho": 0.1474
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.6002,
+       "control_rho": 0.0392
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.7482,
+       "control_rho": -0.0322
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.7185,
+       "control_rho": -0.1154
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.6694,
+       "control_rho": -0.2227
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.1276525198938992,
+       "rho": 0.6308,
+       "control_rho": -0.3243
+      }
+     ]
+    },
+    {
+     "rollout": 6,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.258,
+     "rho": -0.2643,
+     "control_rho": -0.2044,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2478,
+       "control_rho": -0.2226
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2513,
+       "control_rho": -0.2144
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2477,
+       "control_rho": -0.2047
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2627,
+       "control_rho": -0.2048
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2659,
+       "control_rho": -0.2024
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2731,
+       "control_rho": -0.2042
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2856,
+       "control_rho": -0.203
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.2579575596816976,
+       "rho": -0.2952,
+       "control_rho": -0.2007
+      }
+     ]
+    },
+    {
+     "rollout": 7,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1169,
+     "rho": 0.5586,
+     "control_rho": 0.5102,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5765,
+       "control_rho": 0.4765
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.566,
+       "control_rho": 0.4721
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5559,
+       "control_rho": 0.5
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5672,
+       "control_rho": 0.5106
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5613,
+       "control_rho": 0.5098
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5514,
+       "control_rho": 0.5166
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5441,
+       "control_rho": 0.5199
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.11687665782493369,
+       "rho": 0.5352,
+       "control_rho": 0.5235
+      }
+     ]
+    },
+    {
+     "rollout": 8,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.1189,
+     "rho": 0.5,
+     "control_rho": 0.2932,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.5032,
+       "control_rho": 0.3108
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.5011,
+       "control_rho": 0.3184
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.5004,
+       "control_rho": 0.3486
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.4997,
+       "control_rho": 0.2755
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.4914,
+       "control_rho": 0.3226
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.4906,
+       "control_rho": 0.2438
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.4902,
+       "control_rho": 0.2633
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.25,
+       "cover": 0.11886604774535808,
+       "rho": 0.5018,
+       "control_rho": 0.1276
+      }
+     ]
+    },
+    {
+     "rollout": 9,
+     "walk_latents": 38,
+     "look_back_from": 58,
+     "n_latents": 8,
+     "cover": 0.2702,
+     "rho": -0.2467,
+     "control_rho": -0.2003,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2606,
+       "control_rho": -0.2021
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2582,
+       "control_rho": -0.1998
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2582,
+       "control_rho": -0.1988
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2505,
+       "control_rho": -0.1988
+      },
+      {
+       "latent": 74,
+       "seconds_after": 9.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2418,
+       "control_rho": -0.2003
+      },
+      {
+       "latent": 78,
+       "seconds_after": 10.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2422,
+       "control_rho": -0.2003
+      },
+      {
+       "latent": 82,
+       "seconds_after": 11.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2377,
+       "control_rho": -0.2003
+      },
+      {
+       "latent": 86,
+       "seconds_after": 12.0,
+       "cover": 0.2702254641909814,
+       "rho": -0.2429,
+       "control_rho": -0.2003
+      }
+     ]
+    },
+    {
+     "rollout": 10,
+     "walk_latents": 37,
+     "look_back_from": 58,
+     "n_latents": 4,
+     "cover": 0.1354,
+     "rho": 0.286,
+     "control_rho": 0.6556,
+     "latents": [
+      {
+       "latent": 58,
+       "seconds_after": 5.25,
+       "cover": 0.1354442970822281,
+       "rho": 0.323,
+       "control_rho": 0.8658
+      },
+      {
+       "latent": 62,
+       "seconds_after": 6.25,
+       "cover": 0.1354442970822281,
+       "rho": 0.2984,
+       "control_rho": 0.7167
+      },
+      {
+       "latent": 66,
+       "seconds_after": 7.25,
+       "cover": 0.1354442970822281,
+       "rho": 0.2736,
+       "control_rho": 0.5944
+      },
+      {
+       "latent": 70,
+       "seconds_after": 8.25,
+       "cover": 0.1354442970822281,
+       "rho": 0.2639,
+       "control_rho": 0.1298
+      }
+     ]
+    }
+   ],
+   "a_of_recording": 0.9059743576323248,
+   "cover": 0.1233,
+   "rho": 0.37445,
+   "control_rho": 0.28995000000000004
+  }
+ }
+}
