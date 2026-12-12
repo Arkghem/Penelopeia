@@ -1,0 +1,17 @@
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+1/18: wall_forward_s102/r0 chunk 1 0:0.8912/0.8986 full:0.8912/0.8986
+2/18: wall_forward_s102/r6 chunk 1 0:0.8228/0.8401 full:0.8228/0.8401
+3/18: wall_forward_s102/r0 chunk 11 0:0.5848/0.7823 full:0.7382/0.7507
+4/18: wall_forward_s102/r6 chunk 11 0:0.7743/0.8974 full:0.8457/0.8651
+5/18: wall_lookback_s106/r1 chunk 1 0:0.8502/0.8754 full:0.8502/0.8754
+6/18: wall_lookback_s106/r7 chunk 1 0:0.8426/0.868 full:0.8426/0.868
+7/18: wall_lookback_s106/r1 chunk 11 0:0.8732/0.8217 full:0.9173/0.9644
+8/18: wall_lookback_s106/r7 chunk 11 0:0.7514/0.9395 full:0.8904/0.9374
+9/18: wall_lookback_s118/r2 chunk 1 0:0.7819/0.8356 full:0.7819/0.8356
+10/18: wall_lookback_s118/r8 chunk 1 0:0.7984/0.8375 full:0.7984/0.8375
+11/18: wall_lookback_s118/r2 chunk 11 0:0.7665/0.8046 full:0.851/0.939
+12/18: wall_lookback_s118/r8 chunk 11 0:0.834/0.8581 full:0.8971/0.934
+G2 {"0": {"base": {"n": 12, "median": 0.8106, "p10": 0.7514, "p90": 0.8732}, "own": {"n": 12, "median": 0.8491, "p10": 0.8046, "p90": 0.8986}, "follow": {"wall": {"n": 12, "median": 0.3025, "p10": -0.0908, "p90": 0.4865}, "floor": {"n": 12, "median": 0.0751, "p10": 0.0113, "p90": 0.3474}, "mirror": {"n": 12, "median": -0.0368, "p10": -0.168, "p90": 0.1319}}, "base_on_target": {"wall": {"n": 12, "median": 0.3564, "p10": 0.2782, "p90": 0.3889}, "floor": {"n": 12, "median": 0.2329, "p10": -0.1921, "p90": 0.3087}, "mirror": {"n": 12, "median": 0.5676, "p10": 0.4471, "p90": 0.7766}}, "keep_rho": {"n": 12, "median": 0.881, "p10": 0.6875, "p90": 0.9765}, "keep_psnr_db": {"n": 12, "median": 15.045, "p10": 12.7, "p90": 17.04}}, "full": {"base": {"n": 12, "median": 0.8479, "p10": 0.7819, "p90": 0.8971}, "own": {"n": 12, "median": 0.8717, "p10": 0.8356, "p90": 0.939}, "follow": {"wall": {"n": 12, "median": 0.4209, "p10": -0.0376, "p90": 0.4865}, "floor": {"n": 12, "median": 0.0717, "p10": 0.0113, "p90": 0.1625}, "mirror": {"n": 12, "median": 0.0061, "p10": -0.0533, "p90": 0.048}}, "base_on_target": {"wall": {"n": 12, "median": 0.3887, "p10": 0.2959, "p90": 0.4388}, "floor": {"n": 12, "median": 0.2326, "p10": -0.13, "p90": 0.277}, "mirror": {"n": 12, "median": 0.5676, "p10": 0.4234, "p90": 0.8495}}, "keep_rho": {"n": 12, "median": 0.9501, "p10": 0.9166, "p90": 0.9944}, "keep_psnr_db": {"n": 12, "median": 16.855, "p10": 14.71, "p90": 17.99}}}
