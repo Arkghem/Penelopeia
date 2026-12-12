@@ -8,7 +8,9 @@ summary.json (train/g4_bridge.sh writes them) and prints one line per arm and th
 
 Steady state is the chunks of the second rollout on (the first has the trace): the DiT's seconds per
 chunk, from gen_start to dit_end, and the time between two chunks. The first chunk is reported apart:
-with the fast preset it is where the DiT is traced.
+with the fast preset it is where the DiT is traced. G4's gate is on the time between two chunks, the
+bridge's own number (the plan: at most 1.05 s a chunk); the DiT's time is the host's view of the four
+denoising steps and moves with whatever the host does between them, so its ratio is reported, not gated.
 """
 from __future__ import annotations
 
@@ -56,15 +58,19 @@ def arm(folder: Path) -> dict:
         vram_used_mb_max=max(vram) if vram else None)
 
 
+G4_MAX_PERIOD_S = 1.05     # the plan's gate: at most this many seconds between two chunks with the adapter
+
+
 def compare(base: dict, adapter: dict) -> dict:
-    """Adapter over base: the DiT's time per chunk, and the gate (1.05 on the ratio of the medians)."""
+    """Adapter over base: the ratio of the DiT's and of the period's medians, and the gate on the period."""
     out = {}
     for key in ("dit_s", "period_s"):
         a, b = adapter.get(key), base.get(key)
         if a and b and b["median"] > 0:
             out[key + "_ratio"] = round(a["median"] / b["median"], 4)
-    if "dit_s_ratio" in out:
-        out["g4_pass"] = out["dit_s_ratio"] <= 1.05
+    period = adapter.get("period_s")
+    if period:
+        out["g4_pass"] = period["median"] <= G4_MAX_PERIOD_S
     return out
 
 

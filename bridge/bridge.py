@@ -668,7 +668,10 @@ def install_hooks(args, server: BridgeServer, src, control, torch):
     def pose_provider(chunk_id, n_latents):
         t_sample = wire.now_ns()
         if depth is not None:                               # this chunk's labels, before the chunk's forwards
-            pipe.model.set_depth(torch.from_numpy(depth(chunk_id)))
+            # Onto the card here, once: the engine has just synchronised for the late sample. Left on the
+            # host, the adapter would copy it inside every forward, and a copy from pageable memory waits for
+            # the stream, so the host could no longer run ahead of the GPU between two denoising steps.
+            pipe.model.set_depth(torch.from_numpy(depth(chunk_id)).to(pipe.model.depth_weight.device))
         applied = None          # (t_client, poses) when this chunk is made with the poses of a client's CONTROL
         try:
             rel = provider(chunk_id, n_latents)     # the engine samples the input here, or raises RolloutReset

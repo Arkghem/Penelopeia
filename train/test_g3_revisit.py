@@ -48,6 +48,15 @@ class TestChunks(unittest.TestCase):
         self.assertEqual(chunks[:4], [13, 15, 17, 19])                 # chunk 12 holds the settle: left out
         self.assertEqual(chunks[-1], 21)
 
+    def test_the_return_route_is_read_once_the_camera_is_on_its_way_back(self):
+        """W for 32 latents (z = +1), then S (z = -1): no turn to find, the way back is."""
+        rel = np.stack([np.eye(4, dtype=np.float32) for _ in range(32)] + [np.eye(4, dtype=np.float32) for _ in range(40)])
+        rel[1:, 2, 3] = 1.0
+        rel[32:, 2, 3] = -1.0
+        t0, t1, chunks = g3.revisit_chunks(rel, 18, every=2)
+        self.assertEqual((t0, t1), (32, 40))                            # 8 latents of the way back first
+        self.assertEqual(chunks[:3], [10, 12, 14])                      # from latent 40, every second chunk
+
     def test_a_rollout_without_a_standing_turn_has_no_revisit(self):
         self.assertIsNone(g3.revisit_chunks(np.stack([np.eye(4, dtype=np.float32) for _ in range(40)]), 10))
         self.assertIsNone(g3.revisit_chunks(np.stack([np.eye(4, dtype=np.float32)] * 4), 1))

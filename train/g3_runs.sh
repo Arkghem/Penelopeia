@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# G3 (train/g3_revisit.py) on the revisit recordings, for one or more adapters, one process each. On the
+# pod (bash 4 or later: it uses an associative array):
+#
+#   bash bridge/pod_job.sh start d1g3 'cd ~/Penelopeia && WEIGHTS="$HOME/d1/runs/pilot4/adapter.npy $HOME/d1/runs/stageA/adapter_009600.npz" bash train/g3_runs.sh'
+#
+# Six sets: the lookback route (standing and looking back), the walkback route (walking back the way it
+# came) and the return route (back the way it came, still facing where it was going), in the scene the
+# adapters were trained on (the wall: the trainer's held-out rollouts) and in the one nothing was trained
+# on (stonehenge: every second rollout). One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
+# evaluations that are already there; FRAMES=1 keeps the frames and depth maps (about 40 MB a rollout).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+. ~/lingbot-world-v2-realtime/.venv/bin/activate
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
+
+R=~/d1/recordings
+EVAL=${EVAL:-$HOME/d1/eval}
+GPU=${GPU:-0}
+WEIGHTS=${WEIGHTS:-$HOME/d1/runs/pilot4/adapter.npy}
+SETS=${SETS:-"wall_return stonehenge_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback"}
+FRAMES=${FRAMES:-0}
+SKIP=${SKIP:-1}
+GATE=${GATE:-0.6}
+declare -A RECORDINGS=(
+  [wall_lookback]="$R/wall_lookback_s106 $R/wall_lookback_s118 --holdout-every 6"
+  [wall_walkback]="$R/wall_walkback_s125 --holdout-every 6"
+  [stonehenge_lookback]="$R/stonehenge_lookback_s123 --holdout-every 2"
+  [stonehenge_walkback]="$R/stonehenge_walkback_s124 --holdout-every 2"
+  [wall_return]="$R/wall_return_s127 --holdout-every 6"
+  [stonehenge_return]="$R/stonehenge_return_s126 --holdout-every 2"
+)
+mkdir -p "$EVAL"
+echo "G3 on GPU $GPU: weights $WEIGHTS, sets $SETS  ($(date -u +%H:%M:%S))"
+
+for weight in $WEIGHTS; do
+  w=$(basename "$weight"); w=${w%.npy}; w=${w%.npz}
+  [ "$w" = adapter ] && w=$(basename "$(dirname "$weight")")        # a run's final adapter: the run's name
+  for name in $SETS; do
+    out="$EVAL/g3_${w}_${name}.json"
+    if [ "$SKIP" = 1 ] && [ -s "$out" ]; then echo "  g3_${w}_${name}: already there"; continue; fi
+    frames=()
+    [ "$FRAMES" = 1 ] && frames=(--save-frames "$EVAL/frames/g3_${w}_${name}")
+    CUDA_VISIBLE_DEVICES=$GPU python train/g3_revisit.py --recording ${RECORDINGS[$name]} --tag _metric \
+        --gate-score "$GATE" --weight "$weight" "${frames[@]}" --out "$out" > "${out%.json}.log" 2>&1
+    echo "  g3_${w}_${name}: exit $?  ($(date -u +%H:%M:%S))"
+    grep -a "^G3 " "${out%.json}.log" | cut -c1-1500 | sed "s|^|g3_${w}_${name}: |"
+  done
+done
+echo "G3 done  ($(date -u +%H:%M:%S))"

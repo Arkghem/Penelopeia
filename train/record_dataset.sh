@@ -17,10 +17,12 @@ SECONDS_PER_RUN=${SECONDS_PER_RUN:-220}
 read -r -a devices <<< "${DEVICES:-0 1 2 3}"
 GPUS=${#devices[@]}
 mkdir -p "$OUT"
+. ~/lingbot-world-v2-realtime/.venv/bin/activate
 
 # scene route seed. Scenes are the engine's examples (lingbot cli.SCENES). Routes are record_chunks.py's
 # scripted inputs. stonehenge is held out whole: nothing trained on it, it is the unseen scene in eval.
-# The walkback route (121 on) is G3's: the way there, the turn, and the way back.
+# 123 on are G3's revisit routes: the way there, then back looking back (lookback), walking back
+# (walkback), or walking back facing the way it was going (return).
 RUNS=(
   "lake forward 101"        "wall forward 102"       "alley forward 103"     "castle forward 104"
   "lake sweep 105"          "wall lookback 106"      "alley turn 107"        "dragon forward 108"
@@ -28,6 +30,7 @@ RUNS=(
   "lake turn 113"           "wall turn 114"          "alley sweep 115"       "dragon sweep 116"
   "lake forward 117"        "wall lookback 118"      "stonehenge forward 119" "stonehenge sweep 120"
   "stonehenge lookback 123" "stonehenge walkback 124" "wall walkback 125"
+  "stonehenge return 126"  "wall return 127"
 )
 
 finish() {                                  # a run's own log, without tqdm's carriage returns

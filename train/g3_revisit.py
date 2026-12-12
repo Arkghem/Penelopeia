@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """G3 (docs/深度条件训练方案.md): does the depth adapter give the model back the ground it walked over?
 
-The revisit protocols are the recorder's lookback route (W for 8 s, a standing turn of 180 degrees, then
-standing and looking back) and its walkback route (the same, then walking back the way it came). In both,
-the first part of a rollout is the first visit: its labels, unprojected with the poses into world points,
-are the client's persistent map (train/revisit_map.py). The rest is the revisit, and by then the first
-visit is out of the model's attention window (the sink keeps the start image; the rolling part keeps the
-last 3 s). For chunks of the revisit the picture is generated three ways from the same noise
-(trainer.Trainer.generate, as G2 does it):
+The revisit protocols are three scripted routes of the recorder (bridge/record_chunks.py --route):
+lookback (W for 8 s, a standing turn of 180 degrees, then standing and looking back), walkback (the
+same, then walking back the way it came) and return (W for 8 s, then S: back the way it came, still
+facing where it was going). In a scene whose camera is 22 to 26 m up (the wall, stonehenge) only the
+third one shows the camera ground it has seen: a turned-around camera looks at what lies behind the
+start, which the first visit never reached. The first part of a rollout is the first visit: its labels,
+unprojected with the poses into world points, are the client's persistent map (train/revisit_map.py).
+The rest is the revisit, and by then the first visit is out of the model's attention window (the sink
+keeps the start image; the rolling part keeps the last 3 s). For chunks of the revisit the picture is
+generated three ways from the same noise (trainer.Trainer.generate, as G2 does it):
 
     zero    NO_INFORMATION: the base model, whatever the adapter's weights
     map     the map drawn into the cameras of the chunk's latents, NO_INFORMATION where it does not reach
@@ -53,6 +56,7 @@ from g0_revisit import phases, read  # noqa: E402
 from trainer import Trainer  # noqa: E402
 
 MIN_CELLS = 200            # the map must reach this many cells of a chunk's last latent (as g0_revisit)
+RETURN_SKIP = 8            # latents of the way back before the revisit is read (return route)
 GATE = 0.05                # G3: follow at least this
 FIELDS = ("cover", "base_revisit", "follow", "rho_map_zero", "rho_map_map", "keep_rho", "keep_psnr_db",
           "keep_unknown_rho")
@@ -69,14 +73,23 @@ def map_condition(views) -> torch.Tensor:
 
 
 def revisit_chunks(rel, n_chunks: int, every: int = 2):
-    """rel: a rollout's relative poses [n, 4, 4]. (last latent of the walk + 1, first latent of the
-    revisit, the chunks to generate, every n-th from the first whole one after the revisit starts), or
-    None when the rollout has no standing turn."""
+    """rel: a rollout's relative poses [n, 4, 4]. (the last latent of the first visit + 1, the first
+    latent of the revisit, the chunks to generate, every n-th from the first whole one after the revisit
+    starts), or None when the rollout neither turns around nor comes back.
+
+    With a standing turn (lookback, walkback) the first visit is everything before it and the revisit
+    starts when it is over. Without one (return) the first visit ends where the camera starts moving
+    backwards (z of the translation negative), and the revisit is read RETURN_SKIP latents into the way
+    back: by then the view is of ground the camera passed at least 4 s earlier, out of the rolling window."""
     ph = phases(rel)
-    if ph is None:
+    if ph is not None:
+        t0, t1 = ph
+        return t0, t1, list(range(-(-t1 // 4), n_chunks, every))
+    back = [k for k in range(1, len(rel)) if float(rel[k][2, 3]) < -0.1]
+    if not back:
         return None
-    t0, t1 = ph
-    return t0, t1, list(range(-(-t1 // 4), n_chunks, every))
+    t0 = back[0]
+    return t0, t0 + RETURN_SKIP, list(range(-(-(t0 + RETURN_SKIP) // 4), n_chunks, every))
 
 
 def summarize(rows: list) -> dict:
@@ -165,7 +178,7 @@ def main(argv=None) -> int:
             q, A, rel = read(rec, entry, rec.gauge[str(entry["rollout"])]["a"])
             plan = revisit_chunks(rel, len(entry["chunks"]), args.every)
             if plan is None:
-                refused[item["name"]] = "no standing turn in this rollout"
+                refused[item["name"]] = "the camera neither turns around nor comes back"
                 continue
             t0, t1, chunks = plan[:3]
             chunks = chunks[:args.max_chunks]
@@ -198,7 +211,7 @@ def main(argv=None) -> int:
                     unknown = ~kk
                     own_last = ro.cond[c][0][-1]
                     rho = {name: ev.corr(depth[name][kk], views[-1][kk].to(device)) for name in depth}
-                    row = dict(item=item["name"], chunk=c, context=label, seconds_after_walk=round(float(4 * c + 3 - t0) * 0.25, 2),
+                    row = dict(item=item["name"], chunk=c, context=label, seconds_after_visit=round(float(4 * c + 3 - t0) * 0.25, 2),
                                cover=round(float(known.float().mean()), 4),
                                base_revisit=round(ev.corr(own_last[kk], views[-1][kk].to(device)), 4),
                                rho_map_zero=round(rho["zero"], 4), rho_map_map=round(rho["map"], 4),

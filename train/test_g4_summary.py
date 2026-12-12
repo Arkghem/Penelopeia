@@ -48,9 +48,13 @@ class TestG4(unittest.TestCase):
             self.assertEqual(out["base"]["vram_used_mb_max"], 20000)
             cmp = g4.compare(out["base"], out["adapter"])
             self.assertAlmostEqual(cmp["dit_s_ratio"], 1.05)
-            self.assertTrue(cmp["g4_pass"])                                          # at the gate
-            out["adapter"]["dit_s"]["median"] = 0.43
-            self.assertFalse(g4.compare(out["base"], out["adapter"])["g4_pass"])      # past it
+            self.assertAlmostEqual(cmp["period_s_ratio"], 1.0)
+            self.assertTrue(cmp["g4_pass"])                                          # 0.98 s between two chunks
+            out["adapter"]["period_s"]["median"] = 1.06
+            self.assertFalse(g4.compare(out["base"], out["adapter"])["g4_pass"])      # past 1.05 s
+            out["adapter"]["period_s"]["median"] = 0.98
+            out["adapter"]["dit_s"]["median"] = 0.50                                  # the DiT alone is not the gate
+            self.assertTrue(g4.compare(out["base"], out["adapter"])["g4_pass"])
 
     def test_a_run_without_chunks_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

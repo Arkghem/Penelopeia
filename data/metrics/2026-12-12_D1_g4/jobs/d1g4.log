@@ -1,0 +1,11 @@
+G4: stonehenge on GPU 3, 150 s an arm after the warm-up, adapter /root/d1/runs/pilot4/adapter.npy, script /root/d1/recordings/stonehenge_forward_s119  (09:30:26)
+base: exit 0  (09:34:28)
+adapter: exit 0  (09:38:34)
+      4   torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+      1 /root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` Th
+      1 /root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This fu
+      1 /root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This
+      1 /root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_m
+base   : 160 chunks in 8 rollouts, first chunk 0.419 s, DiT 0.4217 s a chunk (n=144), a chunk every 0.9653 s, VRAM 19817 MB, build 8.3 s
+adapter: 160 chunks in 8 rollouts, first chunk 0.468 s, DiT 0.4532 s a chunk (n=144), a chunk every 0.9698 s, VRAM 19877 MB, build 8.7 s
+G4 {"dit_s_ratio": 1.0747, "period_s_ratio": 1.0047, "g4_pass": false}

@@ -25,6 +25,11 @@ class TestRoutes(unittest.TestCase):
         self.assertEqual(record_chunks.route_keys("lookback", 12.0), set())            # it stands and looks back
         self.assertEqual(record_chunks.route_keys("walkback", 5.0), record_chunks.route_keys("lookback", 5.0))
 
+    def test_return_walks_back_facing_the_other_way(self):
+        """No turn: the camera retreats along its own path, so it passes what it has already seen."""
+        for time, keys in [(0.0, {"KeyW"}), (7.9, {"KeyW"}), (8.0, {"KeyS"}), (21.9, {"KeyS"})]:
+            self.assertEqual(record_chunks.route_keys("return", time), keys, time)
+
     def test_every_route_is_in_the_list_and_the_none_holds_nothing(self):
         for route in record_chunks.ROUTES:
             record_chunks.route_keys(route, 3.0)
