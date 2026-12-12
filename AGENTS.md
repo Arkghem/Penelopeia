@@ -21,7 +21,8 @@
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。没有验证的两件：真模型按注入的位姿出图（G3）；钳制的上限 15 度是占位，等 G3 量转向时 `pose_delta_deg` 的分布再定。内参取自上游 `examples/03`，12 月 11 日在 G2 里对过，pod 上是同一个文件。平移的重投影、转出画面那一侧的补全没有做。
-- pod：12 月 12 日用户新开了一台日租的 4 卡 pod（4 张 RTX 5090），24 小时开着，D1 的训练直接在它上面做，方案在 `docs/深度条件训练方案.md`。它是全新实例，引擎、仓库、venv 开通时都没有，要从头装。上一台单卡 pod 12 月 11 日 15:00 重开做了 G2，15:37 数据拉回；12 月 12 日 12:46 到 13:11 做了 R1，当时还在线（本人当天指定 R1 用它，不用 4 卡的）。重开和释放实例都由用户本人做，`~/.ssh/config` 里别名的地址变了也由用户改。
+- pod：12 月 12 日用户新开了一台日租的 4 卡 pod（4 张 RTX 5090），24 小时开着，D1 的训练直接在它上面做，方案在 `docs/深度条件训练方案.md`。开通时是全新实例，当天已经装好：引擎、权重、仓库的一份（`~/Penelopeia`，改了 `train/`、`bridge/`、`protocol/` 要 scp 过去）、两个深度估计器（`~/models/`），venv 里补了 OpenCV 和 scipy；D1 的数据集在它的 `~/d1/recordings/`（约 16 GB，不进 git，释放实例会清空），训练的产物在 `~/d1/runs/`、`~/d1/eval/`。上一台单卡 pod 12 月 11 日 15:00 重开做了 G2，15:37 数据拉回；12 月 12 日 12:46 到 13:11 做了 R1，当时还在线（本人当天指定 R1 用它，不用 4 卡的）。重开和释放实例都由用户本人做，`~/.ssh/config` 里别名的地址变了也由用户改。
+- D1（深度条件适配器，12 月 12 日）：数据集（20 个录制、220 段 rollout，两套标签）、G1 的冒烟、G0 的定标、试超参都有数，阶段 A 的训练在 pod 上跑着，进度见 `docs/深度条件训练方案.md` 的“现状和下一步”。数在 `data/metrics/2026-12-12_D1_g1_smoke/`、`2026-12-12_D1_g0/`、`2026-12-12_D1_pilot/`。**G2 过线**：第 4 组（学习率 1e-3、上下文丢弃 0.9，各 1200 步）在留出的长城上跟随 +0.42（没有滚动上下文）和 +0.52（上下文满），门槛 +0.10，96 行全正；没见过的巨石阵上 +0.57；不破坏 0.95 到 1.00。起作用的是上下文丢弃的概率，学习率 3e-4 到 3e-3 差别不大。适配器跟着“近”走（一堵 2 u 外的墙：ρ 从 0.36 到 0.78 到 0.93），不跟“远”和镜像。控制强度 α 按 1 用：乘 2 不破坏掉到 0.88，乘 4 画面出格点。G2 的数是第二次的定义，第一次把两个不同目标的 ρ 相减，任何适配器最多 +0.15，结果作废。适配器接进了桥接（`bridge.py --depth-adapter`、`--depth-script`，条件暂且取一份录制的标签，等客户端有地图）。**G4 过**：桥接在真模型上（`fast` 档，DiT 整个编译，适配器包在外面，没有重编译）带适配器每 chunk 0.968 秒，不带 0.966 秒，差在噪声里；条件必须每个 chunk 开头上卡一次，留到前向里拷会因为流同步让 DiT 那一段慢 7.5%（第一遍量到，`data/metrics/2026-12-12_D1_g4/`）。G3（回访）还没有数：协议换成“走过去、倒着退回来、朝向不变”，因为这两个场景的相机离地 22 到 26 米，转过来看到的地第一遍从来没见过；录制脚本加了 `walkback`、`return` 两条路线，评测和一次跑完的脚本是 `train/g3_revisit.py`、`g3_runs.sh`。G0 的结论：长城和巨石阵的画面跟位姿自洽（0.90 到 0.92、0.58 米每 u，按 W 走 1.2 到 1.8 米每秒），湖不刚性（树和湖面按差 5 到 6 倍的尺度在动），小巷、城堡、龙对不上，扫视和原地转的路线量不了；训练只用长城，巨石阵留作没见过的场景。引擎的注意力窗口是起始图加开头 1.5 秒，再加最近 3 秒，中间走过的都不在里面，这是“忘地形”的机制。
 - 渲染器移植到 Linux（B10，12 月 11 日定）。**第一步 12 月 11 日在 Mac 上做完了，但 Linux 的分支至今没有在 Linux 上编过。** macOS 专用的代码只在四个文件里，改了三处：`renderer/src/metrics/Metrics.cpp` 的 `detectClientMachine`（Linux 上读 `/etc/os-release` 和 `/proc/cpuinfo`）；`renderer/src/hud/Hud.cpp` 的字体（Linux 有一组候选路径，另有 `--font-mono`、`--font-cjk` 两个开关，一个都找不到时 HUD 用英文）；`renderer/CMakeLists.txt` 里 libjpeg-turbo 两种找法（先 CMake 配置，没有再 pkg-config）。第四处 `renderer/src/platform/WindowVisibility.cpp` 从渲染器骨架起就有别的平台的实现，不用改。Mac 上验证过的：原路径全量重编零警告，9 个 ctest 和 53 条 Python 测试全过；强制走 pkg-config 那条路能编出解码测试，链接的是同一个库；Linux 取机器型号的解析逻辑把条件编译翻开、在 Mac 上用样例文件对过六项。第二步是在 Linux 上真编一遍（Mac 上的 Linux 容器；Docker 的命令行装了，Docker Desktop 初始化过但没开，要用户开），然后 G4 在目标机器上构建和校准。细节在路线图冲刺 2 的 B10 下面。
 - 真帧可以回放：`data/recordings/g1_lake/`（不进 git），132 个 chunk、2091 帧。客户端开发先用它，不花云端时间。
 - 渲染器的基础是用户的 o-5M 引擎，裁剪后放在 `third_party/o-5M/`，进 git，可以改。只留 `core` 的 RHI、RenderGraph、Resources、Platform、Events 五个模块和它们的测试。完整的快照在 `third_party/o-5M-upstream/`（不进 git）。见 `third_party/o-5M/接入说明.md`。Dear ImGui v1.93.1 源码放在 `third_party/imgui/`，见其中的 `来源说明.md`。
@@ -29,10 +30,10 @@
 
 ## 命令
 
-在仓库根目录执行。Python 这边只用标准库，不需要装任何东西。
+在仓库根目录执行。`mock/`、`bridge/`、`protocol/` 的 Python 只用标准库，不需要装任何东西；`train/` 另外要 torch、numpy、Pillow、OpenCV、scipy，本机的 Python 3.12 和 pod 上引擎的 venv 里都有。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍和引擎补丁的测试，58 条，约 40 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁和录制路线的测试，60 条，约 60 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -113,11 +114,29 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 
 `--script-look` 只在没有窗口时起作用，每拍转 0.75 度（方向键在 60 Hz 下一拍的量），用鼠标位移给，落点不随这一拍的长短变；`--script-look-delay 秒` 是从第一个神经帧上屏多少秒以后开始转，默认 0.1。`--until-frame N` 是上屏到第 N 个神经帧就退出，截图要停在指定的帧上用它，不用 `--duration-s`：按时钟停在哪一帧上随机器状态变。`--intrinsics fx,fy,cx,cy` 换内参（按 832x464 给）。
 
+训练这一侧（D1，`docs/深度条件训练方案.md`）。测试和汇总在 Mac 上；录制、标签、定标、训练在 pod 上用 `pod_job.sh` 挂着跑，下面每条 `pod_job.sh` 前面都加上“云端 pod 连接”里那两个变量（`POD=root@cpod-… POD_PORT=28374`），pod 上的仓库是 `~/Penelopeia`：
+
+```bash
+python3 -m unittest discover -s train            # 适配器、定标（合成画面）、伪标签、数据集读取器、训练回路、多进程（gloo）、G2、G3 和 G4 的纯计算部分、桥接接适配器，114 条，约 60 秒，不用 GPU
+python3 train/g0_summary.py "data/metrics/2026-12-12_D1_g0/gauges/"*/ --out /tmp/summary.json --table /tmp/table.md   # 把定标结果汇总成表
+python3 train/g0_selfcheck.py --out /tmp/synthetic.json     # 定标这把尺子在合成画面上的自检，CPU 约 45 秒
+bash bridge/pod_job.sh start d1record 'cd ~/Penelopeia && bash train/record_dataset.sh'   # 数据集：25 个录制，四张卡各录一个，约半小时；重跑会跳过录好的；DEVICES=3 只用第三张卡
+bash bridge/pod_job.sh start d1depth 'cd ~/Penelopeia && bash train/label_dataset.sh'     # 两套伪标签（相对、公制户外），四张卡，几分钟；DEVICES=3 同上
+bash bridge/pod_job.sh start d1g0 'cd ~/Penelopeia && bash train/calibrate_dataset.sh'    # G0：两张卡各一套标签；METRIC_GPU=3 RELATIVE_GPU=3 PATTERN='<录制的通配>' 只定标新录的
+bash bridge/pod_job.sh start d1pilot 'cd ~/Penelopeia && bash train/pilot.sh'             # 试超参：四组各一张卡，各 1200 步，训完各做 G2；ONLY=4 只跑第 4 组
+bash bridge/pod_job.sh start d1g2 'cd ~/Penelopeia && ONLY="4:1 4:2" GPUS=3 bash train/g2_pilot.sh'   # 在试超参的适配器上重做 G2：ONLY 是“组:α”的列表，SCENE=stonehenge 换成没见过的场景
+bash bridge/pod_job.sh start d1stageA 'cd ~/Penelopeia && bash train/stage_a.sh'          # 阶段 A：三卡数据并行（GPUS=0,1,2,3 用四张），每 800 步存一个适配器，9600 步约 4 小时
+bash bridge/pod_job.sh start d1curve 'cd ~/Penelopeia && bash train/g2_stage_a.sh'        # 阶段 A 的学习曲线：每个存档做 G2，存档出来一个评一个；GPU=3，默认等到存档出现
+bash bridge/pod_job.sh start d1g4 'cd ~/Penelopeia && bash train/g4_bridge.sh'            # G4：桥接在真模型上不带和带适配器各跑一遍，比每 chunk 的秒数；GPU=3
+bash bridge/pod_job.sh start d1g3 'cd ~/Penelopeia && WEIGHTS="$HOME/d1/runs/pilot4/adapter.npy $HOME/d1/runs/stageA/adapter_009600.npz" bash train/g3_runs.sh'   # G3：回头、走回去、倒退回来三条路线在长城（留出段）和巨石阵上，每个权重一个进程；GPU=0，SETS=wall_return 只跑一个集合
+```
+
 ## 规划的目录
 
 | 路径 | 运行在 | 技术 | 职责 |
 |---|---|---|---|
 | `protocol/wire.py`、`protocol/PROTOCOL.md` | 无 | Python 标准库 | 协议的编解码和说明。云端、Mac、测试共用这一份 |
+| `train/` | Mac（开发和测试，不用 GPU）；训练在 4 卡 pod，最终是 Linux 真机 | Python、PyTorch | D1 的深度条件适配器：录数据集、伪标签、光流定标和它的自检、训练回路（torchrun 数据并行）、G2 评测、G3 的回访评测（`g3_revisit.py`、`revisit_map.py`：首访的标签按位姿存成图，也就是将来客户端的持久地图）、G4 的桥接对照和汇总（`g4_bridge.sh`、`g4_summary.py`）、脚本深度来源 `depth_source.py`。见 `docs/深度条件训练方案.md` |
 | `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh`、引擎补丁 `engine_patches/rollout_stream.patch`（本项目唯一一处改引擎源码）、按 sha1 打补丁的 `apply_engine_patch.sh`、在真编码器上检查补丁前提的 `rollout_stream_check.py` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
@@ -188,6 +207,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 - **客户端前景渲染在分支 `foreground` 上做（12 月 12 日用户定）。** 它检出在同一个仓库的另一个工作区 `.worktrees/foreground`（`git worktree`），做前景的会话只在那边改文件、提交到那条分支，不在 `main` 的工作区里动；`main` 的工作区留给训练那一侧（`train/` 和桥接里接适配器的部分）。`main` 这边不要 `git clean`，不要动 `.worktrees/`。在 `.worktrees/foreground` 里，“仓库根目录”指的就是它自己。两边都会写的只有 `JOURNAL.md`、`AI_Usage_Log.md` 和本文件，合并时要手解文本；分支隔一阵把 `main` 合进来，做完一块再合回 `main`。
 - **改动要随时提交。** 每完成一个有意义的单元（写完一个文件、改通一个功能、记录一次数据）就 commit，不要攒。推送不强制，提交信息用中文，说清楚改了什么、为什么。
 - **日租的 4 卡 pod 放手用（12 月 12 日用户定）。** 这台是日租、24 小时开着，不用在乎计费和使用时间：在上面装东西、起长任务（训练、录数据）、边写代码边对着它调，都不用先问，四张卡占满也不用省。重开和释放仍然由用户本人做；要释放时先说一声，释放会清空容器盘。训练出来的适配器、数据集的摘要和量进报告的数据及时拉回 Mac。要进报告的测量照旧先写清单（要跑的命令、预期输出、要记的指标），结果写进 `data/metrics/`；上一台按小时计费时“开机只执行、不调试”的约束在这台上不适用。
+- **D1 只在定标过的段上训练（12 月 12 日）。** 标签取公制户外那套（`--depth gauge --depth-tag _metric`），每段 rollout 用自己量出的米每 u，残差 0.6 以下的才进（`--gate-score 0.6`）：长城 33 段、巨石阵前进 11 段。别的场景画面和位姿对不上，在那里训练出来的读数没有意义。训练里的留出评测做完要把留出的缓存放开，长任务开 PyTorch 的可扩展段（两个脚本里都有），不然第 401 步就爆显存。改了 `train/` 的文件先跑上面的 114 条测试，再 scp 到 pod 的 `~/Penelopeia/train/`（`bridge/` 的改动同理）。pod 上在跑的脚本不要覆盖：bash 是边读边执行的，要改就等这个任务结束。
 - **性能数字必须实测。** 报告和文档里的数字只能来自 `data/metrics/` 的记录。推算值要标明“估计”，不要编造。
 - **不量本机的 GPU 性能。** 12 月 10 日用户定下的：A9 这类工具功能正常、套件跑通即可。最终运行的平台是有 RTX 5090 的真机（12 月 11 日定），不是这台 Mac；本机的 GPU 时间只用来确认量级和列是对的，不花时间反复测、比较和分析。到了目标平台再用同一套工具量，换平台先跑 `penelopeia_gpu_timer_test` 校准。报告里的每个数都注明是在哪台机器上量的。
 - **量之前先看机器空不空，电源状态照记录写。** 延迟、节拍、欠载这些量和机器状态有关：测之前关掉游戏等占 GPU 和 CPU 的程序，动手前跑一次 `pmset -g batt` 和 `uptime` 存进数据目录，写文档时照抄，不要凭印象写（12 月 10 日我把用电池测的数写成了“插着电时测的”，翻记录才发现）。离屏运行先看 `渲染：` 那一行是不是 60.0 帧/秒，不是就别记。12 月 9 日晚上用电池、开着游戏时，离屏的节拍只有 19 帧/秒，一个只做 `sleep_until` 的空循环也被晾一百毫秒，这时的数一个都不能用（`data/metrics/2026-12-09_A9_gpu_timestamps/machine_state.txt`）；12 月 10 日同样用电池、游戏关掉以后节拍就是 60.0 帧/秒，所以原因是游戏，不是电池。
