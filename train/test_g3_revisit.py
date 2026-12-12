@@ -62,6 +62,37 @@ class TestChunks(unittest.TestCase):
         self.assertIsNone(g3.revisit_chunks(np.stack([np.eye(4, dtype=np.float32)] * 4), 1))
 
 
+def camera(z=0.0, yaw_deg=0.0):
+    """Camera-to-world: on the z axis, turned by yaw about y (the view axis is the third column)."""
+    c, s = np.cos(np.radians(yaw_deg)), np.sin(np.radians(yaw_deg))
+    A = np.eye(4, dtype=np.float32)
+    A[:3, :3] = [[c, 0, s], [0, 1, 0], [-s, 0, c]]
+    A[2, 3] = z
+    return A
+
+
+class TestOracle(unittest.TestCase):
+    """The lookaway route: 32 latents of walking (half a unit each, to z = 15.5), then the turn away where
+    the camera stands (z = 16). The revisit is there, looking forward again."""
+
+    def setUp(self):
+        self.A = np.stack([camera(0.5 * k) for k in range(32)] + [camera(16.0, 22.5 * (k + 1)) for k in range(8)])
+
+    def test_the_oracle_is_the_first_visit_latent_that_looked_this_way_from_here(self):
+        self.assertEqual(g3.oracle_latent(self.A, 32, camera(16.0)), 31)             # half a unit short, same heading
+        self.assertAlmostEqual(g3.pose_gap(self.A[31], camera(16.0))[0], 0.5)
+        self.assertAlmostEqual(g3.pose_gap(self.A[31], camera(16.0))[1], 0.0)
+        self.assertIsNone(g3.oracle_latent(self.A, 32, camera(16.0, 180.0)))         # the look back: never seen
+        self.assertIsNone(g3.oracle_latent(self.A, 32, camera(20.0)))                # past where it walked
+        self.assertIsNone(g3.oracle_latent(self.A, 0, camera(16.0)))                 # no first visit in the rollout
+
+    def test_the_heading_comes_before_the_position(self):
+        """With the turn in the first visit, the latents nearest the revisit camera in position are the ones
+        in the middle of the turn: the same place, looking 22 degrees off."""
+        A = np.concatenate([self.A, np.stack([camera(16.0)] * 4)])
+        self.assertEqual(g3.oracle_latent(A, 40, camera(16.0)), 31)
+
+
 class TestSummary(unittest.TestCase):
 
     def test_medians_per_context_and_the_gate_count(self):
@@ -78,6 +109,21 @@ class TestSummary(unittest.TestCase):
         self.assertAlmostEqual(s["all"]["cover"]["median"], 0.12)
         self.assertEqual(s["rollouts"], 3)
         self.assertIsNone(g3.summarize([])["all"])
+
+    def test_the_oracle_is_read_where_there_is_one(self):
+        """A row without an oracle leaves its fields out: the medians are over the rows that have them."""
+        rows = [dict(item="a/r0", chunk=18, context="full", cover=1.0, base_revisit=0.1, follow=0.2, rho_map_zero=0.1,
+                     rho_map_map=0.3, keep_rho=0.99, keep_psnr_db=28.0, keep_unknown_rho=None,
+                     map_vs_oracle=0.9, base_revisit_oracle=0.3, rho_oracle_zero=0.1, rho_oracle_map=0.9,
+                     rho_oracle_oracle=0.95, follow_map_vs_oracle=0.8, follow_oracle=0.85, oracle_gap_u=0.5),
+                dict(item="b/r1", chunk=18, context="full", cover=1.0, base_revisit=0.1, follow=-0.02, rho_map_zero=0.1,
+                     rho_map_map=0.08, keep_rho=0.99, keep_psnr_db=28.0)]
+        s = g3.summarize(rows)
+        self.assertEqual(s["all"]["follow_oracle"]["n"], 1)
+        self.assertAlmostEqual(s["all"]["follow_oracle"]["median"], 0.85)
+        self.assertEqual(s["all"]["n_follow_oracle_above_gate"], 1)
+        self.assertEqual(s["all"]["n_follow_above_gate"], 1)                  # against the map: one of two
+        self.assertEqual(s["all"]["follow"]["n"], 2)
 
 
 if __name__ == "__main__":

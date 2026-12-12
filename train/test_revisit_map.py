@@ -72,10 +72,50 @@ class TestMap(unittest.TestCase):
         self.assertEqual(int((got > 0).sum()), 1)
         self.assertAlmostEqual(got[3, 1], 1.0)                     # u = 64 * (-0.3125) / 1 + 32 = 12 px: column 1
 
+    def test_a_point_is_a_patch_seen_from_elsewhere_and_the_median_is_robust(self):
+        """G3's first run (2026-12-12): with single points and nearest-wins, the map of a revisit was
+        speckle, and the adapter drew the speckle."""
+        far = np.full((LAT_H, LAT_W), 0.25)                           # a wall 4 u ahead, filling the frame
+        points = rm.world_points(far, pose(), rm.rays(LAT_H, LAT_W, K))
+        turned = pose(yaw_deg=10.0)                                  # seen again from beside, turned
+        single = rm.map_view(points, turned, LAT_H, LAT_W, K)
+        patch = rm.map_view(points, turned, LAT_H, LAT_W, K, splat=1, reduce="median")
+        self.assertLess(int((single > 0).sum()), LAT_H * (LAT_W - 1))   # single points: holes inside the wall's span
+        self.assertEqual(int((patch > 0).sum()), LAT_H * (LAT_W - 1))   # patches: the span is whole...
+        self.assertEqual(float(patch[:, LAT_W - 1].sum()), 0.0)        # ... and ends where the wall does
+        self.assertTrue(((patch > 0.23) & (patch < 0.28))[patch > 0].all())   # the wall is seen at an angle now
+        scaled = far + 0.05                                           # the same wall read 20 per cent nearer
+        both = np.concatenate([points, rm.world_points(scaled, pose(), rm.rays(LAT_H, LAT_W, K))])
+        got = rm.map_view(both, pose(), LAT_H, LAT_W, K, splat=0, reduce="median")
+        np.testing.assert_allclose(got, 0.275)                        # the median of the two readings
+        self.assertTrue((rm.map_view(both, pose(), LAT_H, LAT_W, K) == 0.30).all())       # nearest-wins: the outlier
+        with self.assertRaises(ValueError):
+            rm.map_view(points, pose(), LAT_H, LAT_W, K, reduce="mean")
+
+    def test_a_cell_is_written_only_where_several_views_put_a_point(self):
+        """A spread point covers the frame from one view alone, at the wrong depth wherever that view was not
+        the revisit's (G3, 2026-12-12: a rollout whose first visit was one latent got a map over 97 per
+        cent of the frame)."""
+        far = np.full((LAT_H, LAT_W), 0.25)
+        visits = [(far, pose(x=0.1 * k)) for k in range(3)]              # three latents of a walk past a wall
+        one = rm.first_visit_map(visits[:1], pose(), LAT_H, LAT_W, K, splat=2, reduce="median", min_views=2)
+        self.assertEqual(float(one.sum()), 0.0)                         # one view is not a map
+        got = rm.first_visit_map(visits, pose(), LAT_H, LAT_W, K, splat=2, reduce="median", min_views=3)
+        self.assertEqual(int((got > 0).sum()), LAT_H * LAT_W)
+        self.assertTrue((got == 0.25).all())
+        four = rm.first_visit_map(visits, pose(), LAT_H, LAT_W, K, splat=2, reduce="median", min_views=4)
+        self.assertEqual(float(four.sum()), 0.0)
+        got = rm.first_visit_map(visits, pose(), LAT_H, LAT_W, K, splat=2, reduce="max", min_views=3)
+        self.assertTrue((got == 0.25).all())                             # the same count with nearest-wins
+
     def test_sky_gives_no_point_and_an_empty_visit_gives_no_map(self):
         q = np.zeros((LAT_H, LAT_W))
         self.assertEqual(len(rm.world_points(q, pose(), rm.rays(LAT_H, LAT_W, K))), 0)
         self.assertEqual(rm.first_visit_map([], pose(), LAT_H, LAT_W, K).sum(), 0.0)
+        self.assertEqual(rm.first_visit_map([], pose(), LAT_H, LAT_W, K, splat=2, reduce="median").sum(), 0.0)
+        q = np.full((LAT_H, LAT_W), 0.25)
+        self.assertEqual(rm.first_visit_map([(q, pose(x=40.0))], pose(), LAT_H, LAT_W, K, splat=2,
+                                           reduce="median").sum(), 0.0)       # the wall is far behind the camera: off frame
 
 
 if __name__ == "__main__":

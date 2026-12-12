@@ -12,9 +12,10 @@ The rest is the revisit, and by then the first visit is out of the model's atten
 keeps the start image; the rolling part keeps the last 3 s). For chunks of the revisit the picture is
 generated three ways from the same noise (trainer.Trainer.generate, as G2 does it):
 
-    zero    NO_INFORMATION: the base model, whatever the adapter's weights
-    map     the map drawn into the cameras of the chunk's latents, NO_INFORMATION where it does not reach
-    own     the labels of what the engine itself drew at the revisit
+    zero     NO_INFORMATION: the base model, whatever the adapter's weights
+    map      the map drawn into the cameras of the chunk's latents, NO_INFORMATION where it does not reach
+    own      the labels of what the engine itself drew at the revisit
+    oracle   the labels of the first visit at the same camera: a perfect map (where there is one)
 
 The last latent's last frame is decoded and Depth Anything V2 Small reads its depth, and over the cells
 the map reaches (the last latent's) the three are compared with the map's inverse depth:
@@ -26,6 +27,21 @@ the map reaches (the last latent's) the three are compared with the map's invers
     keep         rho and PSNR between the own and the zero picture, over all the cells and over the ones
                  the map does not reach: the adapter must not invent anything where the map is silent
     cover        the share of the cells the map reaches
+
+The map is pseudo-labels, good to a correlation and not much more (the pictures are not rigid and
+their scale is only approximate), so the same is read a second time against a perfect map, the oracle:
+the labels of the first-visit latent whose camera looks the way the revisit's does from within
+ORACLE_DU of it (lookaway and return have one: the revisit is where the first visit stood; lookback and
+walkback do not: the camera is back at the start, turned around). A fourth picture, oracle, is
+generated with them as its condition, and over the cells both the map and the oracle reach
+
+    map_vs_oracle          rho(the map, the oracle): how good the pseudo-label map is
+    follow_oracle          rho(depth of the oracle's picture, the oracle) - rho(depth of the base's
+                           picture, the oracle): the follow the adapter gives a perfect map. G3's
+                           number as the plan words it (the first visit's depth against the revisit's)
+    follow_map_vs_oracle   the same for the map's picture: what the map's errors cost
+    base_revisit_oracle    rho(the engine's own labels at the revisit, the oracle): what the engine
+                           remembered by itself, against the first visit's own labels
 
 Labels on the recording's gauge (metres per u), as in training. One GPU:
 
@@ -58,8 +74,14 @@ from trainer import Trainer  # noqa: E402
 MIN_CELLS = 200            # the map must reach this many cells of a chunk's last latent (as g0_revisit)
 RETURN_SKIP = 8            # latents of the way back before the revisit is read (return route)
 GATE = 0.05                # G3: follow at least this
-FIELDS = ("cover", "base_revisit", "follow", "rho_map_zero", "rho_map_map", "keep_rho", "keep_psnr_db",
-          "keep_unknown_rho")
+SPLAT, REDUCE = 2, "median"   # how the map is drawn (revisit_map.map_view): a label is a patch seen from
+                              # elsewhere, and the labels are not exact enough for the nearest one to be right
+MIN_VIEWS = 3                # a cell is the map's when points of this many first-visit latents land near it: a
+                              # rollout whose first visit is not in it (it starts on the way back) has no map
+ORACLE_DU, ORACLE_DEG = 0.6, 2.0   # the first-visit latent within this of the revisit's camera is its oracle
+FIELDS = ("cover", "base_revisit", "rho_map_zero", "rho_map_map", "follow", "keep_rho", "keep_psnr_db",
+          "keep_unknown_rho", "map_vs_oracle", "base_revisit_oracle", "rho_oracle_zero", "rho_oracle_map",
+          "rho_oracle_oracle", "follow_map_vs_oracle", "follow_oracle", "oracle_gap_u")
 
 
 def map_condition(views) -> torch.Tensor:
@@ -92,14 +114,40 @@ def revisit_chunks(rel, n_chunks: int, every: int = 2):
     return t0, t0 + RETURN_SKIP, list(range(-(-(t0 + RETURN_SKIP) // 4), n_chunks, every))
 
 
+def pose_gap(A_k, A_m):
+    """(distance in u, angle between the view axes in degrees) between two cameras."""
+    du = float(np.linalg.norm(A_k[:3, 3] - A_m[:3, 3]))
+    dot = float(np.clip(A_k[:3, 2] @ A_m[:3, 2], -1.0, 1.0))
+    return du, float(np.degrees(np.arccos(dot)))
+
+
+def oracle_latent(A, t0: int, A_m):
+    """The first-visit latent (before t0) whose camera is the oracle of the revisit camera A_m: among the
+    ones that look the way it does (within ORACLE_DEG) the nearest in position, when that is within
+    ORACLE_DU. None when the first visit never looked at this view from here.
+
+    The heading first: on a standing turn the camera stays where it is, so the latent nearest in
+    position alone is one in the middle of the turn, looking 22 degrees off."""
+    A_k = A[:t0]
+    if not len(A_k):
+        return None
+    axes = np.clip(A_k[:, :3, 2] @ A_m[:3, 2], -1.0, 1.0)
+    d = np.linalg.norm(A_k[:, :3, 3] - A_m[:3, 3], axis=1)
+    d[np.degrees(np.arccos(axes)) > ORACLE_DEG] = np.inf
+    k = int(d.argmin())
+    return k if d[k] <= ORACLE_DU else None
+
+
 def summarize(rows: list) -> dict:
-    """Per context length and over everything: the medians of FIELDS and how many rows are above the gate."""
+    """Per context length and over everything: the medians of FIELDS and how many rows are above the gate
+    (against the map and, of the rows that have one, against the oracle)."""
     def one(group):
         if not group:
             return None
-        out = {key: ev.stats(r[key] for r in group if r.get(key) is not None) for key in FIELDS}
-        follows = [r["follow"] for r in group if r.get("follow") is not None]
-        out["n_follow_above_gate"] = sum(f >= GATE for f in follows)
+        out = {key: ev.stats(r.get(key) for r in group) for key in FIELDS}
+        for name, key in (("n_follow_above_gate", "follow"), ("n_follow_oracle_above_gate", "follow_oracle")):
+            follows = [r[key] for r in group if r.get(key) is not None]
+            out[name] = sum(f >= GATE for f in follows)
         return out
     contexts = sorted({r["context"] for r in rows}, key=str)
     return dict(by_context={c: one([r for r in rows if r["context"] == c]) for c in contexts},
@@ -109,7 +157,7 @@ def summarize(rows: list) -> dict:
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--recording", nargs="+", required=True, help="recordings of the lookback or walkback route")
+    p.add_argument("--recording", nargs="+", required=True, help="recordings of a revisit route (lookaway, return, lookback, walkback)")
     p.add_argument("--tag", default="", help="the label set and gauge the model was trained on")
     p.add_argument("--weight", default=None, help="the adapter: .npz, a run's state.pt, or a .npy")
     p.add_argument("--alpha", type=float, default=1.0, help="the condition's strength (eval_adapter.py --alpha)")
@@ -118,6 +166,9 @@ def parse_args(argv=None):
     p.add_argument("--every", type=int, default=2, help="generate every n-th chunk of the revisit")
     p.add_argument("--max-chunks", type=int, default=4, help="chunks generated per rollout")
     p.add_argument("--contexts", default="0,full", help="rolling context before the chunk, in chunks, or 'full'")
+    p.add_argument("--splat", type=int, default=SPLAT, help="how the map is drawn (revisit_map.map_view): a label lands on the cells this far around its own")
+    p.add_argument("--reduce", default=REDUCE, choices=("max", "median"), help="per cell: the nearest point, or the median of the points that land there")
+    p.add_argument("--min-views", type=int, default=MIN_VIEWS, help="a cell is the map's when points of this many first-visit latents land near it")
     p.add_argument("--gate-score", type=float, default=None, help="as train_adapter.py")
     p.add_argument("--holdout-every", type=int, default=1,
                    help="evaluate only every n-th rollout, the same ones train_adapter.py holds out")
@@ -184,7 +235,9 @@ def main(argv=None) -> int:
             chunks = chunks[:args.max_chunks]
             K = rec.ks("cpu")[0].tolist()
             ray = rm.rays(rec.lat_h, rec.lat_w, K)
-            points = np.concatenate([rm.world_points(q[k], A[k], ray) for k in range(t0)])
+            parts = [rm.world_points(q[k], A[k], ray) for k in range(t0)]
+            points = np.concatenate(parts)                              # the client's persistent map: every
+            sources = np.concatenate([np.full(len(p), k) for k, p in enumerate(parts)])   # cell a point, its latent
             ro = item["load"]()
             if item["prompt"] != prompt:
                 trainer.set_text(item["text"])
@@ -192,16 +245,24 @@ def main(argv=None) -> int:
             made = 0
             for c in chunks:
                 latents = [4 * c + j for j in range(ro.x0.shape[2])]
-                views = np.stack([rm.map_view(points, A[m], rec.lat_h, rec.lat_w, K) for m in latents])
+                views = np.stack([rm.map_view(points, A[m], rec.lat_h, rec.lat_w, K, splat=args.splat, reduce=args.reduce,
+                                              sources=sources, min_views=args.min_views) for m in latents])
                 known = torch.from_numpy(views[-1] > 0)
                 if int(known.sum()) < MIN_CELLS:
                     continue
+                ks = [oracle_latent(A, t0, A[m]) for m in latents]
+                oracle = gap = None
+                if ks[-1] is not None:             # a camera moves at most half a unit in a chunk: the last latent's oracle does for all four
+                    oracle = torch.from_numpy(np.stack([q[k if k is not None else ks[-1]] for k in ks]))
+                    gap = pose_gap(A[ks[-1]], A[latents[-1]])
                 views = torch.from_numpy(views)
                 conds = dict(zero=torch.zeros_like(ro.cond[c]), map=map_condition(views).to(device), own=ro.cond[c])
+                if oracle is not None:
+                    conds["oracle"] = sequence_condition(oracle).to(device)
                 for context in contexts:
                     label = "full" if context == full else context
                     depth, frames = {}, {}
-                    for name in ("zero", "map", "own"):
+                    for name in conds:
                         gen = torch.Generator(device=device).manual_seed(args.seed * 1000003 + si)   # the same noise
                         x0 = trainer.generate(ro, c, context, cond=conds[name], generator=gen)
                         frames[name] = ev.decode_last(x0, decoder, decoder_device, dtype)
@@ -221,6 +282,18 @@ def main(argv=None) -> int:
                                keep_unknown_rho=round(ev.corr(depth["own"][unknown], depth["zero"][unknown]), 4)
                                if int(unknown.sum()) >= MIN_CELLS else None,
                                keep_psnr_db=round(ev.psnr(frames["own"], frames["zero"]), 2))
+                    if oracle is not None:                          # against the first visit's own labels at this camera
+                        seen = oracle[-1] > 0
+                        has = seen.to(device)
+                        o = oracle[-1][seen].to(device)
+                        rho_o = {name: ev.corr(depth[name][has], o) for name in depth}
+                        row.update(map_vs_oracle=round(ev.corr(views[-1][known & seen], oracle[-1][known & seen]), 4),
+                                   base_revisit_oracle=round(ev.corr(own_last[has], o), 4),
+                                   rho_oracle_zero=round(rho_o["zero"], 4), rho_oracle_map=round(rho_o["map"], 4),
+                                   rho_oracle_oracle=round(rho_o["oracle"], 4),
+                                   follow_map_vs_oracle=round(rho_o["map"] - rho_o["zero"], 4),
+                                   follow_oracle=round(rho_o["oracle"] - rho_o["zero"], 4),
+                                   oracle_latent=ks[-1], oracle_gap_u=round(gap[0], 3))
                     if args.save_frames:
                         folder = Path(args.save_frames).expanduser() / f"{si:03d}_{item['name'].replace('/', '_')}_c{c}_{label}"
                         folder.mkdir(parents=True, exist_ok=True)
@@ -229,11 +302,18 @@ def main(argv=None) -> int:
                             Image.fromarray(ev.map_image(depth[name])).save(folder / f"depth_{name}.png")
                         Image.fromarray(ev.map_image(views[-1])).save(folder / "target_map.png")
                         Image.fromarray(ev.map_image(own_last)).save(folder / "target_own.png")
+                        if oracle is not None:
+                            Image.fromarray(ev.map_image(oracle[-1])).save(folder / "target_oracle.png")
                     records.append(row)
                     unknown_rho = row["keep_unknown_rho"]
                     print(f"{item['name']} chunk {c} {label}: {row['seconds_after_visit']} s after the first visit, cover "
                           f"{row['cover']:.3f}, base {row['base_revisit']:+.3f}, follow {row['follow']:+.3f}, "
                           f"keep {row['keep_rho']:.3f}" + (f"/{unknown_rho:.3f}" if unknown_rho is not None else "/-"), flush=True)
+                    if oracle is not None:
+                        print(f"    against the oracle (latent {ks[-1]}, {row['oracle_gap_u']:.2f} u off): the map {row['map_vs_oracle']:+.3f}, "
+                              f"the engine's own labels {row['base_revisit_oracle']:+.3f}; rho {row['rho_oracle_zero']:+.3f} -> "
+                              f"{row['rho_oracle_map']:+.3f} (map) -> {row['rho_oracle_oracle']:+.3f} (oracle): follow "
+                              f"{row['follow_map_vs_oracle']:+.3f} / {row['follow_oracle']:+.3f}", flush=True)
                 made += 1
                 si += 1
             del ro

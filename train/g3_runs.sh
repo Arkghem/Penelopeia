@@ -5,16 +5,18 @@
 #   bash bridge/pod_job.sh start d1g3 'cd ~/Penelopeia && WEIGHTS="$HOME/d1/runs/pilot4/adapter.npy $HOME/d1/runs/stageA/adapter_009600.npz" bash train/g3_runs.sh'
 #
 # The revisit routes: lookaway (stop, look 90 degrees away for 7 s, look back: the view is out of the
-# attention window and then seen again, cover near 1), return (back the way it came, still facing where it
-# was going: the view never leaves the window, the base remembers; a control), lookback (standing and
-# looking back) and walkback (walking back the way it came): in the last two a camera 22 to 26 m up sees
-# ground the first visit never reached, cover about 0.1. In the scene the adapters were trained on (the
+# attention window and then seen again, cover near 1, and the first visit stood at the revisit's camera,
+# so there is an oracle), return (back the way it came, still facing where it was going: the view never
+# leaves the window, the base remembers; a control), lookback (standing and looking back) and walkback
+# (walking back the way it came): in the last two a camera 22 to 26 m up sees ground the first visit never
+# reached, the map reaches 4 to 15 per cent of the revisit (train/g3_maps.py, labels only), too little to
+# read: not in the default sets, still there by name. In the scene the adapters were trained on (the
 # wall: the trainer's held-out rollouts) and in the one nothing was trained on (stonehenge: every second
 # rollout). The _all sets are every rollout of a wall recording, the ones training saw too: the wall has
 # only two held-out rollouts a recording, too few to read.
-# the ones training saw too: the wall has only two held-out rollouts a recording, too few to read.
 # One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
 # evaluations that are already there; FRAMES=1 keeps the frames and depth maps (about 40 MB a rollout).
+# MAPS=1 reads the maps first, labels only and no model (train/g3_maps.py): ~/d1/eval/g3maps_<set>.json.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 . ~/lingbot-world-v2-realtime/.venv/bin/activate
@@ -24,10 +26,11 @@ R=~/d1/recordings
 EVAL=${EVAL:-$HOME/d1/eval}
 GPU=${GPU:-0}
 WEIGHTS=${WEIGHTS:-$HOME/d1/runs/pilot4/adapter.npy}
-SETS=${SETS:-"stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback wall_return_all"}
+SETS=${SETS:-"stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return"}
 FRAMES=${FRAMES:-0}
 SKIP=${SKIP:-1}
 GATE=${GATE:-0.6}
+MAPS=${MAPS:-0}
 declare -A RECORDINGS=(
   [wall_lookback]="$R/wall_lookback_s106 $R/wall_lookback_s118 --holdout-every 6"
   [wall_walkback]="$R/wall_walkback_s125 --holdout-every 6"
@@ -42,6 +45,14 @@ declare -A RECORDINGS=(
 )
 mkdir -p "$EVAL"
 echo "G3 on GPU $GPU: weights $WEIGHTS, sets $SETS  ($(date -u +%H:%M:%S))"
+
+if [ "$MAPS" = 1 ]; then
+  for name in $SETS; do
+    python train/g3_maps.py --recording ${RECORDINGS[$name]} --tag _metric --gate-score "$GATE" \
+        --out "$EVAL/g3maps_$name.json" > "$EVAL/g3maps_$name.log" 2>&1
+    echo "  g3maps_$name: exit $?  ($(date -u +%H:%M:%S))"
+  done
+fi
 
 for weight in $WEIGHTS; do
   w=$(basename "$weight"); w=${w%.npy}; w=${w%.npz}
