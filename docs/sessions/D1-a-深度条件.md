@@ -132,9 +132,17 @@ bash bridge/pod_job.sh start d1depth3 'cd ~/Penelopeia && DEVICES=3 bash train/l
 bash bridge/pod_job.sh start d1g0c 'cd ~/Penelopeia && METRIC_GPU=3 RELATIVE_GPU=3 PATTERN="*_s12[2-7]" bash train/calibrate_dataset.sh'   # 定标，只做新录的
 ```
 
-第一遍（09:38）三个录制都是退出码 127：`record_dataset.sh` 里没有激活 venv，第一回录整个数据集时是在任务的命令行里激活的。补上以后重来。
+第一遍（09:38）三个录制都是退出码 127：`record_dataset.sh` 里没有激活 venv，第一回录整个数据集时是在任务的命令行里激活的。补上以后重来（09:52 到 10:18）。
 
-“走回去”也不行：相机离地 25 米，只看得见 47 u 以外的地面，转过来以后看的是起点后面的地，第一遍从来没见过。能重叠的是“走过去、倒着退回来、朝向不变”（`return` 路线），所以又加了两个录制。
+“走回去”也不行：相机离地 25 米，只看得见 47 u 以外的地面，转过来以后看的是起点后面的地，第一遍从来没见过。图能盖满的是“走过去、倒着退回来、朝向不变”（`return` 路线），所以又加了两个录制。可是它不是回访：朝向不变地退，画面一直在注意力的窗口里，第一次跑 G3（10:32）头几行里原模型自己回访的 ρ 就是 0.88 到 0.94。于是第三条路线：
+
+```bash
+bash bridge/pod_job.sh start d1record4 'cd ~/Penelopeia && DEVICES=3 bash train/record_dataset.sh'        # 巨石阵 看开再回头看 s128、长城 看开再回头看 s129（lookaway：走 8 秒、看开 90 度、停 3 秒、看回来）
+bash bridge/pod_job.sh start d1depth4 'cd ~/Penelopeia && DEVICES=3 bash train/label_dataset.sh'
+bash bridge/pod_job.sh start d1g0d 'cd ~/Penelopeia && METRIC_GPU=3 RELATIVE_GPU=3 PATTERN="*_s12[89]" bash train/calibrate_dataset.sh'
+```
+
+五个回访录制的定标（公制那套，残差 0.6 以下进训练和评测）：巨石阵回头 11 段全过（残差 0.30 到 0.38，0.55 到 0.73 米每 u），巨石阵走回去 11 段全过（0.37 到 0.56），长城走回去 10 段过（0.29 到 0.70，0.21 到 0.94 米每 u，散得开），巨石阵倒退 11 段全过（0.24 到 0.53），长城倒退 9 段过（0.32 到 0.66）。
 
 ## 要记的数和它们在哪
 
