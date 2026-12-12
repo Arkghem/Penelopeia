@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Small-model tests for the depth adapter: everything the design promises, checked on a random-init DiT of
+about 100k parameters on the CPU (engine_lite.TINY). Nothing here needs a GPU or the real checkpoint:
+
+    python3 -m unittest discover -s train -v
+"""
+from __future__ import annotations
+
+import json
+import random
+import tempfile
+import unittest
+import warnings
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+warnings.filterwarnings("ignore", message="CUDA is not available")   # the engine's autocast('cuda') on a CPU
+
+from depth_adapter import (DEPTH_CHANNELS, Q_MAX, DepthAdapter, depth_channels, sequence_condition,
+                           to_latent_grid, zero_region)
+from engine_lite import dit_forward, init_text, make_caches, plucker, tiny_model
+
+LAT_H, LAT_W, F = 4, 6, 4          # latents per chunk; the grid is small so a forward takes milliseconds
+IMG_H, IMG_W = LAT_H * 8, LAT_W * 8
+
+
+class Rig:
+    """One tiny model and three chunks of inputs, plus caches filled chunk by chunk the way the engine does."""
+
+    def __init__(self, seed=0):
+        self.m = tiny_model().eval().requires_grad_(False)
+        g = torch.Generator().manual_seed(seed + 100)
+        self.frame_seqlen = LAT_H * LAT_W // 4
+        self.kv_size = self.frame_seqlen * self.m.local_attn_size
+        self.context = torch.randn(self.m.text_len, self.m.text_dim, generator=g)
+        rel = torch.eye(4).repeat(F, 1, 1)
+        rel[1:, 2, 3] = 0.5                                   # the camera walks forward at half speed
+        Ks = torch.tensor([[30.0, 30.0, 24.0, 16.0]]).repeat(F, 1)
+        self.cond = {"c2ws_plucker_emb": plucker(rel, Ks, IMG_H, IMG_W, LAT_H, LAT_W)}
+        self.x = [torch.randn(16, F, LAT_H, LAT_W, generator=g) for _ in range(3)]   # "clean" latents
+        self.y = [torch.randn(20, F, LAT_H, LAT_W, generator=g) for _ in range(3)]
+        self.t = torch.tensor([500])
+        self.t_zero = torch.tensor([0])
+
+    def caches(self):
+        kv, cross = make_caches(self.m, self.kv_size)
+        init_text(self.m, self.context, cross)
+        return kv, cross
+
+    def fill(self, model, kv, cross, upto):
+        """Write the clean latents of chunks 0..upto-1 into the cache with the engine's t=0 forward, no grad."""
+        with torch.no_grad():
+            for c in range(upto):
+                self.run(model, c, kv, cross, t=self.t_zero)
+
+    def run(self, model, c, kv, cross, t=None):
+        return dit_forward(model, self.x[c], self.t if t is None else t, self.context, self.y[c], self.cond, kv,
+                           cross, c * F * self.frame_seqlen, self.kv_size)
+
+    def base_output(self, c=1, upto=1):
+        kv, cross = self.caches()
+        self.fill(self.m, kv, cross, upto)
+        with torch.no_grad():
+            return self.run(self.m, c, kv, cross)
+
+
+def random_depth_weights(adapter, seed=3):
+    with torch.no_grad():
+        adapter.depth_weight.copy_(
+            torch.randn(adapter.depth_weight.shape, generator=torch.Generator().manual_seed(seed)) * 0.5)
+    return adapter
+
+
+def some_depth(seed=5):
+    """Inverse depth at the latent grid for one chunk: sky in the top rows, ground below."""
+    q = torch.rand(F, LAT_H, LAT_W, generator=torch.Generator().manual_seed(seed)) * 0.6
+    q[:, :2] = 0.0
+    return q
+
+
+def conditioned(adapter, rg, q, c=1, upto=1, scale=1.0):
+    """Chunk c predicted with chunks 0..upto-1 in its cache. The context chunks are written with no depth
+    condition, the predicted chunk with q."""
+    adapter.scale = scale
+    kv, cross = rg.caches()
+    adapter.set_condition(NO_INFORMATION)
+    rg.fill(adapter, kv, cross, upto)
+    adapter.set_depth(q)
+    return rg.run(adapter, c, kv, cross)
+
+
+NO_INFORMATION = torch.zeros(DEPTH_CHANNELS, F, LAT_H, LAT_W)   # all four channels zero: "nothing is known here"
+
+
+class TestAdapter(unittest.TestCase):
+
+    def setUp(self):
+        self.rg = Rig()
+
+    def test_starts_at_the_base_model(self):
+        rg = self.rg
+        adapter = DepthAdapter(rg.m)
+        self.assertEqual(tuple(adapter.depth_weight.shape), (rg.m.dim, DEPTH_CHANNELS, 1, 2, 2))
+        self.assertIsNone(adapter.base.patch_embedding.depth_conv.bias)
+        self.assertEqual(adapter.depth_weight.count_nonzero().item(), 0)
+        self.assertTrue(torch.equal(conditioned(adapter, rg, some_depth()), rg.base_output()))
+
+    def test_no_information_is_the_base_model_whatever_the_weights(self):
+        rg = self.rg
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        adapter.set_condition(NO_INFORMATION)
+        kv, cross = rg.caches()
+        rg.fill(adapter, kv, cross, 1)
+        expected = rg.base_output()
+        self.assertEqual((rg.run(adapter, 1, kv, cross) - expected).abs().max().item(), 0.0)
+        adapter.clear()                       # no condition set at all: the call goes straight through
+        kv, cross = rg.caches()
+        rg.fill(adapter, kv, cross, 1)
+        self.assertTrue(torch.equal(rg.run(adapter, 1, kv, cross), expected))
+
+    def test_zero_inverse_depth_is_not_no_information(self):
+        """q = 0 everywhere says "everything is sky, infinitely far": the sky channel is 1. That is a
+        statement, and with trained-looking weights it moves the output; a place the client's map has never
+        reached must be sent as NO_INFORMATION instead."""
+        rg = self.rg
+        base = rg.base_output()
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        all_sky = sequence_condition(torch.zeros(F, LAT_H, LAT_W))
+        self.assertTrue(torch.equal(all_sky[1], torch.ones(F, LAT_H, LAT_W)))
+        self.assertFalse(torch.equal(conditioned(adapter, rg, torch.zeros(F, LAT_H, LAT_W)), base))
+
+    def test_scale_zero_is_the_base_model(self):
+        rg = self.rg
+        base = rg.base_output()
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        self.assertTrue(torch.equal(conditioned(adapter, rg, some_depth(), scale=0.0), base))
+        one = conditioned(adapter, rg, some_depth(), scale=1.0)
+        two = conditioned(adapter, rg, some_depth(), scale=2.0)
+        self.assertFalse(torch.equal(one, base))
+        self.assertFalse(torch.equal(two, one))      # the network's response to the term is not linear in it
+
+    def test_gradient_lands_on_the_depth_weights_only(self):
+        rg = self.rg
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        out = conditioned(adapter, rg, some_depth(), c=2, upto=2)    # a cache that already rolled once
+        out.square().mean().backward()
+        grad = adapter.depth_weight.grad
+        self.assertIsNotNone(grad)
+        self.assertTrue(bool(torch.isfinite(grad).all()))
+        self.assertGreater(grad.abs().sum().item(), 0.0)
+        self.assertEqual(sum(p.grad is not None for p in adapter.parameters()), 1)
+        self.assertEqual([p is adapter.depth_weight for p in adapter.trainable_parameters()], [True])
+
+    def test_split_convolution_equals_one_widened_convolution(self):
+        rg = self.rg
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        out = conditioned(adapter, rg, some_depth())
+        weight, bias = adapter.widened_weights()
+        self.assertEqual(tuple(weight.shape), (rg.m.dim, 36 + DEPTH_CHANNELS, 1, 2, 2))
+        wide = nn.Conv3d(weight.shape[1], weight.shape[0], kernel_size=(1, 2, 2), stride=(1, 2, 2))
+        with torch.no_grad():
+            wide.weight.copy_(weight)
+            wide.bias.copy_(bias)
+        base = adapter.restore()
+        base.patch_embedding = wide
+        depth = sequence_condition(some_depth())
+        kv, cross = rg.caches()
+        with torch.no_grad():                 # the widened convolution takes 40 channels for every chunk
+            dit_forward(base, rg.x[0], rg.t_zero, rg.context, torch.cat([rg.y[0], NO_INFORMATION], dim=0),
+                        rg.cond, kv, cross, 0, rg.kv_size)
+            expected = dit_forward(base, rg.x[1], rg.t, rg.context, torch.cat([rg.y[1], depth], dim=0), rg.cond,
+                                   kv, cross, F * rg.frame_seqlen, rg.kv_size)
+        self.assertTrue(torch.allclose(out, expected, rtol=1e-4, atol=1e-6))
+
+    def test_save_and_load_round_trip(self):
+        rg = self.rg
+        adapter = random_depth_weights(DepthAdapter(rg.m))
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "adapter.npz"
+            adapter.save(path, source="unit test")
+            with np.load(path) as data:
+                self.assertEqual(set(data.files), {"weight", "meta"})
+                self.assertEqual(data["weight"].dtype, np.float32)
+                self.assertEqual(data["weight"].size, rg.m.dim * DEPTH_CHANNELS * 4)
+                meta = json.loads(str(data["meta"]))
+            self.assertEqual((meta["channels"], meta["q_max"]), (DEPTH_CHANNELS, Q_MAX))
+            self.assertIn("CC BY-NC-SA", meta["licence"])
+            other = DepthAdapter(Rig().m)    # same seed, so the same base weights; a fresh adapter is zero
+            self.assertEqual(other.depth_weight.count_nonzero().item(), 0)
+            self.assertEqual(other.load(path)["source"], "unit test")
+            self.assertTrue(torch.equal(other.depth_weight, adapter.depth_weight))
+            with self.assertRaises(ValueError):
+                DepthAdapter(Rig().m, channels=2).load(path)
+
+    def test_everything_else_is_looked_up_on_the_engine_model(self):
+        rg = self.rg
+        adapter = DepthAdapter(rg.m)
+        self.assertEqual(adapter.num_layers, rg.m.num_layers)
+        self.assertIs(adapter.init_crossattn_cache.__self__, rg.m)
+        kv, cross = rg.caches()
+        adapter.init_crossattn_cache([rg.context], cross)
+        self.assertEqual(int(cross[0]["is_init"]), 1)
+        self.assertIs(adapter.restore(), rg.m)
+        self.assertIsInstance(rg.m.patch_embedding, nn.Conv3d)
+        with self.assertRaises(AttributeError):
+            adapter.no_such_attribute
+
+    def test_y_is_accepted_by_keyword_and_as_the_fifth_argument(self):
+        rg = self.rg
+        adapter = random_depth_weights(DepthAdapter(rg.m)).set_depth(some_depth())
+
+        def call(y_positional):
+            kv, cross = rg.caches()
+            rg.fill(adapter, kv, cross, 1)
+            fs = rg.frame_seqlen
+            rest = dict(dit_cond_dict=rg.cond, kv_cache=kv, crossattn_cache=cross, current_start=F * fs,
+                        max_attention_size=rg.kv_size, frame_seqlen=fs, cross_attn_first_call=False, cam_cache=None)
+            if y_positional:
+                return adapter([rg.x[1]], rg.t, [rg.context], F * fs, [rg.y[1]], **rest)[0]
+            return adapter(x=[rg.x[1]], t=rg.t, context=[rg.context], seq_len=F * fs, y=[rg.y[1]], **rest)[0]
+
+        by_keyword = call(False)
+        self.assertTrue(torch.equal(call(True), by_keyword))
+        self.assertFalse(torch.equal(by_keyword, rg.base_output()))
+
+    def test_learns_a_target_it_can_represent(self):
+        """The base model with patch_embedding's bias moved. The condition is constant, so the depth weights
+        only have to become that bias; it is the smallest end-to-end check of the training path: fill the
+        cache, forward, backward through the in-place cache writes, Adam step."""
+        rg = Rig(seed=1)
+        with torch.no_grad():
+            before = rg.base_output()
+            bias = rg.m.patch_embedding.bias
+            delta = torch.randn(bias.shape, generator=torch.Generator().manual_seed(7)) * 0.5
+            bias.add_(delta)
+            target = rg.base_output()
+            bias.sub_(delta)
+        adapter = DepthAdapter(rg.m)
+        cond = torch.zeros(DEPTH_CHANNELS, F, LAT_H, LAT_W)
+        cond[0] = 1.0
+        adapter.set_condition(cond)
+        opt = torch.optim.Adam(adapter.trainable_parameters(), lr=5e-2)
+        losses = []
+        for _ in range(300):
+            kv, cross = rg.caches()
+            rg.fill(adapter, kv, cross, 1)
+            loss = (rg.run(adapter, 1, kv, cross) - target).square().mean()
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            losses.append(loss.item())
+        initial = (before - target).square().mean().item()
+        self.assertLess(losses[-1], 0.01 * initial, f"loss {losses[0]:.4g} -> {losses[-1]:.4g}, "
+                                                    f"distance before training {initial:.4g}")
+        self.assertTrue(all(p.grad is None for n, p in adapter.named_parameters()
+                            if n != "base.patch_embedding.depth_conv.weight"))
+
+
+class TestDepthFunctions(unittest.TestCase):
+
+    def test_latent_grid_is_the_box_average(self):
+        tile = torch.arange(64.0).remainder(9.0).reshape(8, 8)
+        q = tile.repeat(58, 104)                                        # the same 8x8 pattern in every cell
+        grid = to_latent_grid(q)
+        self.assertEqual(tuple(grid.shape), (58, 104))
+        self.assertTrue(torch.allclose(grid, torch.full((58, 104), tile.mean().item()), atol=1e-5))
+        ramp = torch.arange(16.0).reshape(4, 4) / 15.0
+        self.assertTrue(torch.allclose(to_latent_grid(ramp, factor=4), torch.full((1, 1), 0.5)))
+        with self.assertRaises(ValueError):
+            to_latent_grid(torch.zeros(463, 832))
+
+    def test_channels_from_inverse_depth(self):
+        q = torch.zeros(2, 4)
+        q[:, 2:] = 0.5                        # a vertical step: far (sky) on the left, near on the right
+        ch = depth_channels(q)
+        self.assertEqual(tuple(ch.shape), (4, 2, 4))
+        self.assertTrue(torch.equal(ch[0], q))
+        self.assertTrue(torch.equal(ch[1, 0], torch.tensor([1.0, 1.0, 0.0, 0.0])))
+        self.assertTrue(torch.equal(ch[2, 0], torch.tensor([0.0, 0.5, 0.0, 0.0])))    # |dq/du|, edge replicated
+        self.assertTrue(torch.equal(ch[3], torch.zeros(2, 4)))                        # |dq/dv|: nothing varies
+        self.assertTrue(torch.equal(depth_channels(torch.full((2, 2), Q_MAX + 1.0))[0], torch.full((2, 2), Q_MAX)))
+        self.assertTrue(torch.equal(depth_channels(torch.full((2, 2), -1.0))[0], torch.zeros(2, 2)))
+
+    def test_sequence_condition_is_laid_out_like_y(self):
+        cond = sequence_condition(torch.rand(F, LAT_H, LAT_W))
+        self.assertEqual(tuple(cond.shape), (DEPTH_CHANNELS, F, LAT_H, LAT_W))
+        self.assertEqual(tuple(depth_channels(torch.rand(2, LAT_H, LAT_W)).shape), (2, 4, LAT_H, LAT_W))
+
+    def test_zero_region_zeroes_one_region_on_every_frame_and_nothing_else(self):
+        cond = sequence_condition(torch.rand(F, LAT_H, LAT_W) + 0.1)     # nothing is zero going in
+        before = cond.clone()
+        out = zero_region(cond, random.Random(4))
+        self.assertTrue(torch.equal(cond, before))                       # the input is not modified
+        changed = (out != cond).any(dim=0).any(dim=0)                     # [H, W]: the same cells on every frame
+        self.assertTrue(bool(changed.any()))
+        self.assertLess(changed.sum().item(), LAT_H * LAT_W)
+        self.assertTrue(bool((out == 0).all(dim=0).all(dim=0)[changed].all()))
+        self.assertTrue(torch.equal(out[..., ~changed], cond[..., ~changed]))
+        sizes = {(zero_region(cond, random.Random(s)) != cond).any(dim=0).any(dim=0).sum().item() for s in range(30)}
+        self.assertGreater(len(sizes), 3)                                 # sectors and rectangles of many sizes
+
+    def test_refuses_what_it_cannot_wrap(self):
+        m = tiny_model()
+        adapter = DepthAdapter(m)
+        with self.assertRaises(TypeError):
+            DepthAdapter(m)                    # already carrying an adapter
+        with self.assertRaises(ValueError):
+            adapter.set_condition(torch.zeros(DEPTH_CHANNELS + 1, F, LAT_H, LAT_W))
+
+
+if __name__ == "__main__":
+    unittest.main()
