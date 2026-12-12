@@ -1,0 +1,518 @@
+== alley_forward_s103 tag '_metric': 0 of 11 pass the gate; a median 0.205 (p10 0.106, p90 0.411), over the fitted ones
+  r0: a 1.919 score 0.788 control 2.878 motion 5.5 px rise 0.014 height 9.402 u ok 0 
+  r1: a 0.02264 score 1.000 control 1.235 motion 4.9 px rise 0.000 height 711.6 u ok 0 
+  r2: a 0.3855 score 0.881 control 1.826 motion 3.9 px rise 0.003 height 48.52 u ok 0 
+  r3: a 0.1385 score 0.941 control 2.241 motion 3.1 px rise 0.002 height 128.9 u ok 0 
+  r4: a 0.363 score 0.747 control 2.176 motion 4.1 px rise 0.007 height 52.36 u ok 0 
+  r5: a 0.2047 score 0.902 control 1.976 motion 4.2 px rise 0.005 height 88.31 u ok 0 
+  r6: a 0.14 score 0.925 control 3.114 motion 2.4 px rise 0.003 height 150.6 u ok 0 
+  r7: a 0.2421 score 0.878 control 2.111 motion 3.7 px rise 0.007 height 74.94 u ok 0 
+  r8: a 0.1061 score 0.964 control 2.400 motion 2.8 px rise 0.001 height 171.2 u ok 0 
+  r9: a 0.198 score 0.939 control 1.399 motion 3.9 px rise 0.002 height 95.1 u ok 0 
+  r10: a 0.4108 score 0.835 control 1.400 motion 4.4 px rise 0.005 height 44.72 u ok 0 
+== alley_lookback_s111 tag '_metric': 0 of 11 pass the gate; a median 0.481 (p10 0.00521, p90 0.943), over the fitted ones
+  r0: a 0.5895 score 0.714 control 3.464 motion 5.4 px rise 0.008 height 31.23 u ok 0 turn x1.0 (unexplained 0.165 of 11.3 deg, 17 pairs)
+  r1: a 0.9429 score 0.937 control inf motion 11.6 px rise 0.006 height 19.78 u ok 0 turn x0.9 (unexplained 0.151 of 11.3 deg, 16 pairs)
+  r2: a 0.308 score 0.928 control 2.687 motion 4.3 px rise 0.003 height 60.04 u ok 0 turn x0.2 (unexplained 0.614 of 11.3 deg, 17 pairs)
+  r3: a 0.4806 score 0.866 control inf motion 3.6 px rise 0.010 height 35.57 u ok 0 turn x0.9 (unexplained 0.214 of 11.3 deg, 17 pairs)
+  r4: a 0.1043 score 1.081 control 2.335 motion 5.5 px rise 0.000 height 170.5 u ok 0 turn x0.9 (unexplained 0.239 of 11.3 deg, 16 pairs)
+  r5: a 0.501 score 0.990 control inf motion 10.1 px rise 0.003 height 35.56 u ok 0 turn x1.0 (unexplained 0.403 of 11.3 deg, 16 pairs)
+  r6: refused: no scale fits: the depth and the motion do not agree at any scale
+  r7: a 0.005214 score 1.011 control inf motion 13.0 px rise 0.000 height 3479 u ok 0 turn x0.5 (unexplained 0.512 of 11.3 deg, 16 pairs)
+  r8: a 0.004796 score 1.028 control inf motion 12.2 px rise 0.000 height 3599 u ok 0 turn x0.9 (unexplained 0.164 of 11.3 deg, 16 pairs)
+  r9: a 0.2103 score 0.955 control inf motion 4.3 px rise 0.003 height 85.69 u ok 0 turn x1.1 (unexplained 0.194 of 11.3 deg, 16 pairs)
+  r10: a 0.5114 score 0.913 control 1.082 motion 6.7 px rise 0.005 height 38.12 u ok 0 turn x0.9 (unexplained 0.498 of 11.3 deg, 16 pairs)
+== alley_sweep_s115 tag '_metric': 0 of 11 pass the gate; a median 3.73 (p10 1.95, p90 4.32), over the fitted ones
+  r0: a 3.618 score 1.390 control 3.372 motion 8.3 px rise 0.095 height 4.571 u ok 0 
+  r1: a 4.144 score 1.886 control inf motion 8.2 px rise 0.123 height 4.048 u ok 0 
+  r2: a 4.292 score 2.233 control inf motion 8.0 px rise 0.093 height 3.905 u ok 0 
+  r3: a 4.753 score 1.490 control inf motion 12.0 px rise 0.092 height 3.621 u ok 0 
+  r4: a 4.315 score 1.668 control 2.892 motion 8.0 px rise 0.266 height 3.922 u ok 0 
+  r5: a 1.792 score 1.116 control 2.346 motion 15.8 px rise 0.013 height 9.291 u ok 0 
+  r6: a 1.955 score 1.503 control 3.168 motion 11.2 px rise 0.073 height 8.549 u ok 0 
+  r7: a 3.738 score 1.826 control 2.152 motion 9.6 px rise 0.169 height 4.372 u ok 0 
+  r8: a 3.731 score 1.822 control 2.040 motion 10.2 px rise 0.115 height 4.459 u ok 0 
+  r9: a 2.684 score 2.097 control 2.315 motion 8.5 px rise 0.124 height 6.352 u ok 0 
+  r10: a 2.909 score 1.137 control 1.573 motion 12.0 px rise 0.041 height 6.021 u ok 0 
+== alley_turn_s107 tag '_metric': 0 of 11 pass the gate; a median 3.62 (p10 2.76, p90 4.62), over the fitted ones
+  r0: a 2.278 score 0.402 control 2.428 motion 13.2 px rise 0.029 height 7.132 u ok 0 
+  r1: a 3.368 score 1.135 control 2.513 motion 11.6 px rise 0.105 height 4.716 u ok 0 
+  r2: a 4.593 score 1.329 control inf motion 10.2 px rise 0.252 height 3.474 u ok 0 
+  r3: a 3.328 score 1.753 control 3.089 motion 8.6 px rise 0.166 height 4.732 u ok 0 
+  r4: a 3.757 score 1.884 control 2.245 motion 9.4 px rise 0.089 height 4.174 u ok 0 
+  r5: a 3.082 score 1.299 control 3.329 motion 10.8 px rise 0.036 height 5.188 u ok 0 
+  r6: a 4.811 score 2.317 control inf motion 6.5 px rise 0.154 height 3.316 u ok 0 
+  r7: a 4.622 score 1.244 control inf motion 8.6 px rise 0.235 height 3.52 u ok 0 
+  r8: a 2.763 score 1.456 control 2.778 motion 10.4 px rise 0.027 height 5.782 u ok 0 
+  r9: a 3.62 score 1.199 control 2.092 motion 9.6 px rise 0.186 height 4.368 u ok 0 
+  r10: a 4.192 score 1.620 control 2.140 motion 8.1 px rise 0.036 height 3.729 u ok 0 
+== castle_forward_s104 tag '_metric': 0 of 11 pass the gate; a median 0.118 (p10 0.0679, p90 0.294), over the fitted ones
+  r0: a 0.3677 score 0.946 control 1.685 motion 4.5 px rise 0.002 height 51.88 u ok 0 
+  r1: a 0.1088 score 0.974 control 1.584 motion 3.5 px rise 0.000 height 140.2 u ok 0 
+  r2: a 0.08223 score 0.965 control 1.879 motion 3.1 px rise 0.002 height 183.1 u ok 0 
+  r3: a 0.2243 score 0.885 control 1.381 motion 3.7 px rise 0.007 height 72.94 u ok 0 
+  r4: a 0.2945 score 0.941 control 1.299 motion 3.7 px rise 0.003 height 57.95 u ok 0 
+  r5: a 0.1409 score 0.941 control 1.371 motion 3.3 px rise 0.002 height 127.5 u ok 0 
+  r6: a 0.06967 score 0.995 control 1.645 motion 3.0 px rise 0.000 height 239.2 u ok 0 
+  r7: a 0.1848 score 0.953 control 1.338 motion 3.5 px rise 0.003 height 88.9 u ok 0 
+  r8: a 0.06786 score 0.994 control 1.841 motion 3.7 px rise 0.000 height 240.7 u ok 0 
+  r9: a 0.1184 score 0.934 control 2.325 motion 2.8 px rise 0.002 height 134.8 u ok 0 
+  r10: a 0.01885 score 1.005 control 1.366 motion 2.6 px rise 0.000 height 860.8 u ok 0 
+== castle_sweep_s112 tag '_metric': 0 of 11 pass the gate; a median 3.91 (p10 3.32, p90 4.58), over the fitted ones
+  r0: a 4.734 score 4.266 control 5.933 motion 3.8 px rise 0.283 height 3.865 u ok 0 
+  r1: a 3.905 score 4.301 control 7.777 motion 3.9 px rise 0.292 height 4.258 u ok 0 
+  r2: a 3.813 score 4.526 control inf motion 3.9 px rise 0.929 height 4.196 u ok 0 
+  r3: a 3.828 score 4.109 control 6.939 motion 3.6 px rise 0.631 height 4.473 u ok 0 
+  r4: a 4.582 score 4.885 control inf motion 3.9 px rise 0.028 height 3.67 u ok 0 
+  r5: a 3.53 score 3.430 control 4.993 motion 4.6 px rise 0.372 height 4.632 u ok 0 
+  r6: a 3.319 score 4.455 control 8.752 motion 3.7 px rise 0.536 height 5.03 u ok 0 
+  r7: a 4.449 score 3.115 control inf motion 5.1 px rise 0.137 height 3.687 u ok 0 
+  r8: a 4.051 score 4.009 control 6.858 motion 3.9 px rise 0.407 height 4.054 u ok 0 
+  r9: a 4.501 score 4.460 control 6.775 motion 3.6 px rise 0.408 height 3.642 u ok 0 
+  r10: a 2.929 score 3.027 control 4.597 motion 4.3 px rise 0.240 height 5.421 u ok 0 
+== dragon_forward_s108 tag '_metric': 0 of 11 pass the gate; a median 0.12 (p10 0.0374, p90 0.165), over the fitted ones
+  r0: a 0.4398 score 0.738 control 1.479 motion 3.0 px rise 0.011 height 40.42 u ok 0 
+  r1: a 0.03195 score 0.975 control 1.581 motion 2.5 px rise 0.001 height 497.5 u ok 0 
+  r2: a 0.1203 score 0.945 control 1.213 motion 2.3 px rise 0.003 height 141.6 u ok 0 
+  r3: a 0.1464 score 0.831 control 3.294 motion 2.8 px rise 0.008 height 105.7 u ok 0 
+  r4: a 0.159 score 0.931 control 1.521 motion 2.6 px rise 0.002 height 115.7 u ok 0 
+  r5: a 0.1246 score 0.961 control 1.648 motion 3.0 px rise 0.004 height 130.4 u ok 0 
+  r6: a 0.1049 score 0.960 control 1.917 motion 2.2 px rise 0.003 height 161.6 u ok 0 
+  r7: a 0.03742 score 0.983 control 1.488 motion 2.3 px rise 0.003 height 435.4 u ok 0 
+  r8: a 0.1154 score 0.908 control 2.295 motion 2.5 px rise 0.004 height 145 u ok 0 
+  r9: a 0.1651 score 0.923 control 1.793 motion 2.7 px rise 0.002 height 101 u ok 0 
+  r10: a 0.03767 score 0.984 control 2.027 motion 2.0 px rise 0.001 height 454.9 u ok 0 
+== dragon_sweep_s116 tag '_metric': 0 of 11 pass the gate; a median 3.13 (p10 2.75, p90 4.13), over the fitted ones
+  r0: a 2.748 score 5.554 control 7.164 motion 2.9 px rise 0.237 height 6.1 u ok 0 
+  r1: a 2.942 score 6.886 control 9.300 motion 2.1 px rise 2.207 height 5.418 u ok 0 
+  r2: a 3.125 score 5.668 control 8.391 motion 2.8 px rise 1.132 height 4.798 u ok 0 
+  r3: a 3.045 score 8.370 control 7.425 motion 3.0 px rise 0.725 height 4.705 u ok 0 
+  r4: a 3.081 score 8.093 control 7.970 motion 2.2 px rise 1.335 height 5.069 u ok 0 
+  r5: a 4.151 score 9.480 control 10.101 motion 2.0 px rise 0.204 height 3.796 u ok 0 
+  r6: a 2.639 score 3.893 control 8.088 motion 2.9 px rise 1.614 height 5.55 u ok 0 
+  r7: a 3.763 score 11.741 control inf motion 1.7 px rise 1.471 height 4.329 u ok 0 
+  r8: a 4.13 score 8.793 control 12.571 motion 2.2 px rise 0.601 height 4.112 u ok 0 
+  r9: a 3.25 score 8.719 control 12.036 motion 1.9 px rise 1.370 height 4.561 u ok 0 
+  r10: a 3.655 score 10.343 control inf motion 1.9 px rise 0.412 height 3.979 u ok 0 
+== lake_forward_s101 tag '_metric': 0 of 11 pass the gate; a median 0.09 (p10 0.0819, p90 0.141), over the fitted ones
+  r0: a 0.0824 score 0.848 control 4.124 motion 0.7 px rise 0.003 height 513.6 u ok 0 
+  r1: a 0.07985 score 0.858 control 5.849 motion 0.9 px rise 0.006 height 514.1 u ok 0 
+  r2: a 0.09004 score 0.861 control 3.161 motion 1.1 px rise 0.001 height 467.4 u ok 0 
+  r3: a 0.141 score 0.787 control 2.629 motion 1.0 px rise 0.008 height 287.5 u ok 0 
+  r4: a 0.1224 score 0.867 control 2.859 motion 1.0 px rise 0.004 height 337 u ok 0 
+  r5: a 0.08186 score 0.869 control 3.216 motion 0.9 px rise 0.008 height 506.2 u ok 0 
+  r6: a 0.08569 score 0.860 control 3.002 motion 0.8 px rise 0.006 height 483.3 u ok 0 
+  r7: a 0.1309 score 0.836 control 2.330 motion 1.0 px rise 0.006 height 315.9 u ok 0 
+  r8: a 0.1401 score 0.808 control 4.115 motion 1.1 px rise 0.008 height 287 u ok 0 
+  r9: a 0.08204 score 0.867 control 2.879 motion 0.9 px rise 0.009 height 508.5 u ok 0 
+  r10: a 0.4503 score 0.725 control 2.955 motion 1.0 px rise 0.021 height 96.39 u ok 0 
+== lake_forward_s117 tag '_metric': 0 of 11 pass the gate; a median 0.0837 (p10 0.0475, p90 0.162), over the fitted ones
+  r0: a 0.01527 score 0.966 control 5.879 motion 0.2 px rise 0.002 height 2796 u ok 0 
+  r1: a 0.08565 score 0.880 control 4.265 motion 0.9 px rise 0.009 height 485.1 u ok 0 
+  r2: a 0.04753 score 0.970 control 3.242 motion 0.8 px rise 0.001 height 912 u ok 0 
+  r3: a 0.07482 score 0.915 control 4.948 motion 0.8 px rise 0.003 height 567.8 u ok 0 
+  r4: a 0.159 score 0.804 control 2.844 motion 1.2 px rise 0.007 height 261.1 u ok 0 
+  r5: a 0.1323 score 0.830 control 3.239 motion 1.0 px rise 0.006 height 319.9 u ok 0 
+  r6: a 0.0643 score 0.930 control 5.086 motion 0.8 px rise 0.003 height 650.6 u ok 0 
+  r7: a 0.08367 score 0.905 control 3.179 motion 0.9 px rise 0.007 height 498.5 u ok 0 
+  r8: a 0.07719 score 0.886 control 3.468 motion 0.9 px rise 0.004 height 540.5 u ok 0 
+  r9: a 0.1626 score 0.836 control 3.870 motion 1.4 px rise 0.008 height 261.2 u ok 0 
+  r10: a 0.1619 score 0.857 control 2.875 motion 1.1 px rise 0.004 height 267.3 u ok 0 
+== lake_lookback_s109 tag '_metric': 0 of 11 pass the gate; a median 0.536 (p10 0.0896, p90 0.642), over the fitted ones
+  r0: a 0.06581 score 0.860 control 4.777 motion 0.3 px rise 0.006 height 643 u ok 0 turn x0.8 (unexplained 0.181 of 11.3 deg, 17 pairs)
+  r1: a 0.6403 score 0.767 control inf motion 1.2 px rise 0.019 height 45.7 u ok 0 turn x0.7 (unexplained 0.165 of 11.3 deg, 17 pairs)
+  r2: a 0.5547 score 0.681 control inf motion 1.1 px rise 0.029 height 53.15 u ok 0 turn x0.6 (unexplained 0.181 of 11.3 deg, 16 pairs)
+  r3: a 0.592 score 0.671 control 3.714 motion 0.9 px rise 0.042 height 48.64 u ok 0 turn x0.7 (unexplained 0.164 of 11.3 deg, 16 pairs)
+  r4: a 0.6418 score 0.754 control inf motion 1.2 px rise 0.022 height 47.35 u ok 0 turn x0.6 (unexplained 0.151 of 11.3 deg, 17 pairs)
+  r5: a 0.1748 score 0.882 control inf motion 1.3 px rise 0.005 height 161.7 u ok 0 turn x0.9 (unexplained 0.190 of 11.3 deg, 17 pairs)
+  r6: a 0.1798 score 0.873 control inf motion 1.1 px rise 0.008 height 189.9 u ok 0 turn x0.8 (unexplained 0.134 of 11.3 deg, 17 pairs)
+  r7: a 0.4455 score 0.751 control inf motion 0.7 px rise 0.017 height 67.19 u ok 0 turn x0.7 (unexplained 0.161 of 11.3 deg, 17 pairs)
+  r8: a 0.5356 score 0.821 control inf motion 1.3 px rise 0.007 height 51.89 u ok 0 turn x0.7 (unexplained 0.181 of 11.3 deg, 17 pairs)
+  r9: a 0.8113 score 0.875 control inf motion 1.3 px rise 0.033 height 36.05 u ok 0 turn x0.7 (unexplained 0.225 of 11.3 deg, 17 pairs)
+  r10: a 0.0896 score 0.965 control 1.722 motion 1.3 px rise 0.007 height 457.6 u ok 0 turn x0.9 (unexplained 0.158 of 11.3 deg, 17 pairs)
+== lake_sweep_s105 tag '_metric': 0 of 11 pass the gate; a median 0.552 (p10 0.00638, p90 3.76), over the fitted ones
+  r0: a 0.007652 score 0.580 control 1.476 motion 13.0 px rise 0.000 height 3014 u ok 0 
+  r1: a 1.934 score 1.231 control 1.587 motion 13.9 px rise 0.006 height 10.34 u ok 0 
+  r2: a 0.007537 score 0.919 control 1.773 motion 15.4 px rise 0.000 height 2765 u ok 0 
+  r3: a 0.006377 score 0.594 control 1.863 motion 18.3 px rise 0.000 height 3243 u ok 0 
+  r4: a 0.3669 score 0.842 control 1.403 motion 14.2 px rise 0.001 height 56.19 u ok 0 
+  r5: a 0.5517 score 0.804 control 1.786 motion 14.9 px rise 0.001 height 38.03 u ok 0 
+  r6: a 3.448 score 1.182 control inf motion 12.4 px rise 0.007 height 5.984 u ok 0 
+  r7: a 3.758 score 1.952 control inf motion 9.6 px rise 0.013 height 5.529 u ok 0 
+  r8: a 1.023 score 1.043 control 1.858 motion 13.0 px rise 0.001 height 19.92 u ok 0 
+  r9: a 4.267 score 1.852 control 2.921 motion 9.9 px rise 0.034 height 4.904 u ok 0 
+  r10: a 0.006345 score 0.862 control 1.487 motion 13.0 px rise 0.000 height 3315 u ok 0 
+== lake_turn_s113 tag '_metric': 0 of 11 pass the gate; a median 5.15 (p10 4.22, p90 5.76), over the fitted ones
+  r0: a 4.223 score 1.170 control 2.173 motion 9.7 px rise 0.031 height 5.548 u ok 0 
+  r1: a 3.598 score 2.750 control 2.737 motion 6.6 px rise 0.133 height 6.095 u ok 0 
+  r2: a 5.304 score 4.004 control inf motion 4.1 px rise 0.817 height 3.903 u ok 0 
+  r3: a 5.15 score 2.619 control inf motion 6.2 px rise 0.492 height 4.208 u ok 0 
+  r4: a 5.757 score 3.311 control inf motion 5.3 px rise 0.323 height 3.624 u ok 0 
+  r5: a 4.875 score 3.427 control inf motion 4.1 px rise 1.078 height 4.157 u ok 0 
+  r6: a 5.763 score 5.051 control 6.919 motion 3.7 px rise 0.688 height 3.771 u ok 0 
+  r7: a 4.912 score 2.675 control 5.207 motion 5.7 px rise 0.354 height 4.392 u ok 0 
+  r8: a 5.152 score 5.320 control inf motion 3.5 px rise 0.943 height 3.957 u ok 0 
+  r9: a 5.118 score 3.562 control 6.450 motion 4.9 px rise 0.409 height 4.076 u ok 0 
+  r10: a 5.222 score 2.238 control 3.391 motion 6.4 px rise 0.070 height 3.952 u ok 0 
+== stonehenge_forward_s119 tag '_metric': 0 of 11 pass the gate; a median 0.581 (p10 0.53, p90 0.618), over the fitted ones
+  r0: a 0.4458 score 0.327 control 1.857 motion 2.8 px rise 0.055 height 51.11 u ok 0 
+  r1: a 0.5302 score 0.369 control 1.545 motion 5.3 px rise 0.053 height 41.44 u ok 0 
+  r2: a 0.6147 score 0.362 control 1.081 motion 6.7 px rise 0.034 height 35.51 u ok 0 
+  r3: a 0.5552 score 0.365 control 1.632 motion 5.5 px rise 0.044 height 39.57 u ok 0 
+  r4: a 0.5813 score 0.385 control 1.180 motion 5.3 px rise 0.043 height 37.84 u ok 0 
+  r5: a 0.5837 score 0.344 control 1.344 motion 4.9 px rise 0.041 height 38.12 u ok 0 
+  r6: a 0.6111 score 0.402 control 1.415 motion 5.7 px rise 0.033 height 35.81 u ok 0 
+  r7: a 0.5777 score 0.402 control 1.385 motion 6.1 px rise 0.050 height 37.12 u ok 0 
+  r8: a 0.657 score 0.352 control 1.151 motion 6.3 px rise 0.046 height 33.73 u ok 0 
+  r9: a 0.6183 score 0.364 control 1.155 motion 6.2 px rise 0.046 height 34.76 u ok 0 
+  r10: a 0.5785 score 0.355 control 2.059 motion 4.3 px rise 0.061 height 38.1 u ok 0 
+== stonehenge_sweep_s120 tag '_metric': 0 of 11 pass the gate; a median 2.05 (p10 1.56, p90 2.6), over the fitted ones
+  r0: a 1.558 score 0.413 control 1.502 motion 14.1 px rise 0.007 height 14.51 u ok 0 
+  r1: a 2.046 score 0.473 control 1.640 motion 19.9 px rise 0.012 height 10.31 u ok 0 
+  r2: a 2.253 score 0.414 control 1.581 motion 18.7 px rise 0.018 height 9.227 u ok 0 
+  r3: a 2.096 score 0.739 control 1.894 motion 14.5 px rise 0.021 height 9.951 u ok 0 
+  r4: a 1.925 score 0.356 control 1.569 motion 21.1 px rise 0.013 height 10.85 u ok 0 
+  r5: a 1.796 score 0.462 control 2.202 motion 17.1 px rise 0.016 height 11.43 u ok 0 
+  r6: a 2.561 score 0.452 control 1.550 motion 17.6 px rise 0.040 height 8.19 u ok 0 
+  r7: a 2.93 score 0.720 control 1.901 motion 13.6 px rise 0.036 height 7.021 u ok 0 
+  r8: a 1.918 score 0.481 control 1.595 motion 16.7 px rise 0.018 height 11.22 u ok 0 
+  r9: a 2.597 score 0.447 control 1.437 motion 18.1 px rise 0.034 height 7.983 u ok 0 
+  r10: a 1.498 score 0.319 control 1.690 motion 20.5 px rise 0.011 height 14.33 u ok 0 
+== wall_forward_s102 tag '_metric': 0 of 11 pass the gate; a median 0.922 (p10 0.816, p90 1.01), over the fitted ones
+  r0: a 0.8429 score 0.426 control 1.793 motion 5.0 px rise 0.009 height 31.38 u ok 0 
+  r1: a 1.005 score 0.425 control 1.670 motion 5.9 px rise 0.041 height 27.1 u ok 0 
+  r2: a 0.7966 score 0.385 control 1.104 motion 5.7 px rise 0.015 height 31.04 u ok 0 
+  r3: a 0.977 score 0.368 control 1.717 motion 6.2 px rise 0.041 height 24.43 u ok 0 
+  r4: a 0.9832 score 0.470 control 1.510 motion 6.0 px rise 0.037 height 24.87 u ok 0 
+  r5: a 0.9225 score 0.580 control 1.661 motion 5.4 px rise 0.015 height 25.45 u ok 0 
+  r6: a 0.8639 score 0.430 control 1.870 motion 6.0 px rise 0.026 height 28.6 u ok 0 
+  r7: a 0.9988 score 0.482 control 1.437 motion 5.5 px rise 0.034 height 25.14 u ok 0 
+  r8: a 0.8161 score 0.501 control 1.897 motion 5.1 px rise 0.015 height 30.9 u ok 0 
+  r9: a 1.037 score 0.397 control 1.734 motion 6.0 px rise 0.025 height 24.02 u ok 0 
+  r10: a 0.9072 score 0.300 control 1.419 motion 4.8 px rise 0.038 height 30.16 u ok 0 
+== wall_lookback_s106 tag '_metric': 0 of 11 pass the gate; a median 0.893 (p10 0.695, p90 1.08), over the fitted ones
+  r0: a 0.6107 score 0.357 control 2.076 motion 3.3 px rise 0.009 height 44.67 u ok 0 turn x0.9 (unexplained 0.183 of 11.3 deg, 16 pairs)
+  r1: a 0.8956 score 0.291 control 3.518 motion 3.7 px rise 0.041 height 33.27 u ok 0 turn x0.9 (unexplained 0.164 of 11.3 deg, 16 pairs)
+  r2: a 0.9431 score 0.274 control 2.662 motion 4.2 px rise 0.051 height 26.88 u ok 0 turn x1.1 (unexplained 0.184 of 11.3 deg, 17 pairs)
+  r3: a 0.8539 score 0.349 control inf motion 3.2 px rise 0.029 height 29.65 u ok 0 turn x1.0 (unexplained 0.234 of 11.3 deg, 17 pairs)
+  r4: a 1.076 score 0.250 control inf motion 4.7 px rise 0.045 height 23.46 u ok 0 turn x1.1 (unexplained 0.230 of 11.3 deg, 17 pairs)
+  r5: a 1.091 score 0.278 control 1.810 motion 4.5 px rise 0.046 height 22.46 u ok 0 turn x1.0 (unexplained 0.203 of 11.3 deg, 17 pairs)
+  r6: a 0.8927 score 0.177 control inf motion 4.5 px rise 0.096 height 27.36 u ok 0 turn x0.9 (unexplained 0.264 of 11.3 deg, 17 pairs)
+  r7: a 0.8795 score 0.282 control 5.167 motion 3.2 px rise 0.052 height 33.34 u ok 0 turn x1.1 (unexplained 0.157 of 11.3 deg, 17 pairs)
+  r8: a 0.9454 score 0.278 control inf motion 4.8 px rise 0.049 height 25.96 u ok 0 turn x1.1 (unexplained 0.245 of 11.3 deg, 17 pairs)
+  r9: a 0.8147 score 0.270 control 4.452 motion 3.9 px rise 0.038 height 30.53 u ok 0 turn x1.0 (unexplained 0.151 of 11.3 deg, 16 pairs)
+  r10: a 0.6954 score 0.305 control 1.654 motion 3.7 px rise 0.034 height 37.17 u ok 0 turn x1.0 (unexplained 0.161 of 11.3 deg, 17 pairs)
+== wall_lookback_s118 tag '_metric': 0 of 11 pass the gate; a median 0.906 (p10 0.768, p90 1.08), over the fitted ones
+  r0: a 0.6011 score 0.318 control 2.193 motion 3.2 px rise 0.024 height 43.14 u ok 0 turn x1.0 (unexplained 0.253 of 11.3 deg, 16 pairs)
+  r1: a 0.9561 score 0.295 control 1.257 motion 4.7 px rise 0.039 height 26.09 u ok 0 turn x1.1 (unexplained 0.171 of 11.3 deg, 16 pairs)
+  r2: a 0.9028 score 0.272 control 2.579 motion 4.4 px rise 0.042 height 32.5 u ok 0 turn x1.0 (unexplained 0.232 of 11.3 deg, 17 pairs)
+  r3: a 0.7685 score 0.386 control 2.167 motion 3.5 px rise 0.007 height 36.77 u ok 0 turn x1.0 (unexplained 0.145 of 11.3 deg, 16 pairs)
+  r4: a 0.7971 score 0.273 control inf motion 4.0 px rise 0.045 height 30.7 u ok 0 turn x1.0 (unexplained 0.169 of 11.3 deg, 17 pairs)
+  r5: a 0.9307 score 0.229 control inf motion 5.3 px rise 0.083 height 28.78 u ok 0 turn x1.0 (unexplained 0.127 of 11.3 deg, 16 pairs)
+  r6: a 1.086 score 0.222 control 1.660 motion 5.1 px rise 0.028 height 22.59 u ok 0 turn x0.9 (unexplained 0.196 of 11.3 deg, 17 pairs)
+  r7: a 0.888 score 0.235 control 2.521 motion 3.7 px rise 0.030 height 28.63 u ok 0 turn x1.1 (unexplained 0.158 of 11.3 deg, 16 pairs)
+  r8: a 0.906 score 0.243 control 2.068 motion 4.9 px rise 0.048 height 28.71 u ok 0 turn x1.1 (unexplained 0.221 of 11.3 deg, 17 pairs)
+  r9: a 1.078 score 0.249 control inf motion 4.6 px rise 0.062 height 24.88 u ok 0 turn x1.0 (unexplained 0.168 of 11.3 deg, 16 pairs)
+  r10: a 0.9486 score 0.273 control 0.637 motion 4.4 px rise 0.043 height 27.62 u ok 0 turn x1.0 (unexplained 0.171 of 11.3 deg, 17 pairs)
+== wall_sweep_s110 tag '_metric': 0 of 11 pass the gate; a median 0.272 (p10 0.00574, p90 1.95), over the fitted ones
+  r0: a 1.645 score 0.535 control 2.066 motion 11.9 px rise 0.020 height 13.91 u ok 0 
+  r1: a 0.272 score 0.430 control 1.592 motion 19.7 px rise 0.000 height 82.8 u ok 0 
+  r2: a 0.01368 score 0.706 control 2.056 motion 17.5 px rise 0.000 height 1733 u ok 0 
+  r3: a 0.01196 score 0.467 control 1.853 motion 19.5 px rise 0.000 height 1953 u ok 0 
+  r4: a 3.735 score 1.243 control inf motion 10.8 px rise 0.309 height 6.196 u ok 0 
+  r5: a 0.751 score 0.746 control 1.908 motion 18.0 px rise -0.001 height 30.44 u ok 0 
+  r6: a 0.00574 score 1.516 control 2.484 motion 11.9 px rise 0.000 height 4151 u ok 0 
+  r7: a 1.946 score 1.053 control 1.308 motion 15.6 px rise 0.022 height 11.89 u ok 0 
+  r8: a 0.008007 score 0.572 control 1.880 motion 15.9 px rise 0.000 height 3046 u ok 0 
+  r9: a 0.9952 score 0.486 control 1.674 motion 19.0 px rise 0.003 height 23.72 u ok 0 
+  r10: a 0.005388 score 0.282 control 0.825 motion 19.6 px rise 0.000 height 4332 u ok 0 
+== wall_turn_s114 tag '_metric': 0 of 11 pass the gate; a median 0.0902 (p10 0.00542, p90 1.83), over the fitted ones
+  r0: a 0.6629 score 0.321 control 2.361 motion 15.5 px rise 0.001 height 36.91 u ok 0 
+  r1: a 2.892 score 0.984 control inf motion 11.5 px rise 0.198 height 7.637 u ok 0 
+  r2: a 0.08683 score 0.284 control 1.441 motion 22.2 px rise 0.000 height 270.3 u ok 0 
+  r3: a 0.09024 score 0.241 control 1.219 motion 27.5 px rise 0.000 height 261.1 u ok 0 
+  r4: a 0.09848 score 0.431 control 1.389 motion 19.7 px rise 0.000 height 230.9 u ok 0 
+  r5: a 0.005422 score 0.555 control 2.290 motion 17.9 px rise 0.000 height 3929 u ok 0 
+  r6: a 0.006112 score 0.217 control 1.216 motion 29.5 px rise 0.000 height 3915 u ok 0 
+  r7: a 0.005544 score 0.487 control 2.055 motion 17.7 px rise 0.000 height 4007 u ok 0 
+  r8: a 1.585 score 0.668 control 2.012 motion 16.0 px rise 0.018 height 14.13 u ok 0 
+  r9: a 0.005403 score 0.337 control 1.559 motion 22.9 px rise 0.000 height 3951 u ok 0 
+  r10: a 1.831 score 0.642 control 1.654 motion 14.1 px rise 0.007 height 11.95 u ok 0 
+== pooled, tag '_metric'
+  alley       forward :   0 of  11 pass; score median 0.902 (p10 0.788, p90 0.964)
+  alley       lookback:   0 of  11 pass; score median 0.955 (p10 0.866, p90 1.081); turn x0.90 median over 6 of 10 rollouts with under 0.3 unexplained
+  alley       sweep   :   0 of  11 pass; score median 1.668 (p10 1.137, p90 2.097)
+  alley       turn    :   0 of  11 pass; score median 1.329 (p10 1.135, p90 1.884)
+  castle      forward :   0 of  11 pass; score median 0.953 (p10 0.934, p90 0.995)
+  castle      sweep   :   0 of  11 pass; score median 4.266 (p10 3.115, p90 4.526)
+  dragon      forward :   0 of  11 pass; score median 0.945 (p10 0.831, p90 0.983)
+  dragon      sweep   :   0 of  11 pass; score median 8.370 (p10 5.554, p90 10.343)
+  lake        forward :   0 of  22 pass; score median 0.861 (p10 0.804, p90 0.930)
+  lake        lookback:   0 of  11 pass; score median 0.821 (p10 0.681, p90 0.882); turn x0.70 median over 11 of 11 rollouts with under 0.3 unexplained
+  lake        sweep   :   0 of  11 pass; score median 0.919 (p10 0.594, p90 1.852)
+  lake        turn    :   0 of  11 pass; score median 3.311 (p10 2.238, p90 5.051)
+  stonehenge  forward :   0 of  11 pass; score median 0.364 (p10 0.344, p90 0.402)
+  stonehenge  sweep   :   0 of  11 pass; score median 0.452 (p10 0.356, p90 0.720)
+  wall        forward :   0 of  11 pass; score median 0.426 (p10 0.368, p90 0.501)
+  wall        lookback:   0 of  22 pass; score median 0.274 (p10 0.229, p90 0.349); turn x1.00 median over 22 of 22 rollouts with under 0.3 unexplained
+  wall        sweep   :   0 of  11 pass; score median 0.572 (p10 0.430, p90 1.243)
+  wall        turn    :   0 of  11 pass; score median 0.431 (p10 0.241, p90 0.668)
+== alley_forward_s103 tag '': 0 of 11 pass the gate; a median 0.00386 (p10 0.00261, p90 0.00932), over the fitted ones
+  r0: a 0.05449 score 0.702 control 3.143 motion 5.7 px rise 0.017 height 7.697 u ok 0 
+  r1: a 0.0008915 score 0.993 control 1.733 motion 3.3 px rise 0.001 height 380.3 u ok 0 
+  r2: a 0.006022 score 0.885 control 1.803 motion 3.7 px rise 0.004 height 58.84 u ok 0 
+  r3: a 0.002823 score 0.943 control 2.268 motion 2.9 px rise 0.001 height 118.8 u ok 0 
+  r4: a 0.009149 score 0.769 control 1.980 motion 4.5 px rise 0.012 height 40.24 u ok 0 
+  r5: a 0.003863 score 0.909 control 1.650 motion 3.7 px rise 0.004 height 102.7 u ok 0 
+  r6: a 0.003619 score 0.921 control 3.102 motion 2.4 px rise 0.003 height 126.5 u ok 0 
+  r7: a 0.004638 score 0.884 control 2.498 motion 3.5 px rise 0.003 height 80.53 u ok 0 
+  r8: a 0.002607 score 0.953 control 2.564 motion 2.6 px rise 0.002 height 176.9 u ok 0 
+  r9: a 0.003777 score 0.924 control 1.436 motion 3.1 px rise 0.002 height 98.65 u ok 0 
+  r10: a 0.009322 score 0.838 control 1.422 motion 4.3 px rise 0.007 height 49.7 u ok 0 
+== alley_lookback_s111 tag '': 0 of 11 pass the gate; a median 0.0198 (p10 0.00675, p90 0.0732), over the fitted ones
+  r0: a 0.02134 score 0.710 control 3.795 motion 5.3 px rise 0.005 height 18.44 u ok 0 turn x1.0 (unexplained 0.161 of 11.3 deg, 17 pairs)
+  r1: a 0.07321 score 0.445 control 2.644 motion 9.4 px rise 0.028 height 6.635 u ok 0 turn x0.9 (unexplained 0.126 of 11.3 deg, 16 pairs)
+  r2: a 0.009508 score 0.887 control 2.938 motion 4.0 px rise 0.003 height 51.18 u ok 0 turn x0.1 (unexplained 0.399 of 11.3 deg, 17 pairs)
+  r3: a 0.01924 score 0.804 control 3.179 motion 4.1 px rise 0.009 height 26.98 u ok 0 turn x0.9 (unexplained 0.218 of 11.3 deg, 17 pairs)
+  r4: a 0.006753 score 0.986 control 3.466 motion 4.1 px rise 0.002 height 64.72 u ok 0 turn x0.9 (unexplained 0.251 of 11.3 deg, 16 pairs)
+  r5: a 0.03144 score 0.824 control inf motion 6.8 px rise 0.003 height 13.47 u ok 0 turn x1.0 (unexplained 0.360 of 11.3 deg, 16 pairs)
+  r6: a 0.07387 score 0.696 control inf motion 5.9 px rise 0.033 height 6.841 u ok 0 turn x1.0 (unexplained 0.148 of 11.3 deg, 16 pairs)
+  r7: a 0.01976 score 0.860 control 2.232 motion 5.5 px rise 0.012 height 22.9 u ok 0 turn x0.7 (unexplained 0.442 of 11.3 deg, 16 pairs)
+  r8: a 0.01177 score 0.769 control 4.107 motion 4.2 px rise 0.006 height 41.42 u ok 0 turn x0.9 (unexplained 0.164 of 11.3 deg, 16 pairs)
+  r9: a 0.006595 score 0.959 control inf motion 5.0 px rise 0.002 height 70.98 u ok 0 turn x1.0 (unexplained 0.242 of 11.3 deg, 16 pairs)
+  r10: a 0.02948 score 0.710 control 1.187 motion 6.4 px rise 0.017 height 17.52 u ok 0 turn x0.8 (unexplained 0.587 of 11.3 deg, 16 pairs)
+== alley_sweep_s115 tag '': 0 of 11 pass the gate; a median 0.116 (p10 0.111, p90 0.124), over the fitted ones
+  r0: a 0.1114 score 1.061 control 2.960 motion 9.2 px rise 0.133 height 3.551 u ok 0 
+  r1: a 0.1114 score 1.843 control inf motion 6.6 px rise 0.302 height 3.373 u ok 0 
+  r2: a 0.1158 score 1.596 control 2.467 motion 7.1 px rise 0.376 height 2.995 u ok 0 
+  r3: a 0.1238 score 1.828 control inf motion 10.0 px rise 0.073 height 3.025 u ok 0 
+  r4: a 0.1105 score 1.598 control inf motion 7.5 px rise 0.204 height 3.241 u ok 0 
+  r5: a 0.1172 score 1.594 control 2.481 motion 9.3 px rise 0.157 height 3.257 u ok 0 
+  r6: a 0.1121 score 1.777 control inf motion 9.2 px rise 0.102 height 3.473 u ok 0 
+  r7: a 0.1203 score 1.567 control inf motion 8.1 px rise 0.264 height 3.292 u ok 0 
+  r8: a 0.1171 score 2.010 control 2.046 motion 9.2 px rise 0.207 height 3.375 u ok 0 
+  r9: a 0.1352 score 2.503 control inf motion 7.5 px rise 0.211 height 2.805 u ok 0 
+  r10: a 0.1035 score 1.151 control 1.880 motion 9.7 px rise 0.031 height 3.337 u ok 0 
+== alley_turn_s107 tag '': 0 of 11 pass the gate; a median 0.0984 (p10 0.0774, p90 0.104), over the fitted ones
+  r0: a 0.05924 score 0.394 control 2.193 motion 13.3 px rise 0.026 height 6.021 u ok 0 
+  r1: a 0.08743 score 0.878 control inf motion 11.8 px rise 0.119 height 3.946 u ok 0 
+  r2: a 0.09835 score 1.181 control inf motion 10.1 px rise 0.424 height 3.22 u ok 0 
+  r3: a 0.1095 score 2.073 control inf motion 6.2 px rise 0.519 height 3.196 u ok 0 
+  r4: a 0.1042 score 1.721 control 1.515 motion 10.0 px rise 0.110 height 3.226 u ok 0 
+  r5: a 0.09864 score 1.272 control inf motion 8.9 px rise 0.240 height 3.435 u ok 0 
+  r6: a 0.1011 score 2.312 control inf motion 6.5 px rise 0.311 height 3.015 u ok 0 
+  r7: a 0.09674 score 1.142 control inf motion 8.2 px rise 0.185 height 3.517 u ok 0 
+  r8: a 0.09858 score 1.283 control inf motion 7.9 px rise 0.248 height 3.355 u ok 0 
+  r9: a 0.07741 score 1.443 control 2.117 motion 8.1 px rise 0.204 height 3.843 u ok 0 
+  r10: a 0.08125 score 1.628 control 2.952 motion 5.9 px rise 0.107 height 3.827 u ok 0 
+== castle_forward_s104 tag '': 0 of 11 pass the gate; a median 0.00478 (p10 0.00276, p90 0.00954), over the fitted ones
+  r0: a 0.01416 score 0.966 control 1.448 motion 4.6 px rise 0.001 height 74.47 u ok 0 
+  r1: a 0.00478 score 0.984 control 1.613 motion 3.3 px rise 0.002 height 131.4 u ok 0 
+  r2: a 0.002755 score 0.979 control 2.218 motion 2.7 px rise 0.001 height 277.8 u ok 0 
+  r3: a 0.004886 score 0.969 control 2.094 motion 3.1 px rise 0.000 height 178.1 u ok 0 
+  r4: a 0.009543 score 0.964 control 1.254 motion 3.5 px rise 0.001 height 88.37 u ok 0 
+  r5: a 0.004102 score 0.971 control 1.453 motion 3.0 px rise 0.001 height 241 u ok 0 
+  r6: a 0.002883 score 0.986 control 1.462 motion 2.9 px rise 0.001 height 299 u ok 0 
+  r7: a 0.002962 score 0.992 control 1.275 motion 3.4 px rise 0.001 height 268.6 u ok 0 
+  r8: a 0.005488 score 0.983 control 1.596 motion 3.7 px rise 0.002 height 121.2 u ok 0 
+  r9: a 0.005402 score 0.961 control 2.348 motion 2.5 px rise 0.001 height 166.9 u ok 0 
+  r10: a 0.0002671 score 1.005 control 1.408 motion 2.4 px rise 0.000 height 3170 u ok 0 
+== castle_sweep_s112 tag '': 0 of 11 pass the gate; a median 0.216 (p10 0.204, p90 0.224), over the fitted ones
+  r0: a 0.2306 score 4.551 control 5.533 motion 3.7 px rise 0.518 height 3.455 u ok 0 
+  r1: a 0.2068 score 7.678 control 8.125 motion 3.2 px rise 1.022 height 3.906 u ok 0 
+  r2: a 0.2173 score 5.513 control 6.050 motion 3.9 px rise 0.630 height 3.486 u ok 0 
+  r3: a 0.2194 score 6.850 control 8.728 motion 3.2 px rise 1.167 height 3.965 u ok 0 
+  r4: a 0.2237 score 7.591 control 6.482 motion 3.5 px rise 1.414 height 3.559 u ok 0 
+  r5: a 0.2126 score 5.056 control 5.434 motion 3.7 px rise 1.012 height 3.461 u ok 0 
+  r6: a 0.2156 score 5.365 control 8.046 motion 3.4 px rise 0.697 height 3.512 u ok 0 
+  r7: a 0.1842 score 5.959 control 6.854 motion 3.8 px rise 1.144 height 4.018 u ok 0 
+  r8: a 0.222 score 7.526 control 9.310 motion 3.5 px rise 0.773 height 3.234 u ok 0 
+  r9: a 0.2145 score 5.472 control 7.829 motion 3.4 px rise 0.966 height 3.732 u ok 0 
+  r10: a 0.204 score 3.665 control 3.825 motion 3.6 px rise 0.724 height 3.289 u ok 0 
+== dragon_forward_s108 tag '': 0 of 11 pass the gate; a median 0.00209 (p10 0.001, p90 0.00486), over the fitted ones
+  r0: a 0.04629 score 0.890 control 1.550 motion 2.8 px rise 0.002 height 28.72 u ok 0 
+  r1: a 0.0009514 score 0.994 control 1.724 motion 1.9 px rise 0.001 height 956 u ok 0 
+  r2: a 0.001085 score 0.996 control 1.217 motion 1.8 px rise 0.001 height 661.1 u ok 0 
+  r3: a 0.003686 score 0.981 control 3.907 motion 2.3 px rise 0.001 height 275.4 u ok 0 
+  r4: a 0.004862 score 0.962 control 1.553 motion 2.4 px rise 0.002 height 234.2 u ok 0 
+  r5: a 0.001002 score 0.996 control 1.774 motion 2.4 px rise 0.000 height 938.5 u ok 0 
+  r6: a 0.003072 score 0.967 control 1.956 motion 2.0 px rise 0.002 height 292.4 u ok 0 
+  r7: a 0.001127 score 0.994 control 1.387 motion 1.8 px rise 0.001 height 815.1 u ok 0 
+  r8: a 0.003082 score 0.957 control 2.401 motion 2.1 px rise 0.003 height 330 u ok 0 
+  r9: a 0.001167 score 0.998 control 1.921 motion 2.2 px rise 0.001 height 985.3 u ok 0 
+  r10: a 0.002094 score 0.986 control 2.394 motion 1.6 px rise 0.001 height 482.3 u ok 0 
+== dragon_sweep_s116 tag '': 0 of 11 pass the gate; a median 0.235 (p10 0.221, p90 0.258), over the fitted ones
+  r0: a 0.1709 score 8.311 control 10.132 motion 2.3 px rise 0.757 height 5.044 u ok 0 
+  r1: a 0.2872 score 8.897 control inf motion 2.0 px rise 1.086 height 3.14 u ok 0 
+  r2: a 0.2353 score 7.306 control 10.804 motion 2.5 px rise 1.492 height 3.028 u ok 0 
+  r3: a 0.2345 score 6.927 control 6.403 motion 2.9 px rise 0.905 height 3.31 u ok 0 
+  r4: a 0.2212 score 9.732 control 12.078 motion 2.2 px rise 1.787 height 4.894 u ok 0 
+  r5: a 0.2388 score 11.341 control 12.041 motion 1.8 px rise 1.697 height 3.287 u ok 0 
+  r6: a 0.2416 score 4.565 control 7.848 motion 2.8 px rise 0.794 height 3.33 u ok 0 
+  r7: a 0.2269 score 17.796 control 22.381 motion 1.5 px rise 2.218 height 3.974 u ok 0 
+  r8: a 0.2352 score 11.866 control 14.898 motion 1.9 px rise 2.644 height 3.882 u ok 0 
+  r9: a 0.2577 score 13.002 control 17.389 motion 1.8 px rise 2.135 height 3.718 u ok 0 
+  r10: a 0.2504 score 10.343 control 14.200 motion 1.8 px rise 1.631 height 2.965 u ok 0 
+== lake_forward_s101 tag '': 0 of 11 pass the gate; a median 0.00354 (p10 0.00282, p90 0.00494), over the fitted ones
+  r0: a 0.002822 score 0.796 control 4.159 motion 0.5 px rise 0.006 height 497.5 u ok 0 
+  r1: a 0.002984 score 0.790 control 7.114 motion 0.6 px rise 0.008 height 498.1 u ok 0 
+  r2: a 0.003611 score 0.821 control 4.321 motion 0.7 px rise 0.007 height 555.9 u ok 0 
+  r3: a 0.003542 score 0.783 control 4.459 motion 0.7 px rise 0.009 height 543 u ok 0 
+  r4: a 0.003046 score 0.856 control 3.481 motion 0.7 px rise 0.004 height 753.4 u ok 0 
+  r5: a 0.002864 score 0.815 control 4.723 motion 0.6 px rise 0.007 height 653.6 u ok 0 
+  r6: a 0.003595 score 0.736 control 3.626 motion 0.6 px rise 0.012 height 448.7 u ok 0 
+  r7: a 0.004941 score 0.756 control 3.181 motion 0.8 px rise 0.010 height 502.9 u ok 0 
+  r8: a 0.004646 score 0.790 control 5.343 motion 0.8 px rise 0.007 height 476.6 u ok 0 
+  r9: a 0.001953 score 0.861 control 3.756 motion 0.5 px rise 0.004 height 823.3 u ok 0 
+  r10: a 0.005452 score 0.792 control 3.096 motion 0.8 px rise 0.005 height 557.8 u ok 0 
+== lake_forward_s117 tag '': 0 of 11 pass the gate; a median 0.00303 (p10 0.00148, p90 0.00444), over the fitted ones
+  r0: a 0.000393 score 0.964 control 5.361 motion 0.1 px rise 0.008 height 2670 u ok 0 
+  r1: a 0.003945 score 0.761 control 5.383 motion 0.7 px rise 0.011 height 407.1 u ok 0 
+  r2: a 0.001482 score 0.940 control 3.981 motion 0.5 px rise 0.002 height 887.2 u ok 0 
+  r3: a 0.002656 score 0.826 control 5.811 motion 0.6 px rise 0.009 height 540.2 u ok 0 
+  r4: a 0.004508 score 0.785 control 4.515 motion 0.8 px rise 0.008 height 486.4 u ok 0 
+  r5: a 0.004444 score 0.782 control 4.130 motion 0.7 px rise 0.008 height 536.3 u ok 0 
+  r6: a 0.002182 score 0.910 control 6.148 motion 0.5 px rise 0.004 height 891.9 u ok 0 
+  r7: a 0.003614 score 0.805 control 3.410 motion 0.7 px rise 0.007 height 475.4 u ok 0 
+  r8: a 0.002822 score 0.831 control 5.379 motion 0.6 px rise 0.008 height 662.1 u ok 0 
+  r9: a 0.003034 score 0.862 control 10.485 motion 0.7 px rise 0.005 height 947.8 u ok 0 
+  r10: a 0.004282 score 0.829 control 3.639 motion 0.7 px rise 0.006 height 634.2 u ok 0 
+== lake_lookback_s109 tag '': 0 of 11 pass the gate; a median 0.0036 (p10 0.0027, p90 0.00453), over the fitted ones
+  r0: a 0.001476 score 0.779 control 4.431 motion 0.3 px rise 0.009 height 704.6 u ok 0 turn x0.8 (unexplained 0.188 of 11.3 deg, 17 pairs)
+  r1: a 0.004169 score 0.772 control inf motion 0.8 px rise 0.008 height 259.3 u ok 0 turn x0.7 (unexplained 0.165 of 11.3 deg, 17 pairs)
+  r2: a 0.004526 score 0.776 control inf motion 0.7 px rise 0.006 height 251.2 u ok 0 turn x0.6 (unexplained 0.178 of 11.3 deg, 16 pairs)
+  r3: a 0.003598 score 0.784 control 4.845 motion 0.6 px rise 0.007 height 292.3 u ok 0 turn x0.7 (unexplained 0.160 of 11.3 deg, 16 pairs)
+  r4: a 0.004275 score 0.780 control inf motion 0.8 px rise 0.006 height 272.2 u ok 0 turn x0.6 (unexplained 0.148 of 11.3 deg, 17 pairs)
+  r5: a 0.003077 score 0.829 control inf motion 0.8 px rise 0.005 height 249.3 u ok 0 turn x0.9 (unexplained 0.178 of 11.3 deg, 17 pairs)
+  r6: a 0.003424 score 0.813 control inf motion 0.7 px rise 0.004 height 332.6 u ok 0 turn x0.9 (unexplained 0.137 of 11.3 deg, 17 pairs)
+  r7: a 0.00344 score 0.712 control inf motion 0.5 px rise 0.010 height 317.4 u ok 0 turn x0.7 (unexplained 0.161 of 11.3 deg, 17 pairs)
+  r8: a 0.004661 score 0.747 control inf motion 0.9 px rise 0.009 height 236.7 u ok 0 turn x0.7 (unexplained 0.180 of 11.3 deg, 17 pairs)
+  r9: a 0.004125 score 0.828 control inf motion 0.9 px rise 0.005 height 300.3 u ok 0 turn x0.7 (unexplained 0.228 of 11.3 deg, 17 pairs)
+  r10: a 0.002698 score 0.952 control 1.943 motion 0.7 px rise 0.002 height 520.5 u ok 0 turn x0.9 (unexplained 0.150 of 11.3 deg, 17 pairs)
+== lake_sweep_s105 tag '': 0 of 11 pass the gate; a median 0.0119 (p10 0.000166, p90 0.112), over the fitted ones
+  r0: a 0.0001657 score 0.758 control 1.652 motion 11.5 px rise 0.000 height 3145 u ok 0 
+  r1: a 0.05704 score 1.361 control 1.491 motion 13.3 px rise 0.016 height 8.357 u ok 0 
+  r2: a 0.00316 score 0.981 control 1.837 motion 15.1 px rise 0.000 height 146.6 u ok 0 
+  r3: a 0.000139 score 0.586 control 1.819 motion 18.7 px rise 0.000 height 3344 u ok 0 
+  r4: a 0.008982 score 0.821 control 1.332 motion 15.3 px rise 0.001 height 50.84 u ok 0 
+  r5: a 0.01187 score 0.869 control 1.732 motion 15.6 px rise 0.001 height 39.52 u ok 0 
+  r6: a 0.08858 score 1.346 control inf motion 11.2 px rise 0.020 height 5.193 u ok 0 
+  r7: a 0.114 score 2.400 control inf motion 8.7 px rise 0.059 height 4.159 u ok 0 
+  r8: a 0.02363 score 1.105 control 1.876 motion 12.8 px rise 0.004 height 19.17 u ok 0 
+  r9: a 0.1119 score 2.208 control 3.066 motion 8.8 px rise 0.059 height 4.174 u ok 0 
+  r10: a 0.0001662 score 0.478 control 1.005 motion 17.3 px rise 0.000 height 3202 u ok 0 
+== lake_turn_s113 tag '': 0 of 11 pass the gate; a median 0.158 (p10 0.124, p90 0.205), over the fitted ones
+  r0: a 0.1116 score 1.488 control 2.231 motion 8.4 px rise 0.023 height 4.677 u ok 0 
+  r1: a 0.1979 score 3.544 control 3.267 motion 5.2 px rise 0.317 height 3.944 u ok 0 
+  r2: a 0.149 score 4.400 control inf motion 4.0 px rise 0.440 height 3.602 u ok 0 
+  r3: a 0.197 score 2.628 control inf motion 7.1 px rise 0.166 height 3.435 u ok 0 
+  r4: a 0.1413 score 3.122 control 6.895 motion 5.2 px rise 0.299 height 3.619 u ok 0 
+  r5: a 0.2215 score 4.169 control 7.740 motion 3.8 px rise 0.725 height 3.223 u ok 0 
+  r6: a 0.2047 score 4.475 control 8.465 motion 3.7 px rise 0.596 height 3.389 u ok 0 
+  r7: a 0.1358 score 2.669 control 4.951 motion 6.0 px rise 0.130 height 3.833 u ok 0 
+  r8: a 0.1585 score 5.654 control inf motion 3.6 px rise 0.258 height 3.457 u ok 0 
+  r9: a 0.1675 score 3.436 control 6.220 motion 4.9 px rise 0.482 height 3.891 u ok 0 
+  r10: a 0.1244 score 2.337 control 3.447 motion 6.0 px rise 0.084 height 3.875 u ok 0 
+== stonehenge_forward_s119 tag '': 0 of 11 pass the gate; a median 0.0173 (p10 0.0147, p90 0.021), over the fitted ones
+  r0: a 0.01072 score 0.400 control 1.644 motion 2.9 px rise 0.031 height 43.69 u ok 0 
+  r1: a 0.02285 score 0.334 control 1.486 motion 5.7 px rise 0.038 height 27.59 u ok 0 
+  r2: a 0.01977 score 0.449 control 1.395 motion 5.5 px rise 0.005 height 29.9 u ok 0 
+  r3: a 0.01735 score 0.444 control 1.865 motion 5.0 px rise 0.020 height 40.43 u ok 0 
+  r4: a 0.01467 score 0.417 control 1.415 motion 5.0 px rise 0.031 height 40.4 u ok 0 
+  r5: a 0.01507 score 0.398 control 1.879 motion 4.7 px rise 0.022 height 39.19 u ok 0 
+  r6: a 0.01798 score 0.476 control 1.596 motion 5.0 px rise 0.015 height 35.29 u ok 0 
+  r7: a 0.0159 score 0.451 control 1.543 motion 5.2 px rise 0.026 height 39.61 u ok 0 
+  r8: a 0.0209 score 0.437 control 1.229 motion 5.6 px rise 0.020 height 29.04 u ok 0 
+  r9: a 0.02101 score 0.383 control 1.580 motion 5.1 px rise 0.032 height 32.35 u ok 0 
+  r10: a 0.01537 score 0.419 control 2.156 motion 3.9 px rise 0.008 height 36.37 u ok 0 
+== stonehenge_sweep_s120 tag '': 0 of 11 pass the gate; a median 0.0467 (p10 0.042, p90 0.064), over the fitted ones
+  r0: a 0.03153 score 0.403 control 1.618 motion 14.2 px rise 0.008 height 13.75 u ok 0 
+  r1: a 0.04475 score 0.479 control 1.671 motion 19.5 px rise 0.006 height 10.34 u ok 0 
+  r2: a 0.05095 score 0.527 control 2.245 motion 15.0 px rise 0.011 height 8.677 u ok 0 
+  r3: a 0.05297 score 0.679 control 1.837 motion 14.4 px rise 0.017 height 9.656 u ok 0 
+  r4: a 0.04203 score 0.385 control 1.631 motion 19.7 px rise 0.012 height 11.24 u ok 0 
+  r5: a 0.04667 score 0.437 control 2.060 motion 16.9 px rise 0.013 height 10.15 u ok 0 
+  r6: a 0.0702 score 0.494 control 1.690 motion 16.8 px rise 0.033 height 6.588 u ok 0 
+  r7: a 0.064 score 0.661 control 1.841 motion 14.2 px rise 0.037 height 6.721 u ok 0 
+  r8: a 0.04572 score 0.511 control 1.583 motion 16.0 px rise 0.015 height 10.49 u ok 0 
+  r9: a 0.06152 score 0.465 control 1.629 motion 18.3 px rise 0.024 height 6.913 u ok 0 
+  r10: a 0.04309 score 0.288 control 1.691 motion 19.9 px rise 0.024 height 10.44 u ok 0 
+== wall_forward_s102 tag '': 0 of 11 pass the gate; a median 0.0164 (p10 0.0136, p90 0.0178), over the fitted ones
+  r0: a 0.02109 score 0.464 control 1.713 motion 3.8 px rise 0.027 height 36.31 u ok 0 
+  r1: a 0.01362 score 0.545 control 1.745 motion 4.0 px rise 0.023 height 56.68 u ok 0 
+  r2: a 0.0162 score 0.479 control 1.295 motion 4.0 px rise 0.017 height 48.78 u ok 0 
+  r3: a 0.01777 score 0.447 control 1.182 motion 4.8 px rise 0.027 height 43.48 u ok 0 
+  r4: a 0.01718 score 0.532 control 1.412 motion 4.8 px rise 0.019 height 43.84 u ok 0 
+  r5: a 0.01766 score 0.502 control 1.108 motion 4.8 px rise 0.022 height 42.86 u ok 0 
+  r6: a 0.01598 score 0.526 control 1.663 motion 4.8 px rise 0.019 height 45.55 u ok 0 
+  r7: a 0.0132 score 0.510 control 1.499 motion 3.6 px rise 0.018 height 57.45 u ok 0 
+  r8: a 0.01708 score 0.515 control 1.673 motion 4.6 px rise 0.022 height 43.28 u ok 0 
+  r9: a 0.015 score 0.465 control 1.389 motion 4.3 px rise 0.025 height 50.06 u ok 0 
+  r10: a 0.01639 score 0.432 control 1.353 motion 3.2 px rise 0.022 height 44.63 u ok 0 
+== wall_lookback_s106 tag '': 0 of 11 pass the gate; a median 0.015 (p10 0.0129, p90 0.0162), over the fitted ones
+  r0: a 0.01616 score 0.387 control 2.245 motion 2.4 px rise 0.030 height 48.35 u ok 0 turn x0.9 (unexplained 0.177 of 11.3 deg, 16 pairs)
+  r1: a 0.02041 score 0.399 control 3.739 motion 3.3 px rise 0.037 height 38.57 u ok 0 turn x0.9 (unexplained 0.157 of 11.3 deg, 16 pairs)
+  r2: a 0.01504 score 0.447 control 3.477 motion 2.8 px rise 0.023 height 47.73 u ok 0 turn x1.1 (unexplained 0.189 of 11.3 deg, 17 pairs)
+  r3: a 0.01145 score 0.438 control inf motion 2.0 px rise 0.030 height 64.05 u ok 0 turn x1.0 (unexplained 0.241 of 11.3 deg, 17 pairs)
+  r4: a 0.0162 score 0.476 control 2.227 motion 2.9 px rise 0.021 height 42.47 u ok 0 turn x1.0 (unexplained 0.238 of 11.3 deg, 17 pairs)
+  r5: a 0.01502 score 0.477 control 2.359 motion 2.8 px rise 0.024 height 45.64 u ok 0 turn x1.0 (unexplained 0.215 of 11.3 deg, 17 pairs)
+  r6: a 0.01288 score 0.440 control 5.771 motion 2.3 px rise 0.025 height 59.93 u ok 0 turn x0.9 (unexplained 0.257 of 11.3 deg, 17 pairs)
+  r7: a 0.01439 score 0.521 control 5.416 motion 2.3 px rise 0.013 height 48.6 u ok 0 turn x1.1 (unexplained 0.153 of 11.3 deg, 17 pairs)
+  r8: a 0.01495 score 0.400 control inf motion 2.7 px rise 0.030 height 51.39 u ok 0 turn x1.1 (unexplained 0.233 of 11.3 deg, 17 pairs)
+  r9: a 0.01405 score 0.448 control 7.147 motion 2.8 px rise 0.027 height 56.94 u ok 0 turn x1.0 (unexplained 0.161 of 11.3 deg, 16 pairs)
+  r10: a 0.0138 score 0.468 control 1.916 motion 2.4 px rise 0.017 height 51.85 u ok 0 turn x1.0 (unexplained 0.161 of 11.3 deg, 17 pairs)
+== wall_lookback_s118 tag '': 0 of 11 pass the gate; a median 0.0161 (p10 0.0139, p90 0.0168), over the fitted ones
+  r0: a 0.01641 score 0.356 control 2.056 motion 2.6 px rise 0.047 height 47.92 u ok 0 turn x1.0 (unexplained 0.257 of 11.3 deg, 16 pairs)
+  r1: a 0.01965 score 0.367 control 1.353 motion 3.8 px rise 0.033 height 37.69 u ok 0 turn x1.1 (unexplained 0.165 of 11.3 deg, 16 pairs)
+  r2: a 0.01521 score 0.412 control 3.025 motion 2.7 px rise 0.025 height 53.82 u ok 0 turn x1.0 (unexplained 0.247 of 11.3 deg, 17 pairs)
+  r3: a 0.01326 score 0.464 control 2.364 motion 2.8 px rise 0.024 height 56.14 u ok 0 turn x1.0 (unexplained 0.146 of 11.3 deg, 16 pairs)
+  r4: a 0.01677 score 0.433 control 2.370 motion 2.8 px rise 0.022 height 36.85 u ok 0 turn x1.0 (unexplained 0.178 of 11.3 deg, 17 pairs)
+  r5: a 0.01622 score 0.438 control inf motion 2.9 px rise 0.034 height 47.54 u ok 0 turn x1.0 (unexplained 0.118 of 11.3 deg, 16 pairs)
+  r6: a 0.01684 score 0.412 control 4.462 motion 3.1 px rise 0.018 height 48.35 u ok 0 turn x0.9 (unexplained 0.199 of 11.3 deg, 17 pairs)
+  r7: a 0.01612 score 0.410 control 4.229 motion 2.3 px rise 0.026 height 46.23 u ok 0 turn x1.1 (unexplained 0.155 of 11.3 deg, 16 pairs)
+  r8: a 0.01454 score 0.454 control 5.415 motion 2.9 px rise 0.024 height 52.86 u ok 0 turn x1.0 (unexplained 0.220 of 11.3 deg, 17 pairs)
+  r9: a 0.01412 score 0.463 control 1.780 motion 2.8 px rise 0.022 height 52.05 u ok 0 turn x0.9 (unexplained 0.175 of 11.3 deg, 16 pairs)
+  r10: a 0.01388 score 0.490 control 1.466 motion 2.8 px rise 0.020 height 54.38 u ok 0 turn x1.0 (unexplained 0.182 of 11.3 deg, 17 pairs)
+== wall_sweep_s110 tag '': 0 of 11 pass the gate; a median 0.00629 (p10 0.000187, p90 0.0263), over the fitted ones
+  r0: a 0.07091 score 0.560 control 2.138 motion 11.9 px rise 0.005 height 8.283 u ok 0 
+  r1: a 0.01457 score 0.470 control 1.751 motion 18.4 px rise 0.001 height 44.28 u ok 0 
+  r2: a 0.0263 score 0.755 control 1.935 motion 16.4 px rise 0.002 height 25.61 u ok 0 
+  r3: a 0.006293 score 0.496 control 1.979 motion 17.1 px rise 0.000 height 104.2 u ok 0 
+  r4: a 0.003929 score 0.726 control 3.159 motion 13.4 px rise 0.001 height 173.7 u ok 0 
+  r5: a 0.006304 score 0.492 control 1.746 motion 19.9 px rise 0.000 height 100.5 u ok 0 
+  r6: a 0.0002017 score 1.338 control 2.234 motion 11.8 px rise 0.000 height 3526 u ok 0 
+  r7: a 0.0001867 score 0.492 control 1.787 motion 19.0 px rise 0.000 height 3773 u ok 0 
+  r8: a 0.005264 score 0.572 control 2.028 motion 15.1 px rise 0.001 height 138.8 u ok 0 
+  r9: a 0.02432 score 0.431 control 1.898 motion 19.8 px rise 0.001 height 26.98 u ok 0 
+  r10: a 0.000177 score 0.296 control 0.927 motion 18.7 px rise 0.000 height 3548 u ok 0 
+== wall_turn_s114 tag '': 0 of 11 pass the gate; a median 0.000196 (p10 0.000181, p90 0.0493), over the fitted ones
+  r0: a 0.03492 score 0.305 control 2.218 motion 15.9 px rise 0.002 height 21.02 u ok 0 
+  r1: a 0.01355 score 0.936 control 2.304 motion 14.1 px rise 0.001 height 47.86 u ok 0 
+  r2: a 0.0001961 score 0.216 control 1.371 motion 23.5 px rise 0.000 height 3596 u ok 0 
+  r3: a 0.0001805 score 0.265 control 1.293 motion 24.6 px rise 0.000 height 3611 u ok 0 
+  r4: a 0.000183 score 0.331 control 1.406 motion 20.5 px rise 0.000 height 3699 u ok 0 
+  r5: a 0.09149 score 0.818 control 1.772 motion 14.7 px rise 0.033 height 6.46 u ok 0 
+  r6: a 0.0001935 score 0.198 control 1.249 motion 28.6 px rise 0.000 height 3409 u ok 0 
+  r7: a 0.0001806 score 0.648 control 2.461 motion 16.1 px rise 0.000 height 3585 u ok 0 
+  r8: a 0.03815 score 0.536 control 1.921 motion 18.2 px rise 0.005 height 16.97 u ok 0 
+  r9: a 0.0001847 score 0.381 control 1.652 motion 21.0 px rise 0.000 height 3676 u ok 0 
+  r10: a 0.04926 score 0.603 control 1.823 motion 13.4 px rise 0.003 height 11.47 u ok 0 
+== pooled, tag ''
+  alley       forward :   0 of  11 pass; score median 0.909 (p10 0.769, p90 0.953)
+  alley       lookback:   0 of  11 pass; score median 0.804 (p10 0.696, p90 0.959); turn x0.90 median over 7 of 11 rollouts with under 0.3 unexplained
+  alley       sweep   :   0 of  11 pass; score median 1.598 (p10 1.151, p90 2.010)
+  alley       turn    :   0 of  11 pass; score median 1.283 (p10 0.878, p90 2.073)
+  castle      forward :   0 of  11 pass; score median 0.979 (p10 0.964, p90 0.992)
+  castle      sweep   :   0 of  11 pass; score median 5.513 (p10 4.551, p90 7.591)
+  dragon      forward :   0 of  11 pass; score median 0.986 (p10 0.957, p90 0.996)
+  dragon      sweep   :   0 of  11 pass; score median 9.732 (p10 6.927, p90 13.002)
+  lake        forward :   0 of  22 pass; score median 0.815 (p10 0.761, p90 0.910)
+  lake        lookback:   0 of  11 pass; score median 0.780 (p10 0.747, p90 0.829); turn x0.70 median over 11 of 11 rollouts with under 0.3 unexplained
+  lake        sweep   :   0 of  11 pass; score median 0.981 (p10 0.586, p90 2.208)
+  lake        turn    :   0 of  11 pass; score median 3.436 (p10 2.337, p90 4.475)
+  stonehenge  forward :   0 of  11 pass; score median 0.419 (p10 0.383, p90 0.451)
+  stonehenge  sweep   :   0 of  11 pass; score median 0.479 (p10 0.385, p90 0.661)
+  wall        forward :   0 of  11 pass; score median 0.502 (p10 0.447, p90 0.532)
+  wall        lookback:   0 of  22 pass; score median 0.440 (p10 0.387, p90 0.477); turn x1.00 median over 22 of 22 rollouts with under 0.3 unexplained
+  wall        sweep   :   0 of  11 pass; score median 0.496 (p10 0.431, p90 0.755)
+  wall        turn    :   0 of  11 pass; score median 0.381 (p10 0.216, p90 0.818)

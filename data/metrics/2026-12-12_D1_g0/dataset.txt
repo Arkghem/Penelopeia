@@ -1,0 +1,5 @@
+# 数据集在 pod 上的样子（2026-12-12 07:33Z，ssh 实测）
+du -sh ~/d1/recordings: 16G
+带两套标签的录制（depth/ 和 depth_metric/）: 40 个目录，20 个录制各两套
+每个录制约 236 个 chunk 的标签: depth_metric/ 里 236 个 npy（lake_forward_s101）
+每个录制: anchor/（每段 rollout 的 y）、latents/（x0，float16 [16, 4, 58, 104]）、frames/（832x464 的 JPEG，RGB）、poses.jsonl、start.png、intrinsics.npy、session.json、chunks.jsonl、timing.tsv、gauge_flow.json、gauge_flow_metric.json

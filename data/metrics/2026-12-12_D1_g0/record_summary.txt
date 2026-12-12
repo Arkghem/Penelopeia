@@ -1,0 +1,40 @@
+start wall_forward_s102 on GPU 1  (05:30:05)
+start alley_forward_s103 on GPU 2  (05:30:05)
+start castle_forward_s104 on GPU 3  (05:30:05)
+  lake_forward_s101: RECORDED chunks=237 frames=3744 steady=220.962s build=7.4s first_frame=73.612s vram peak 19805 MB on the card, 15021 MB allocated -> /root/d1/recordings/lake_forward_s101
+  wall_forward_s102: RECORDED chunks=238 frames=3760 steady=220.574s build=8.1s first_frame=92.333s vram peak 20095 MB on the card, 15040 MB allocated -> /root/d1/recordings/wall_forward_s102
+  alley_forward_s103: RECORDED chunks=237 frames=3744 steady=220.751s build=7.2s first_frame=87.475s vram peak 19875 MB on the card, 14860 MB allocated -> /root/d1/recordings/alley_forward_s103
+  castle_forward_s104: RECORDED chunks=239 frames=3788 steady=220.074s build=7.2s first_frame=88.452s vram peak 19873 MB on the card, 14860 MB allocated -> /root/d1/recordings/castle_forward_s104
+start lake_sweep_s105 on GPU 0  (05:35:46)
+start wall_lookback_s106 on GPU 1  (05:35:46)
+start alley_turn_s107 on GPU 2  (05:35:46)
+start dragon_forward_s108 on GPU 3  (05:35:46)
+  lake_sweep_s105: RECORDED chunks=237 frames=3744 steady=220.98s build=7.0s first_frame=74.931s vram peak 19805 MB on the card, 15022 MB allocated -> /root/d1/recordings/lake_sweep_s105
+  wall_lookback_s106: RECORDED chunks=237 frames=3756 steady=220.227s build=7.1s first_frame=74.14s vram peak 19827 MB on the card, 15045 MB allocated -> /root/d1/recordings/wall_lookback_s106
+  alley_turn_s107: RECORDED chunks=237 frames=3752 steady=220.235s build=7.3s first_frame=74.691s vram peak 19633 MB on the card, 14865 MB allocated -> /root/d1/recordings/alley_turn_s107
+  dragon_forward_s108: RECORDED chunks=240 frames=3792 steady=220.95s build=7.1s first_frame=75.93s vram peak 19873 MB on the card, 14861 MB allocated -> /root/d1/recordings/dragon_forward_s108
+start lake_lookback_s109 on GPU 0  (05:41:10)
+start wall_sweep_s110 on GPU 1  (05:41:10)
+start alley_lookback_s111 on GPU 2  (05:41:10)
+start castle_sweep_s112 on GPU 3  (05:41:10)
+  lake_lookback_s109: RECORDED chunks=236 frames=3740 steady=220.232s build=8.3s first_frame=71.924s vram peak 19805 MB on the card, 15021 MB allocated -> /root/d1/recordings/lake_lookback_s109
+  wall_sweep_s110: RECORDED chunks=238 frames=3760 steady=220.662s build=7.0s first_frame=71.431s vram peak 19827 MB on the card, 15043 MB allocated -> /root/d1/recordings/wall_sweep_s110
+  alley_lookback_s111: RECORDED chunks=237 frames=3748 steady=220.349s build=7.9s first_frame=74.816s vram peak 19633 MB on the card, 14865 MB allocated -> /root/d1/recordings/alley_lookback_s111
+  castle_sweep_s112: RECORDED chunks=239 frames=3788 steady=220.353s build=7.6s first_frame=70.616s vram peak 19633 MB on the card, 14863 MB allocated -> /root/d1/recordings/castle_sweep_s112
+start lake_turn_s113 on GPU 0  (05:46:31)
+start wall_turn_s114 on GPU 1  (05:46:31)
+start alley_sweep_s115 on GPU 2  (05:46:31)
+start dragon_sweep_s116 on GPU 3  (05:46:31)
+  lake_turn_s113: RECORDED chunks=237 frames=3744 steady=220.998s build=7.5s first_frame=73.303s vram peak 19805 MB on the card, 15021 MB allocated -> /root/d1/recordings/lake_turn_s113
+  wall_turn_s114: RECORDED chunks=238 frames=3764 steady=220.401s build=7.9s first_frame=71.721s vram peak 19827 MB on the card, 15043 MB allocated -> /root/d1/recordings/wall_turn_s114
+  alley_sweep_s115: RECORDED chunks=237 frames=3744 steady=220.752s build=7.4s first_frame=67.324s vram peak 19633 MB on the card, 14865 MB allocated -> /root/d1/recordings/alley_sweep_s115
+  dragon_sweep_s116: RECORDED chunks=240 frames=3792 steady=220.81s build=6.9s first_frame=72.243s vram peak 19633 MB on the card, 14862 MB allocated -> /root/d1/recordings/dragon_sweep_s116
+start lake_forward_s117 on GPU 0  (05:51:50)
+start wall_lookback_s118 on GPU 1  (05:51:50)
+start stonehenge_forward_s119 on GPU 2  (05:51:50)
+start stonehenge_sweep_s120 on GPU 3  (05:51:50)
+  lake_forward_s117: RECORDED chunks=236 frames=3728 steady=220.489s build=7.4s first_frame=68.704s vram peak 19805 MB on the card, 15021 MB allocated -> /root/d1/recordings/lake_forward_s117
+  wall_lookback_s118: RECORDED chunks=239 frames=3776 steady=221.173s build=7.5s first_frame=67.833s vram peak 19827 MB on the card, 15045 MB allocated -> /root/d1/recordings/wall_lookback_s118
+  stonehenge_forward_s119: RECORDED chunks=237 frames=3744 steady=220.983s build=6.9s first_frame=78.15s vram peak 19873 MB on the card, 14861 MB allocated -> /root/d1/recordings/stonehenge_forward_s119
+  stonehenge_sweep_s120: RECORDED chunks=240 frames=3792 steady=220.551s build=7.4s first_frame=80.334s vram peak 19873 MB on the card, 14860 MB allocated -> /root/d1/recordings/stonehenge_sweep_s120
+DATASET done: 20 recordings in /root/d1/recordings  (05:57:17)

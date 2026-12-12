@@ -1,0 +1,185 @@
+{
+ "what": "how much of the picture a dark thing against the sky is, and how far the label says it is",
+ "recording": "lake_forward_s101",
+ "rollout": 1,
+ "tag": "_metric",
+ "dark": 70.0,
+ "rows": 0.6,
+ "cell_dark": 0.25,
+ "unit": "m",
+ "frames": [
+  {
+   "latent": 0,
+   "chunk": 22,
+   "travel_u": 0.0,
+   "area": 0.0023,
+   "cells": 13,
+   "label_near": 16.922,
+   "label_median": 17.222,
+   "label_far": 17.836
+  },
+  {
+   "latent": 4,
+   "chunk": 23,
+   "travel_u": 2.0,
+   "area": 0.0042,
+   "cells": 37,
+   "label_near": 15.313,
+   "label_median": 16.28,
+   "label_far": 16.631
+  },
+  {
+   "latent": 8,
+   "chunk": 24,
+   "travel_u": 4.0,
+   "area": 0.0045,
+   "cells": 36,
+   "label_near": 13.742,
+   "label_median": 14.544,
+   "label_far": 14.921
+  },
+  {
+   "latent": 12,
+   "chunk": 25,
+   "travel_u": 6.0,
+   "area": 0.005,
+   "cells": 36,
+   "label_near": 12.957,
+   "label_median": 13.573,
+   "label_far": 14.145
+  },
+  {
+   "latent": 16,
+   "chunk": 26,
+   "travel_u": 8.0,
+   "area": 0.0069,
+   "cells": 46,
+   "label_near": 12.247,
+   "label_median": 12.561,
+   "label_far": 13.135
+  },
+  {
+   "latent": 20,
+   "chunk": 27,
+   "travel_u": 10.0,
+   "area": 0.0098,
+   "cells": 81,
+   "label_near": 10.599,
+   "label_median": 11.172,
+   "label_far": 11.759
+  },
+  {
+   "latent": 24,
+   "chunk": 28,
+   "travel_u": 12.0,
+   "area": 0.0125,
+   "cells": 112,
+   "label_near": 9.796,
+   "label_median": 10.528,
+   "label_far": 11.145
+  },
+  {
+   "latent": 28,
+   "chunk": 29,
+   "travel_u": 14.0,
+   "area": 0.0165,
+   "cells": 148,
+   "label_near": 8.809,
+   "label_median": 9.455,
+   "label_far": 11.23
+  },
+  {
+   "latent": 32,
+   "chunk": 30,
+   "travel_u": 16.0,
+   "area": 0.017,
+   "cells": 150,
+   "label_near": 9.136,
+   "label_median": 9.813,
+   "label_far": 11.45
+  },
+  {
+   "latent": 36,
+   "chunk": 31,
+   "travel_u": 18.0,
+   "area": 0.0175,
+   "cells": 155,
+   "label_near": 8.716,
+   "label_median": 9.613,
+   "label_far": 11.34
+  },
+  {
+   "latent": 40,
+   "chunk": 32,
+   "travel_u": 20.0,
+   "area": 0.0177,
+   "cells": 152,
+   "label_near": 6.841,
+   "label_median": 8.659,
+   "label_far": 10.531
+  },
+  {
+   "latent": 44,
+   "chunk": 33,
+   "travel_u": 22.0,
+   "area": 0.0098,
+   "cells": 81,
+   "label_near": 8.717,
+   "label_median": 11.452,
+   "label_far": 14.557
+  },
+  {
+   "latent": 48,
+   "chunk": 34,
+   "travel_u": 24.0,
+   "area": 0.0101,
+   "cells": 88,
+   "label_near": 13.026,
+   "label_median": 14.694,
+   "label_far": 16.499
+  },
+  {
+   "latent": 52,
+   "chunk": 35,
+   "travel_u": 26.0,
+   "area": 0.0071,
+   "cells": 54,
+   "label_near": 10.716,
+   "label_median": 12.019,
+   "label_far": 14.376
+  },
+  {
+   "latent": 56,
+   "chunk": 36,
+   "travel_u": 28.0,
+   "area": 0.0043,
+   "cells": 29,
+   "label_near": 9.237,
+   "label_median": 11.64,
+   "label_far": 12.579
+  },
+  {
+   "latent": 60,
+   "chunk": 37,
+   "travel_u": 30.0,
+   "area": 0.0033,
+   "cells": 34,
+   "label_near": 11.038,
+   "label_median": 11.961,
+   "label_far": 12.836
+  },
+  {
+   "latent": 64,
+   "chunk": 38,
+   "travel_u": 32.0,
+   "area": 0.002,
+   "cells": 22,
+   "label_near": 10.353,
+   "label_median": 10.99,
+   "label_far": 11.551
+  }
+ ],
+ "area_ratio": 0.87,
+ "label_ratio": 0.638,
+ "travel_u": 32.0
+}
