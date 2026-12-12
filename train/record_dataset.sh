@@ -22,7 +22,8 @@ mkdir -p "$OUT"
 # scene route seed. Scenes are the engine's examples (lingbot cli.SCENES). Routes are record_chunks.py's
 # scripted inputs. stonehenge is held out whole: nothing trained on it, it is the unseen scene in eval.
 # 123 on are G3's revisit routes: the way there, then back looking back (lookback), walking back
-# (walkback), or walking back facing the way it was going (return).
+# (walkback), walking back facing the way it was going (return), or stopping, looking 90 degrees away
+# for 7 s and looking back (lookaway: the only one where the view is both forgotten and seen again).
 RUNS=(
   "lake forward 101"        "wall forward 102"       "alley forward 103"     "castle forward 104"
   "lake sweep 105"          "wall lookback 106"      "alley turn 107"        "dragon forward 108"
@@ -30,7 +31,7 @@ RUNS=(
   "lake turn 113"           "wall turn 114"          "alley sweep 115"       "dragon sweep 116"
   "lake forward 117"        "wall lookback 118"      "stonehenge forward 119" "stonehenge sweep 120"
   "stonehenge lookback 123" "stonehenge walkback 124" "wall walkback 125"
-  "stonehenge return 126"  "wall return 127"
+  "stonehenge return 126"  "wall return 127"        "stonehenge lookaway 128" "wall lookaway 129"
 )
 
 finish() {                                  # a run's own log, without tqdm's carriage returns

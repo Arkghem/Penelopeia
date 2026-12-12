@@ -60,11 +60,14 @@ ROUTES = {
     "lookback": "W for 8 s, Right for 4 s (180 degrees), then standing and looking back",
     "walkback": "W for 8 s, Right for 4 s (180 degrees), then W: walking back the way it came",
     "return": "W for 8 s, then S: back the way it came, still facing where it was going",
+    "lookaway": "W for 8 s, Right for 2 s (90 degrees), 3 s still, Left for 2 s, then standing: the view \
+comes back after 7 s out of the attention window",
     "none": "no input",
 }
 LOOKBACK = [(8.0, {"KeyW"}), (12.0, {"ArrowRight"}), (float("inf"), set())]
 WALKBACK = LOOKBACK[:2] + [(float("inf"), {"KeyW"})]
 RETURN = [(8.0, {"KeyW"}), (float("inf"), {"KeyS"})]
+LOOKAWAY = [(8.0, {"KeyW"}), (10.0, {"ArrowRight"}), (13.0, set()), (15.0, {"ArrowLeft"}), (float("inf"), set())]
 SWEEP_SECONDS = 4.0
 
 
@@ -84,6 +87,8 @@ def route_keys(route: str, t: float) -> set:
         return next(keys for limit, keys in WALKBACK if t < limit)
     if route == "return":
         return next(keys for limit, keys in RETURN if t < limit)
+    if route == "lookaway":
+        return next(keys for limit, keys in LOOKAWAY if t < limit)
     return set()
 
 

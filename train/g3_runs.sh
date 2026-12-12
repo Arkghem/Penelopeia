@@ -4,10 +4,14 @@
 #
 #   bash bridge/pod_job.sh start d1g3 'cd ~/Penelopeia && WEIGHTS="$HOME/d1/runs/pilot4/adapter.npy $HOME/d1/runs/stageA/adapter_009600.npz" bash train/g3_runs.sh'
 #
-# Six sets: the lookback route (standing and looking back), the walkback route (walking back the way it
-# came) and the return route (back the way it came, still facing where it was going), in the scene the
-# adapters were trained on (the wall: the trainer's held-out rollouts) and in the one nothing was trained
-# on (stonehenge: every second rollout). wall_return_all is every rollout of the wall's return route,
+# The revisit routes: lookaway (stop, look 90 degrees away for 7 s, look back: the view is out of the
+# attention window and then seen again, cover near 1), return (back the way it came, still facing where it
+# was going: the view never leaves the window, the base remembers; a control), lookback (standing and
+# looking back) and walkback (walking back the way it came): in the last two a camera 22 to 26 m up sees
+# ground the first visit never reached, cover about 0.1. In the scene the adapters were trained on (the
+# wall: the trainer's held-out rollouts) and in the one nothing was trained on (stonehenge: every second
+# rollout). The _all sets are every rollout of a wall recording, the ones training saw too: the wall has
+# only two held-out rollouts a recording, too few to read.
 # the ones training saw too: the wall has only two held-out rollouts a recording, too few to read.
 # One GPU; the sets run one after another for each weight. Outputs ~/d1/eval/g3_<weight>_<set>.json. SKIP=1, the default, leaves the
 # evaluations that are already there; FRAMES=1 keeps the frames and depth maps (about 40 MB a rollout).
@@ -20,7 +24,7 @@ R=~/d1/recordings
 EVAL=${EVAL:-$HOME/d1/eval}
 GPU=${GPU:-0}
 WEIGHTS=${WEIGHTS:-$HOME/d1/runs/pilot4/adapter.npy}
-SETS=${SETS:-"wall_return_all stonehenge_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback wall_return"}
+SETS=${SETS:-"stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return wall_lookback stonehenge_lookback stonehenge_walkback wall_walkback wall_return_all"}
 FRAMES=${FRAMES:-0}
 SKIP=${SKIP:-1}
 GATE=${GATE:-0.6}
@@ -31,6 +35,9 @@ declare -A RECORDINGS=(
   [stonehenge_walkback]="$R/stonehenge_walkback_s124 --holdout-every 2"
   [wall_return]="$R/wall_return_s127 --holdout-every 6"
   [wall_return_all]="$R/wall_return_s127 --holdout-every 1"
+  [stonehenge_lookaway]="$R/stonehenge_lookaway_s128 --holdout-every 2"
+  [wall_lookaway]="$R/wall_lookaway_s129 --holdout-every 6"
+  [wall_lookaway_all]="$R/wall_lookaway_s129 --holdout-every 1"
   [stonehenge_return]="$R/stonehenge_return_s126 --holdout-every 2"
 )
 mkdir -p "$EVAL"

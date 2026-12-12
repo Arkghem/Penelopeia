@@ -30,6 +30,13 @@ class TestRoutes(unittest.TestCase):
         for time, keys in [(0.0, {"KeyW"}), (7.9, {"KeyW"}), (8.0, {"KeyS"}), (21.9, {"KeyS"})]:
             self.assertEqual(record_chunks.route_keys("return", time), keys, time)
 
+    def test_lookaway_turns_away_waits_and_turns_back(self):
+        """A revisit the model has had time to forget: the view is out of its window for 7 s."""
+        for time, keys in [(0.0, {"KeyW"}), (7.9, {"KeyW"}), (8.0, {"ArrowRight"}), (9.9, {"ArrowRight"}),
+                           (10.0, set()), (12.9, set()), (13.0, {"ArrowLeft"}), (14.9, {"ArrowLeft"}),
+                           (15.0, set()), (21.9, set())]:
+            self.assertEqual(record_chunks.route_keys("lookaway", time), keys, time)
+
     def test_every_route_is_in_the_list_and_the_none_holds_nothing(self):
         for route in record_chunks.ROUTES:
             record_chunks.route_keys(route, 3.0)

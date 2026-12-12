@@ -16,7 +16,8 @@ import json
 import sys
 from pathlib import Path
 
-SETS = dict(wall_return_all="长城，倒着退回来（全部段）", wall_return="长城，倒着退回来（留出）", wall_lookback="长城，站着回头（留出）",
+SETS = dict(stonehenge_lookaway="巨石阵，看开 7 秒再回头看", wall_lookaway="长城，看开再回头看（留出）", wall_lookaway_all="长城，看开再回头看（全部段）",
+            wall_return_all="长城，倒着退回来（全部段）", wall_return="长城，倒着退回来（留出）", wall_lookback="长城，站着回头（留出）",
             wall_walkback="长城，走回去（留出）", stonehenge_return="巨石阵，倒着退回来", stonehenge_lookback="巨石阵，站着回头",
             stonehenge_walkback="巨石阵，走回去")
 CONTEXTS = ("0", "full")
