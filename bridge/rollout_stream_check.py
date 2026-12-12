@@ -29,7 +29,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True, help="where to write the numbers (JSON)")
     p.add_argument("--scene", default="lake", help="one of the engine's example scenes")
     p.add_argument("--frames", type=int, default=349, help="frames of the stock encode (a 361-frame rollout is 349)")
-    p.add_argument("--anchors", default="5,9,13,17,25", help="anchor lengths (latent frames) to measure")
+    p.add_argument("--anchors", default="25,29,30,31,33", help="anchor lengths (latent frames) to measure")
     p.add_argument("--preset", choices=("fast", "exact"), default="fast")
     args = p.parse_args(argv)
 
@@ -59,6 +59,7 @@ def main(argv=None) -> int:
     def encode(frames):
         """generate()'s stock conditioning encode, timed, with the peak allocation it causes."""
         torch.cuda.synchronize()
+        before = int(torch.cuda.memory_allocated() / 2**20)
         torch.cuda.reset_peak_memory_stats()
         t = time.monotonic()
         clip = torch.concat([
@@ -68,10 +69,10 @@ def main(argv=None) -> int:
         t_moved = time.monotonic()
         y = pipe.vae.encode([clip])[0]
         torch.cuda.synchronize()
+        peak = int(torch.cuda.max_memory_allocated() / 2**20)
         info = dict(frames=frames, latents=int(y.shape[1]), clip_to_device_s=round(t_moved - t, 3),
-                    encode_s=round(time.monotonic() - t_moved, 3),
-                    peak_alloc_mb=int(torch.cuda.max_memory_allocated() / 2**20),
-                    peak_reserved_mb=int(torch.cuda.max_memory_reserved() / 2**20))
+                    encode_s=round(time.monotonic() - t_moved, 3), alloc_before_mb=before, peak_alloc_mb=peak,
+                    cost_mb=peak - before, peak_reserved_mb=int(torch.cuda.max_memory_reserved() / 2**20))
         return y.detach().float().cpu(), info
 
     y_full, full = encode(args.frames)
@@ -92,6 +93,9 @@ def main(argv=None) -> int:
     for anchor in [int(a) for a in args.anchors.split(",")]:
         torch.cuda.empty_cache()
         pipe._y_stream_cache = None
+        torch.cuda.synchronize()
+        before = int(torch.cuda.memory_allocated() / 2**20)
+        torch.cuda.reset_peak_memory_stats()
         t = time.monotonic()
         try:
             y_short = pipe._encode_start_short(x, anchor, height, width)
@@ -99,21 +103,23 @@ def main(argv=None) -> int:
             result["anchors"].append(dict(anchor=anchor, refused=str(e)))
             print(f"anchor {anchor}: refused ({e})")
             continue
+        torch.cuda.synchronize()
         short_s = time.monotonic() - t
         peak_mb = int(torch.cuda.max_memory_allocated() / 2**20)
         y_short = y_short.detach().float().cpu()
         y_ext = torch.concat([y_short, y_short[:, -1:].expand(-1, n - anchor, -1, -1)], dim=1)
         diff = [gap(y_ext[:, i], y_full[:, i]) for i in range(n)]
-        row = dict(anchor=anchor, short_frames=4 * anchor + 1, short_s=round(short_s, 3), peak_alloc_mb=peak_mb,
+        row = dict(anchor=anchor, short_frames=4 * anchor + 1, short_s=round(short_s, 3), alloc_before_mb=before,
+                   peak_alloc_mb=peak_mb, cost_mb=peak_mb - before,
                    max_abs=max(diff), max_abs_before_anchor=max(diff[:anchor - 1]),
                    max_abs_from_anchor=max(diff[anchor - 1:]), per_frame=[round(d, 8) for d in diff])
         result["anchors"].append(row)
         print(f"anchor {anchor}: {row['short_frames']} frames, max |short - stock| {row['max_abs']:.3g} "
               f"(before the anchor {row['max_abs_before_anchor']:.3g}, from it {row['max_abs_from_anchor']:.3g}); "
-              f"{row['short_s']:.2f} s, peak {peak_mb} MB allocated")
+              f"{row['short_s']:.2f} s, {row['cost_mb']} MB more allocated at the peak")
 
-    print(f"stock encode of {full['frames']} frames: {full['encode_s']:.2f} s, peak {full['peak_alloc_mb']} MB allocated; "
-          f"|y| at most {result['y_absmax']:.3g}; the pipeline took {build_s:.0f} s to build")
+    print(f"stock encode of {full['frames']} frames: {full['encode_s']:.2f} s, {full['cost_mb']} MB more allocated "
+          f"at the peak; |y| at most {result['y_absmax']:.3g}; the pipeline took {build_s:.0f} s to build")
     os.makedirs(os.path.dirname(os.path.abspath(os.path.expanduser(args.out))), exist_ok=True)
     with open(os.path.expanduser(args.out), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)

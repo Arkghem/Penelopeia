@@ -164,9 +164,11 @@ def probe(engine: Path, cases: list[dict], out: Path) -> None:
 STOCK_CASE = dict(frames=61, vae="random", on=False)                     # the engine harness's own case
 SHORT = dict(frames=61, vae="settling", settle=6, poses=True, anchor=17)  # 4 chunks
 LONG = dict(SHORT, frames=389)                                          # rounds down to 381 frames: 96 latents, 24 chunks
+DEFAULT_ANCHOR_CASE = dict(SHORT, frames=389, on=True, anchor=None)      # the patch's default anchor, whatever it is
 CASES = [STOCK_CASE, dict(SHORT, on=False), dict(SHORT, on=True), dict(LONG, on=False), dict(LONG, on=True),
          dict(frames=61, vae="settling", settle=12, poses=True, anchor=9, on=True),   # settles too late for its anchor
-         dict(frames=4200, vae="settling", settle=6, poses=True, on=True)]            # past the position table
+         dict(frames=4200, vae="settling", settle=6, poses=True, on=True),            # past the position table
+         DEFAULT_ANCHOR_CASE]
 STOCK_CASES = [STOCK_CASE, dict(SHORT, on=False)]                        # the switch off, without and with a pose provider
 
 
@@ -239,6 +241,11 @@ class RolloutStreamTest(unittest.TestCase):
         off_l, on_l = self.ours[3:5]
         self.assertEqual(off_l["vae_encode_in"], [[3, 381, H, W]])
         self.assertEqual(on_l["vae_encode_in"], [[3, 4 * 17 + 1, H, W]], "the anchor, whatever the rollout's length")
+        # the default anchor is 31 latent frames: on the 1.3B checkpoint the black frames' latent stops
+        # changing, to the bit, at latent frame 29 (bridge/rollout_stream_check.py)
+        default = self.ours[7]
+        self.assertIsNone(default["error"], default["error"])
+        self.assertEqual(default["vae_encode_in"], [[3, 4 * 31 + 1, H, W]])
 
     def test_refuses_when_the_latents_have_not_settled(self):
         got = self.ours[5]

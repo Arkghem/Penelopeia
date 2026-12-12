@@ -57,4 +57,4 @@ patched() {
 
 echo "engine: $target"
 patched lingbot/pipelines/lingbot_world.py \
-  4cc4c8cc306b74123a61743ec0cf94a45d27b9f8 fbc68a25a3b5cbb5a05e8cd6be6960aef2e2a731 rollout_stream.patch
+  4cc4c8cc306b74123a61743ec0cf94a45d27b9f8 43b4d0a8105eb5b2465be480672cd6b16619d11b rollout_stream.patch
