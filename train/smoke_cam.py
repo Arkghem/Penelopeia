@@ -62,7 +62,7 @@ def max_abs(a: torch.Tensor, b: torch.Tensor) -> float:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    args.depth = "gauge"
+    args.depth, args.depth_tag = "gauge", args.tag               # as train_adapter.real_items reads them
     import train_adapter
     if args.tiny:
         device = torch.device("cpu")
@@ -148,7 +148,7 @@ def main(argv=None) -> int:
         if i == 0:
             out.update(grad_rms=rms(model.depth_weight.grad), loss_first=loss.item())
         opt.step()
-        losses.append(float(loss))
+        losses.append(loss.item())
     out.update(samples_per_s=args.steps / (time.monotonic() - t0), loss_last=losses[-1], weight_rms_after=rms(model.depth_weight),
                peak_mem_gb=torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else None)
     ok = max(out["zero_weights_max_abs"], out["scale_zero_max_abs"]) <= out["base_vs_base_max_abs"]
