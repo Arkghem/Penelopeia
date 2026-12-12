@@ -19,7 +19,7 @@ LingBot-World 2.0 是动作条件的世界模型：给它一段文本、一张�
 3. **逐段打点。** 一秒多的延迟花在哪一段，要量出来。
 4. **接入方式。** 引擎的源码一行不改，只经它留的钩子接进去。
 
-玩法闭环（三处地标、自动判定、胜负、重开）排在最后，还没有开始。
+玩法闭环排在最后，还没有开始。方案见 [`docs/游戏提案.md`](docs/游戏提案.md)：在程序生成的地形里找三处目标，借地标和测绘道具把它们标到小地图上；自动判定、胜负、重开。
 
 ## 怎么接的
 
@@ -189,12 +189,12 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 | [`bridge/`](bridge/) | 桥接 `bridge.py`、录制 `record_chunks.py`、显存探针、装引擎和取引擎文件的脚本 |
 | [`renderer/`](renderer/) | C++20、Vulkan 的客户端。`net/` 协议与连接，`video/` 解码、抖动缓冲、节拍器、纹理环，`camera/` 客户端相机和重投影的数学，`render/` 合成、重投影通道、GPU 时间戳、截图，`hud/`，`metrics/` |
 | [`mock/`](mock/) | 假桥接 `mock_bridge.py` 和测试 |
-| `sidecar/` | 旁路：CLIP 判定、深度估计、插值。**还没有代码** |
+| `sidecar/` | 旁路：插值等可选的后处理。**还没有代码** |
 | [`third_party/o-5M/`](third_party/o-5M/) | o-5M 引擎的裁剪版，Vulkan 的封装来自这里 |
 | [`third_party/imgui/`](third_party/imgui/) | Dear ImGui v1.93.1 |
 | [`data/metrics/`](data/metrics/) | 每次实测的原始日志、CSV 和 `RESULTS.md` |
 | `data/recordings/` | 录制的真帧，不进 git |
-| [`docs/`](docs/) | 讨论纪要与路线图、报告草稿、每次 GPU 会话的清单 |
+| [`docs/`](docs/) | 讨论纪要与路线图、游戏提案、报告草稿、每次 GPU 会话的清单 |
 | [`AGENTS.md`](AGENTS.md) | 给编码智能体的工作说明：现状、全部命令、架构规则 |
 
 ## 路线图与现状

@@ -13,6 +13,7 @@
 ## 现状
 
 - 单人项目。截止 2026 年 12 月 27 日，内部截止 12 月 24 日。
+- 游戏提案第二版（12 月 12 日，`docs/游戏提案.md`，A7）：玩法是测绘制图。世界由客户端的高度图定义；三处目标画成前景；小地图上只有地形和地标，没有玩家，玩家借地标定出自己的位置，用指南针、激光测距和固定望远镜测目标，标到地图上提交。判定只用客户端的几何，不需要 CLIP。一局一轮，一轮能开多长还没有实测（路线图第 13 节）。深度通道等适配器（D1）训练好再接；在那之前不做地形遮挡、不按视线判定“发现”、激光只用来打地标和目标。玩法分三档，每档的依赖和没验证的事在提案里；新加的几块（高度图与地形渲染器、前景的目标和地标、测绘道具）还没有估工时和排期。
 - 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）、客户端相机（`renderer/src/camera/`）和桥接 v0（`bridge/bridge.py`）。桥接的暂停和按缓冲深度节流还没有，旁路也没有。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上：关机不清空（12 月 11 日实测，关了三天重开，环境、权重和 `~/g1` 都在，不用重装；停机期间磁盘多半照旧计费），释放才清空。清空了就重装，按 G1 清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
@@ -111,7 +112,7 @@ bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场�
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
 | `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）。平移的重投影与后处理待补 |
-| `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | CLIP 判定；深度估计与 RIFE。还没有代码 |
+| `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | RIFE 插值等可选项。还没有代码。CLIP 判定自 12 月 12 日的第二版玩法起不再需要；深度估计的伪标签在 D1 的训练里做，不在运行时 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
 | `data/recordings/` | 无 | JPEG 加 JSON | 录制的原始 chunk，不进 git。格式见 PROTOCOL.md 附录 A |
