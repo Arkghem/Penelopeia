@@ -33,7 +33,7 @@
 在仓库根目录执行。`mock/`、`bridge/`、`protocol/` 的 Python 只用标准库，不需要装任何东西；`train/` 另外要 torch、numpy、Pillow、OpenCV、scipy，本机的 Python 3.12 和 pod 上引擎的 venv 里都有。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁和录制路线的测试，60 条，约 60 秒，不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁和录制路线的测试，61 条，约 40 秒，不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
