@@ -1,0 +1,156 @@
+12:54:36 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+12:54:36 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+12:54:36 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+12:54:36 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+12:54:38 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+12:54:38 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+12:54:39 INFO torch.compile enabled (mode=1)
+12:54:39 WARNING depth adapter adapter.npy: 0.581 m/u, 236 chunks of labels from stonehenge_forward_s119, strength 1.00
+12:54:39 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from script); model built in 9.2 s, warming up
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+  0%|          | 0/22 [00:00<?, ?it/s]12:54:54 INFO empty_cache at the start of a rollout: 53.6 ms
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+  5%|▍         | 1/22 [00:48<17:01, 48.64s/it]  9%|▉         | 2/22 [00:55<08:05, 24.26s/it] 14%|█▎        | 3/22 [00:56<04:17, 13.56s/it] 18%|█▊        | 4/22 [00:57<02:34,  8.57s/it] 23%|██▎       | 5/22 [01:02<02:00,  7.11s/it] 27%|██▋       | 6/22 [01:03<01:20,  5.02s/it]12:55:58 INFO warm-up done at chunk 6 (19.2 s since first chunk)
+12:55:58 WARNING warm-up done at chunk 6: streaming from now on
+ 32%|███▏      | 7/22 [01:04<00:55,  3.69s/it]12:55:58 INFO ACK chunk=7 seq=1 forward=+0.12 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 36%|███▋      | 8/22 [01:04<00:39,  2.82s/it]12:55:59 INFO ACK chunk=8 seq=None forward=+0.09 strafe=+0.00 yaw=+0.00 onset=none
+ 41%|████      | 9/22 [01:05<00:29,  2.24s/it] 45%|████▌     | 10/22 [01:06<00:22,  1.85s/it]12:56:01 INFO ACK chunk=10 seq=2 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 50%|█████     | 11/22 [01:07<00:17,  1.57s/it] 55%|█████▍    | 12/22 [01:08<00:13,  1.39s/it]12:56:03 INFO ACK chunk=12 seq=3 forward=+0.01 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 59%|█████▉    | 13/22 [01:09<00:11,  1.26s/it]12:56:04 INFO ACK chunk=13 seq=None forward=+0.19 strafe=+0.00 yaw=+0.00 onset=none
+ 64%|██████▎   | 14/22 [01:10<00:09,  1.17s/it] 68%|██████▊   | 15/22 [01:11<00:07,  1.11s/it]12:56:06 INFO ACK chunk=15 seq=4 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 73%|███████▎  | 16/22 [01:12<00:06,  1.06s/it]12:56:07 INFO CHUNK chunk=15 rollout=0 frames=0/16 kb=- enc_ms=- s_per_chunk=0.961 queue=0 dropped=0 ack_forward=+0.21
+ 77%|███████▋  | 17/22 [01:13<00:05,  1.03s/it] 82%|████████▏ | 18/22 [01:14<00:04,  1.01s/it]12:56:09 INFO ACK chunk=18 seq=5 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 86%|████████▋ | 19/22 [01:15<00:02,  1.00it/s] 91%|█████████ | 20/22 [01:16<00:01,  1.01it/s]12:56:11 INFO ACK chunk=20 seq=6 forward=+0.12 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 95%|█████████▌| 21/22 [01:17<00:00,  1.02it/s]12:56:12 INFO ACK chunk=21 seq=None forward=+0.09 strafe=+0.00 yaw=+0.00 onset=none
+100%|██████████| 22/22 [01:18<00:00,  1.03it/s]100%|██████████| 22/22 [01:18<00:00,  3.57s/it]
+12:56:12 INFO rollout 1 done; looping (seed 43)
+  0%|          | 0/22 [00:00<?, ?it/s]12:56:13 INFO empty_cache at the start of a rollout: 25.6 ms
+  5%|▍         | 1/22 [00:00<00:07,  2.70it/s]12:56:13 INFO ACK chunk=23 seq=7 forward=+0.28 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+  9%|▉         | 2/22 [00:01<00:12,  1.66it/s]12:56:14 INFO ACK chunk=24 seq=None forward=+0.03 strafe=+0.00 yaw=+0.00 onset=none
+ 14%|█▎        | 3/22 [00:01<00:13,  1.41it/s] 18%|█▊        | 4/22 [00:02<00:14,  1.27it/s]12:56:16 INFO CHUNK chunk=25 rollout=1 frames=0/16 kb=- enc_ms=- s_per_chunk=0.843 queue=0 dropped=0 ack_forward=+0.00
+12:56:16 INFO ACK chunk=26 seq=8 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 23%|██▎       | 5/22 [00:03<00:14,  1.18it/s]12:56:17 INFO ACK chunk=27 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none
+ 27%|██▋       | 6/22 [00:04<00:14,  1.13it/s] 32%|███▏      | 7/22 [00:05<00:13,  1.10it/s]12:56:19 INFO ACK chunk=29 seq=9 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 36%|███▋      | 8/22 [00:06<00:13,  1.08it/s] 41%|████      | 9/22 [00:07<00:12,  1.06it/s]12:56:21 INFO ACK chunk=31 seq=10 forward=+0.12 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s]12:56:22 INFO ACK chunk=32 seq=None forward=+0.09 strafe=+0.00 yaw=+0.00 onset=none
+ 50%|█████     | 11/22 [00:09<00:10,  1.05it/s] 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]12:56:23 INFO ACK chunk=34 seq=11 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s] 64%|██████▎   | 14/22 [00:12<00:07,  1.04it/s]12:56:25 INFO CHUNK chunk=35 rollout=1 frames=0/16 kb=- enc_ms=- s_per_chunk=0.966 queue=0 dropped=0 ack_forward=+0.00
+12:56:25 INFO ACK chunk=36 seq=12 forward=+0.03 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.04it/s]12:56:26 INFO ACK chunk=37 seq=None forward=+0.18 strafe=+0.00 yaw=+0.00 onset=none
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.04it/s] 77%|███████▋  | 17/22 [00:15<00:04,  1.04it/s]12:56:28 INFO ACK chunk=39 seq=13 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.04it/s] 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s] 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s]12:56:31 INFO ACK chunk=42 seq=14 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.09it/s]
+12:56:33 INFO rollout 2 done; looping (seed 44)
+  0%|          | 0/22 [00:00<?, ?it/s]12:56:33 INFO empty_cache at the start of a rollout: 27.8 ms
+12:56:33 INFO ACK chunk=44 seq=15 forward=+0.18 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 5
+  5%|▍         | 1/22 [00:00<00:09,  2.25it/s]12:56:34 INFO ACK chunk=45 seq=None forward=+0.03 strafe=+0.00 yaw=+0.00 onset=none
+  9%|▉         | 2/22 [00:01<00:11,  1.68it/s]12:56:35 INFO CHUNK chunk=45 rollout=2 frames=0/16 kb=- enc_ms=- s_per_chunk=0.652 queue=0 dropped=0 ack_forward=+0.03
+ 14%|█▎        | 3/22 [00:01<00:13,  1.42it/s]12:56:36 INFO ACK chunk=47 seq=16 forward=+0.07 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 18%|█▊        | 4/22 [00:02<00:14,  1.27it/s]12:56:36 INFO ACK chunk=48 seq=None forward=+0.15 strafe=+0.00 yaw=+0.00 onset=none
+ 23%|██▎       | 5/22 [00:03<00:14,  1.18it/s] 27%|██▋       | 6/22 [00:04<00:14,  1.13it/s]12:56:38 INFO ACK chunk=50 seq=17 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s] 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s] 41%|████      | 9/22 [00:07<00:12,  1.06it/s]12:56:41 INFO ACK chunk=53 seq=18 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s] 50%|█████     | 11/22 [00:09<00:10,  1.05it/s]12:56:43 INFO ACK chunk=55 seq=19 forward=+0.17 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]12:56:44 INFO CHUNK chunk=55 rollout=2 frames=0/16 kb=- enc_ms=- s_per_chunk=0.967 queue=0 dropped=0 ack_forward=+0.17
+12:56:44 INFO ACK chunk=56 seq=None forward=+0.04 strafe=+0.00 yaw=+0.00 onset=none
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s] 64%|██████▎   | 14/22 [00:12<00:07,  1.04it/s]12:56:46 INFO ACK chunk=58 seq=20 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.04it/s] 73%|███████▎  | 16/22 [00:14<00:05,  1.04it/s]12:56:48 INFO ACK chunk=60 seq=21 forward=+0.08 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.03it/s]12:56:49 INFO ACK chunk=61 seq=None forward=+0.13 strafe=+0.00 yaw=+0.00 onset=none
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.03it/s] 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s]12:56:51 INFO ACK chunk=63 seq=22 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s] 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]12:56:53 INFO ACK chunk=65 seq=23 forward=+0.00 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.08it/s]
+12:56:54 INFO rollout 3 done; looping (seed 45)
+12:56:54 INFO CHUNK chunk=65 rollout=2 frames=0/16 kb=- enc_ms=- s_per_chunk=0.971 queue=0 dropped=0 ack_forward=+0.00
+  0%|          | 0/22 [00:00<?, ?it/s]12:56:54 INFO empty_cache at the start of a rollout: 25.7 ms
+12:56:54 INFO ACK chunk=66 seq=None forward=+0.18 strafe=+0.00 yaw=+0.00 onset=none
+  5%|▍         | 1/22 [00:00<00:07,  2.69it/s]  9%|▉         | 2/22 [00:01<00:12,  1.65it/s] 14%|█▎        | 3/22 [00:01<00:13,  1.40it/s]12:56:56 INFO ACK chunk=69 seq=24 forward=+0.23 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 18%|█▊        | 4/22 [00:02<00:14,  1.26it/s] 23%|██▎       | 5/22 [00:03<00:14,  1.17it/s]12:56:58 INFO ACK chunk=71 seq=25 forward=+0.10 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 27%|██▋       | 6/22 [00:04<00:14,  1.12it/s]12:56:59 INFO ACK chunk=72 seq=None forward=+0.10 strafe=+0.00 yaw=+0.00 onset=none
+ 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s] 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s]12:57:01 INFO ACK chunk=74 seq=26 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 41%|████      | 9/22 [00:07<00:12,  1.06it/s] 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s]12:57:03 INFO CHUNK chunk=75 rollout=3 frames=0/16 kb=- enc_ms=- s_per_chunk=0.972 queue=0 dropped=0 ack_forward=+0.00
+12:57:03 INFO ACK chunk=76 seq=27 forward=+0.03 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 50%|█████     | 11/22 [00:09<00:10,  1.04it/s]12:57:04 INFO ACK chunk=77 seq=None forward=+0.18 strafe=+0.00 yaw=+0.00 onset=none
+ 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s] 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s]12:57:06 INFO ACK chunk=79 seq=28 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 64%|██████▎   | 14/22 [00:12<00:07,  1.03it/s] 68%|██████▊   | 15/22 [00:13<00:06,  1.03it/s] 73%|███████▎  | 16/22 [00:14<00:05,  1.03it/s]12:57:09 INFO ACK chunk=82 seq=29 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.03it/s] 82%|████████▏ | 18/22 [00:16<00:03,  1.03it/s]12:57:11 INFO ACK chunk=84 seq=30 forward=+0.16 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s]12:57:12 INFO ACK chunk=85 seq=None forward=+0.04 strafe=+0.00 yaw=+0.00 onset=none
+ 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s]12:57:13 INFO CHUNK chunk=85 rollout=3 frames=0/16 kb=- enc_ms=- s_per_chunk=0.971 queue=0 dropped=0 ack_forward=+0.04
+ 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]12:57:14 INFO ACK chunk=87 seq=31 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.08it/s]
+12:57:14 INFO rollout 4 done; looping (seed 46)
+  0%|          | 0/22 [00:00<?, ?it/s]12:57:15 INFO empty_cache at the start of a rollout: 28.1 ms
+  5%|▍         | 1/22 [00:00<00:08,  2.62it/s]  9%|▉         | 2/22 [00:01<00:12,  1.64it/s]12:57:16 INFO ACK chunk=90 seq=32 forward=+0.25 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 14%|█▎        | 3/22 [00:01<00:13,  1.40it/s] 18%|█▊        | 4/22 [00:02<00:14,  1.26it/s] 23%|██▎       | 5/22 [00:03<00:14,  1.17it/s]12:57:19 INFO ACK chunk=93 seq=33 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 27%|██▋       | 6/22 [00:04<00:14,  1.12it/s] 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s]12:57:21 INFO ACK chunk=95 seq=34 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s]12:57:22 INFO CHUNK chunk=95 rollout=4 frames=0/16 kb=- enc_ms=- s_per_chunk=0.969 queue=0 dropped=0 ack_forward=+0.20
+12:57:22 INFO ACK chunk=96 seq=None forward=+0.01 strafe=+0.00 yaw=+0.00 onset=none
+ 41%|████      | 9/22 [00:07<00:12,  1.06it/s] 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s]12:57:24 INFO ACK chunk=98 seq=35 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 50%|█████     | 11/22 [00:09<00:10,  1.04it/s] 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]12:57:26 INFO ACK chunk=100 seq=36 forward=+0.12 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s]12:57:27 INFO ACK chunk=101 seq=None forward=+0.08 strafe=+0.00 yaw=+0.00 onset=none
+ 64%|██████▎   | 14/22 [00:12<00:07,  1.04it/s] 68%|██████▊   | 15/22 [00:13<00:06,  1.03it/s]12:57:29 INFO ACK chunk=103 seq=37 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.03it/s] 77%|███████▋  | 17/22 [00:15<00:04,  1.03it/s]12:57:30 INFO ACK chunk=105 seq=38 forward=+0.04 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.03it/s]12:57:31 INFO CHUNK chunk=105 rollout=4 frames=0/16 kb=- enc_ms=- s_per_chunk=0.972 queue=0 dropped=0 ack_forward=+0.04
+12:57:31 INFO ACK chunk=106 seq=None forward=+0.17 strafe=+0.00 yaw=+0.00 onset=none
+ 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s] 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s]12:57:33 INFO ACK chunk=108 seq=39 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.08it/s]
+12:57:35 INFO rollout 5 done; looping (seed 47)
+  0%|          | 0/22 [00:00<?, ?it/s]12:57:35 INFO empty_cache at the start of a rollout: 25.7 ms
+  5%|▍         | 1/22 [00:00<00:07,  2.68it/s]12:57:36 INFO ACK chunk=111 seq=40 forward=+0.30 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+  9%|▉         | 2/22 [00:01<00:12,  1.65it/s] 14%|█▎        | 3/22 [00:01<00:13,  1.40it/s] 18%|█▊        | 4/22 [00:02<00:14,  1.27it/s]12:57:39 INFO ACK chunk=114 seq=41 forward=+0.22 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 23%|██▎       | 5/22 [00:03<00:14,  1.17it/s] 27%|██▋       | 6/22 [00:04<00:14,  1.12it/s]12:57:40 INFO CHUNK chunk=115 rollout=5 frames=0/16 kb=- enc_ms=- s_per_chunk=0.968 queue=0 dropped=0 ack_forward=+0.00
+12:57:41 INFO ACK chunk=116 seq=42 forward=+0.06 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s]12:57:41 INFO ACK chunk=117 seq=None forward=+0.14 strafe=+0.00 yaw=+0.00 onset=none
+ 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s] 41%|████      | 9/22 [00:07<00:12,  1.06it/s]12:57:43 INFO ACK chunk=119 seq=43 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s] 50%|█████     | 11/22 [00:09<00:10,  1.04it/s] 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]12:57:46 INFO ACK chunk=122 seq=44 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s] 64%|██████▎   | 14/22 [00:12<00:07,  1.04it/s]12:57:48 INFO ACK chunk=124 seq=45 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.03it/s]12:57:49 INFO ACK chunk=125 seq=None forward=+0.01 strafe=+0.00 yaw=+0.00 onset=none
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.03it/s]12:57:50 INFO CHUNK chunk=125 rollout=5 frames=0/16 kb=- enc_ms=- s_per_chunk=0.968 queue=0 dropped=0 ack_forward=+0.01
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.03it/s]12:57:51 INFO ACK chunk=127 seq=46 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.03it/s] 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s]12:57:53 INFO ACK chunk=129 seq=47 forward=+0.12 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s]12:57:54 INFO ACK chunk=130 seq=None forward=+0.08 strafe=+0.00 yaw=+0.00 onset=none
+ 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.08it/s]
+12:57:56 INFO rollout 6 done; looping (seed 48)
+  0%|          | 0/22 [00:00<?, ?it/s]12:57:56 INFO empty_cache at the start of a rollout: 25.8 ms
+12:57:56 INFO ACK chunk=132 seq=48 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 1
+  5%|▍         | 1/22 [00:00<00:07,  2.68it/s]  9%|▉         | 2/22 [00:01<00:12,  1.65it/s] 14%|█▎        | 3/22 [00:01<00:13,  1.40it/s]12:57:58 INFO ACK chunk=135 seq=49 forward=+0.24 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 18%|█▊        | 4/22 [00:02<00:14,  1.26it/s]12:57:59 INFO CHUNK chunk=135 rollout=6 frames=0/16 kb=- enc_ms=- s_per_chunk=0.849 queue=0 dropped=0 ack_forward=+0.24
+ 23%|██▎       | 5/22 [00:03<00:14,  1.17it/s] 27%|██▋       | 6/22 [00:04<00:14,  1.12it/s]12:58:01 INFO ACK chunk=138 seq=50 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s] 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s]12:58:03 INFO ACK chunk=140 seq=51 forward=+0.15 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 41%|████      | 9/22 [00:07<00:12,  1.06it/s]12:58:04 INFO ACK chunk=141 seq=None forward=+0.06 strafe=+0.00 yaw=+0.00 onset=none
+ 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s] 50%|█████     | 11/22 [00:09<00:10,  1.04it/s]12:58:06 INFO ACK chunk=143 seq=52 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s] 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s]12:58:08 INFO ACK chunk=145 seq=53 forward=+0.06 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 64%|██████▎   | 14/22 [00:12<00:07,  1.04it/s]12:58:09 INFO CHUNK chunk=145 rollout=6 frames=0/16 kb=- enc_ms=- s_per_chunk=0.968 queue=0 dropped=0 ack_forward=+0.06
+12:58:09 INFO ACK chunk=146 seq=None forward=+0.14 strafe=+0.00 yaw=+0.00 onset=none
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.03it/s] 73%|███████▎  | 16/22 [00:14<00:05,  1.03it/s]12:58:11 INFO ACK chunk=148 seq=54 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.03it/s] 82%|████████▏ | 18/22 [00:16<00:03,  1.03it/s] 86%|████████▋ | 19/22 [00:17<00:02,  1.03it/s]12:58:14 INFO ACK chunk=151 seq=55 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0
+ 91%|█████████ | 20/22 [00:18<00:01,  1.03it/s] 95%|█████████▌| 21/22 [00:19<00:00,  1.03it/s]12:58:16 INFO ACK chunk=153 seq=56 forward=+0.19 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+100%|██████████| 22/22 [00:20<00:00,  1.03it/s]100%|██████████| 22/22 [00:20<00:00,  1.08it/s]
+12:58:16 INFO rollout 7 done; looping (seed 49)
+  0%|          | 0/22 [00:00<?, ?it/s]12:58:17 INFO empty_cache at the start of a rollout: 28.2 ms
+  5%|▍         | 1/22 [00:00<00:08,  2.48it/s]  9%|▉         | 2/22 [00:01<00:12,  1.66it/s]12:58:18 INFO CHUNK chunk=155 rollout=7 frames=0/16 kb=- enc_ms=- s_per_chunk=0.654 queue=0 dropped=0 ack_forward=+0.00
+12:58:18 INFO ACK chunk=156 seq=57 forward=+0.22 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 14%|█▎        | 3/22 [00:01<00:13,  1.41it/s]12:58:19 INFO ACK chunk=157 seq=None forward=+0.03 strafe=+0.00 yaw=+0.00 onset=none
+ 18%|█▊        | 4/22 [00:02<00:14,  1.26it/s] 23%|██▎       | 5/22 [00:03<00:14,  1.17it/s]12:58:21 INFO ACK chunk=159 seq=58 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4
+ 27%|██▋       | 6/22 [00:04<00:14,  1.12it/s] 32%|███▏      | 7/22 [00:05<00:13,  1.09it/s]12:58:23 INFO ACK chunk=161 seq=59 forward=+0.02 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12
+ 36%|███▋      | 8/22 [00:06<00:13,  1.07it/s]12:58:24 INFO ACK chunk=162 seq=None forward=+0.18 strafe=+0.00 yaw=+0.00 onset=none
+ 41%|████      | 9/22 [00:07<00:12,  1.06it/s] 45%|████▌     | 10/22 [00:08<00:11,  1.05it/s]12:58:26 INFO ACK chunk=164 seq=60 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8
+ 50%|█████     | 11/22 [00:09<00:10,  1.04it/s] 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]12:58:28 INFO CHUNK chunk=165 rollout=7 frames=0/16 kb=- enc_ms=- s_per_chunk=0.969 queue=0 dropped=0 ack_forward=+0.00
+12:58:28 WARNING --seconds 150 reached: stopping
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.04it/s] 59%|█████▉    | 13/22 [00:11<00:08,  1.09it/s]
+BRIDGE chunks=160 frames=0 sent=0.0MB enc_ms_p50=None kb_p50=None s_per_chunk_median=0.9683562787249684 dropped_engine=0 dropped_bridge=0 rollouts=8 warm_dropped=93 clients=0 served=150.6s error=None
