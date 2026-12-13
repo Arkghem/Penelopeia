@@ -1,0 +1,4 @@
+2026-12-13 20:13:32
+ -InternalBattery-0 (id=7143523)	31%; charging; (no estimate) present: true
+20:13  up 52 days, 23:33, 5 users, load averages: 4.92 3.86 3.78
+空循环 180 拍：p50 16.42 毫秒，p95 19.86，最大 20.8
