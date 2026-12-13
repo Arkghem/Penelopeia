@@ -12,6 +12,7 @@
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "game/Game.h"
 #include "net/Wire.h"
 #include "video/Pacer.h"
 
@@ -100,6 +101,11 @@ struct HudData {
     bool warped = false;
     double warpAppliedDeg = 0.0;
     bool warpClamped = false;
+
+    // 8. 游戏（--game）：主循环给指针，为空是没有开，仪器面板不画。面板只读这些（精确的那一层）
+    const game::Observation* game = nullptr;
+    const std::vector<game::TrailPoint>* gameTrail = nullptr;
+    uint64_t gameSeed = 0;
 };
 
 class Hud {
@@ -139,6 +145,7 @@ public:
 
 private:
     void drawMainPanel(const HudData& data, float maxHeight);
+    void drawGamePanel(const HudData& data, float displayWidth);
     void drawInputOverlay(const HudData& data, float displayWidth, float displayHeight);
     void linearizeColors(void);
 

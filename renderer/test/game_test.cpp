@@ -11,6 +11,7 @@
 //   7. 轨迹：每走出 0.5 u 落一个点，带着那一刻的信号；走过的距离累加
 //   8. 重放：同一条脚本喂两遍，结果逐位相同；这条脚本是一局赢的
 //   9. 坐标换算：朝向和方位差；落点不在原点、出发不朝北时，地图坐标和客户端坐标互化
+//  10. 视野按画面的朝向算：画面比视线慢，信标画进画面了才能定位；不给画面的朝向时按视线
 //
 // 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 
@@ -501,6 +502,58 @@ int main() {
               "换算：站在那个信标上，地图坐标是 (0, 30)，出发的朝向是北");
         const glm::dvec2 m = t.mapOf(100.0, 10.0);
         CHECK(near(m.x, 40.0) && near(m.y, 0.0), "换算：客户端坐标 (100, 10) 是地图的 (40, 0)");
+    }
+
+    // ---- 10. 视野按画面的朝向算 ----
+    {
+        // 站在信标跟前 2 u，视线朝北对着它；画面还朝着东（刚从东边转过来，画面比视线慢）：信标没画在画面里，
+        // 这会儿按 F 不算
+        game::Game g(7, kOne);
+        g.start(at(0, 0, 0), 100.0);
+        game::View v = at(0, 28, 0);
+        v.hasViewForward = true;
+        v.viewForwardX = 1.0;
+        v.viewForwardZ = 0.0;
+        const game::Observation& lagging = g.update(v, { true }, 100.02);
+        CHECK(!lagging.fixPrompt && !lagging.beacons[0].canFix && !lagging.beacons[0].fixed,
+              "视野：视线对着信标、画面还朝着别处，按 F 不算");
+        CHECK(near(lagging.beacons[0].bearingDeg, 0.0) && near(lagging.beacons[0].seenBearingDeg, -90.0),
+              "视野：相对视线是 0，相对画面是左边 90 度");
+        CHECK(near(lagging.headingDeg, 0.0), "视野：指南针照旧按视线");
+        const auto facing = [&](double headingDeg) {
+            const double r = headingDeg * kPi / 180.0;
+            v.viewForwardX = std::sin(r);
+            v.viewForwardZ = std::cos(r);
+        };
+        facing(41.0);
+        g.update(v, { false }, 100.04);
+        CHECK(!g.update(v, { true }, 100.06).beacons[0].canFix && !g.observation().beacons[0].fixed,
+              "视野：画面的朝向离信标 41 度，还在画面外");
+        g.update(v, { false }, 100.07);                   // 松开，下一次按下才算
+        facing(39.0);
+        const game::Observation& caughtUp = g.update(v, { true }, 100.08);
+        CHECK(caughtUp.beacons[0].fixed && !caughtUp.beacons[0].canFix &&
+                  near(caughtUp.beacons[0].seenBearingDeg, -39.0),
+              "视野：画面的朝向离信标 39 度，进了画面，定位了");
+
+        // 反过来：视线已经转开了 60 度，画面还对着信标。信标还画在画面里，能定位
+        game::Game h(7, kOne);
+        h.start(at(0, 0, 0), 100.0);
+        game::View w = at(0, 28, 60.0);
+        w.hasViewForward = true;
+        w.viewForwardX = 0.0;
+        w.viewForwardZ = 1.0;
+        const game::Observation& still = h.update(w, { true }, 100.02);
+        CHECK(still.beacons[0].fixed && near(still.beacons[0].bearingDeg, -60.0) &&
+                  near(still.beacons[0].seenBearingDeg, 0.0),
+              "视野：视线转开了、画面还对着信标，能定位");
+
+        // 不给画面的朝向：按视线，和一直以来的测试一样
+        game::Game p(7, kOne);
+        p.start(at(0, 0, 0), 100.0);
+        const game::Observation& plain = p.update(at(0, 28, 0), { true }, 100.02);
+        CHECK(plain.beacons[0].fixed && near(plain.beacons[0].seenBearingDeg, plain.beacons[0].bearingDeg),
+              "视野：不给画面的朝向，按视线算");
     }
 
     if (g_failures == 0) {

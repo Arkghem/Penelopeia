@@ -14,8 +14,9 @@
 // 角。朝向从北量起、向右转为正，0 到 360 度。目标相对视线的方位差：目标在视线右边为正，−180 到 180。
 //
 // 规则里的数值都是占位（提案末尾的默认值），集中在 Rules 里：改数值不改结构。
-// 两条是提案没写死、这里定的：信号计“取整”读成四舍五入，到信标跟前正好满格；“在视野里”按水平面里
-// 的夹角判，不看俯仰，因为信标的底面离相机多高还没有数。
+// 三条是提案没写死、这里定的：信号计“取整”读成四舍五入，到信标跟前正好满格；“在视野里”按水平面里的
+// 夹角判，不看俯仰，因为信标的底面离相机多高还没有数；“在视野里”看的是画面此刻的朝向（View 的
+// viewForward），不是玩家此刻的视线：画面比视线慢（延迟），刚转过头时信标还没画进画面，这会儿按 F 不算。
 
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +42,7 @@ struct Rules {
     double revealDistance = 20.0;       // 这么近以内显形
     double revealFade = 4.0;            // 透明度从 revealDistance 到 revealDistance − revealFade 线性升到 1
     double fixDistance = 4.0;           // 这么近以内才能定位
-    double fixHalfAngleDeg = 40.0;      // 并且信标的方位和视线的夹角（水平面里）小于这么多度
+    double fixHalfAngleDeg = 40.0;      // 并且信标在画面里：它的方位和画面朝向的夹角（水平面里）小于这么多度
 
     // 胜负
     double homeRadius = 6.0;            // 回到落点这么近以内算回来
@@ -70,6 +71,11 @@ struct View {
     double z = 0.0;
     double forwardX = 0.0;
     double forwardZ = 1.0;
+    // 画面此刻朝着的方向：上屏的帧转过了重投影以后对着的方向（camera/Reproject.h 的 foregroundCamera），
+    // 信标按它投影。不给（hasViewForward 为假）就当和视线一样。指南针、方位差照旧按视线
+    bool hasViewForward = false;
+    double viewForwardX = 0.0;
+    double viewForwardZ = 1.0;
 };
 
 struct Input {
@@ -86,6 +92,9 @@ enum class Phase {
 struct BeaconView {
     double distance = 0.0;              // 到它的水平距离（u）
     double bearingDeg = 0.0;            // 它在视线的哪一边：右为正，−180 到 180
+    double seenBearingDeg = 0.0;        // 它在画面的哪一边：相对画面此刻的朝向，右为正。canFix 按它判
+    double mapX = 0.0;                  // 它在地图上的位置（u）：轨迹图画已定位的信标用
+    double mapZ = 0.0;
     double alpha = 0.0;                 // 透明度，0 到 1。一局结束以后全部显形
     bool fixed = false;
     double fixedAfter = 0.0;            // 定位的那一刻一局已经过了多久（秒）；没定位时没有意义
@@ -106,6 +115,7 @@ struct Observation {
     double elapsed = 0.0;               // 这一局过了多久（秒），没开始是 0；结束以后停在那儿
     double remaining = 0.0;             // 离限时还剩多久
     int signalBars = 0;
+    int signalMax = 8;                  // 信号计一共几格
     double signal = 0.0;                // 离最近一个没定位的信标的信号；都定位了是 0
     bool allFixed = false;
     bool fixPrompt = false;             // 有信标此刻能定位，HUD 提示“按 F 定位”
@@ -142,6 +152,8 @@ public:
 
     // 信标在客户端坐标里的位置：底面的中心，柱子从它往 −y 长（render/Foreground.h 的约定）
     glm::dvec3 beaconWorld(size_t index) const;
+    // 落点在客户端坐标里的位置（y 是 0）
+    glm::dvec3 homeWorld() const;
     // 任意一点从客户端坐标换到地图坐标
     glm::dvec2 mapOf(double x, double z) const;
 

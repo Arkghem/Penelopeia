@@ -24,7 +24,7 @@ const char* kUsage =
     "  --font-mono 路径    HUD 的等宽字体文件。默认按平台找系统字体，找不到用内置字体\n"
     "  --font-cjk 路径      HUD 的中文字体文件，和等宽的合并。默认按平台找系统字体，找不到时 HUD 用英文\n"
     "  --headless           不开窗口，离屏按 60 Hz 跑\n"
-    "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒）\n"
+    "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒；--autoplay 时等输赢定了再退）\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
     "  --until-frame N      上屏到第 N 个神经帧（从 0 数）就退出，默认不设。按时钟退出的 --duration-s 停在哪一帧\n"
     "                      上随机器状态变：主循环起点到第一个帧上屏的间隔不是常数。要截指定的一帧就用它\n"
@@ -42,13 +42,24 @@ const char* kUsage =
     "                      --script-look 从第一个神经帧上屏多少秒以后开始转，默认 0.1。刚连上时流的第一个\n"
     "                      chunk 没有位姿回显（它在客户端发出第一条 CONTROL 之前就开始生成了），要在那之后\n"
     "                      的 chunk 里转，就把它调大\n"
+    "  --script-reset 秒   没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R 走同一条路。默认不设\n"
     "  --intrinsics fx,fy,cx,cy\n"
     "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
     "  --beacon x,y,z       在客户端坐标里放一个信标，画成前景的柱子（u，x 右、y 下、z 前，开局站的地方是\n"
-    "                      原点）。可以给多次\n"
+    "                      原点）。可以给多次。开着 --game 时不理\n"
+    "  --game               玩“梦里的测绘”：三个信标按种子放，靠信号计找、走近了按 F 定位，三个都定位以后\n"
+    "                      回到开局的地方提交，限时 150 秒。相机由客户端算，隐含 --poses。一轮生成是一局：\n"
+    "                      按 R 或引擎自己重开一轮，都换新的一局\n"
+    "  --seed N             布局的种子：给了每一局都是它（按 R 是同一个布局），不给每局随机。HUD 和退出时的\n"
+    "                      汇总里都印着种子\n"
+    "  --ground u           信标的底面在相机下方多远，默认 3（占位）\n"
+    "  --time-limit 秒      覆盖限时；默认用规则里的 150 秒。脚本的超时用它调短\n"
+    "  --autoplay           脚本自己玩：照着信标的真值走过去、按 F、回落点，赢了或输了 2 秒以后退出。\n"
+    "                      只给脚本的通关和超时用\n"
     "  --help               这段说明\n"
     "\n"
-    "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n";
+    "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出；\n"
+    "      开着 --game 时 F 定位。\n";
 
 [[noreturn]] void bad(std::string_view option, const std::string& why) {
     throw std::runtime_error("--" + std::string(option) + "：" + why);
@@ -187,6 +198,8 @@ Args parseArgs(int argc, char** argv) {
             args.scriptLook = true;
         } else if (const auto v = valueOf(arg, "script-look-delay", i, argc, argv)) {
             args.scriptLookDelaySeconds = real(*v, "script-look-delay", 0.0, 3600.0);
+        } else if (const auto v = valueOf(arg, "script-reset", i, argc, argv)) {
+            args.scriptResetSeconds = real(*v, "script-reset", 0.0, 3600.0);
         } else if (const auto v = valueOf(arg, "intrinsics", i, argc, argv)) {
             const std::array<double, 4> k = quadruple(*v, "intrinsics");
             if (k[0] <= 0.0 || k[1] <= 0.0 || k[2] <= 0.0 || k[2] >= 832.0 || k[3] <= 0.0 || k[3] >= 464.0) {
@@ -210,9 +223,23 @@ Args parseArgs(int argc, char** argv) {
                 begin = comma == std::string_view::npos ? v->size() : comma + 1;
             }
             args.beacons.push_back(xyz);
+        } else if (arg == "--game") {
+            args.game = true;
+        } else if (const auto v = valueOf(arg, "seed", i, argc, argv)) {
+            args.seed = number<uint64_t>(*v, "seed", 0, UINT64_MAX);
+        } else if (const auto v = valueOf(arg, "ground", i, argc, argv)) {
+            args.groundHeight = real(*v, "ground", -1000.0, 1000.0);
+        } else if (const auto v = valueOf(arg, "time-limit", i, argc, argv)) {
+            args.timeLimitSeconds = real(*v, "time-limit", 0.0, 100000.0);
+        } else if (arg == "--autoplay") {
+            args.autoplay = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }
+    }
+    // 游戏里位置和朝向是判定的依据，相机由客户端算：--game 隐含 --poses
+    if (args.game) {
+        args.poses = true;
     }
     return args;
 }

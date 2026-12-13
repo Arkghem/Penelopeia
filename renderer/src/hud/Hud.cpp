@@ -82,6 +82,31 @@ void drawSectionLabel(const char* text) {
     ImGui::TextColored(ImVec4(0.54f, 0.80f, 1.0f, 1.0f), "%s", text);
 }
 
+// 折到 [−180, 180)：目标在视线左边还是右边
+double bearing180(double deg) {
+    double d = std::fmod(deg + 180.0, 360.0);
+    if (d < 0.0) {
+        d += 360.0;
+    }
+    return d - 180.0;
+}
+
+// 分:秒
+void clockText(double seconds, char (&out)[8]) {
+    if (!(seconds > 0.0)) {
+        seconds = 0.0;
+    }
+    const int total = static_cast<int>(seconds + 0.5);
+    std::snprintf(out, sizeof(out), "%02d:%02d", total / 60, total % 60);
+}
+
+// 轨迹的颜色：信号弱是蓝，强是琥珀
+ImU32 signalColor(float signal) {
+    const float t = std::clamp(signal, 0.0f, 1.0f);
+    const auto lerp = [t](int a, int b) { return static_cast<int>(a + (b - a) * t); };
+    return IM_COL32(lerp(90, 255), lerp(150, 205), lerp(255, 90), 235);
+}
+
 } // namespace
 
 Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
@@ -234,6 +259,9 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
 
     if (showPanels) {
         drawMainPanel(data, std::max(120.0f, displayH - 16.0f));
+        if (data.game != nullptr) {
+            drawGamePanel(data, displayW);
+        }
     }
     if (showInputOverlay) {
         drawInputOverlay(data, displayW, displayH);
@@ -461,10 +489,197 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
 
     // 8. 帮助
     ImGui::Separator();
-    ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f),
-                       m_hasCjkFont ? "H HUD  Space 暂停  R 重开  Esc 退出"
-                                    : "H HUD  Space Pause  R Reset  Esc Quit");
+    ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
+                       data.game == nullptr
+                           ? (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  Esc 退出"
+                                           : "H HUD  Space Pause  R Reset  Esc Quit")
+                           : (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  F 定位  Esc 退出"
+                                           : "H HUD  Space Pause  R Reset  F Fix  Esc Quit"));
 
+    ImGui::End();
+}
+
+// 游戏（--game）的仪器面板，右上角：状态和计时、朝向条（带指回落点的针）、信号计、轨迹图。
+// 全部是精确的那一层（客户端自己的几何），只读 HudData 里的游戏状态，不碰画面
+void Hud::drawGamePanel(const HudData& data, float displayWidth) {
+    const game::Observation& o = *data.game;
+    const bool cjk = m_hasCjkFont;
+    constexpr float kWidth = 224.0f;
+    constexpr float kPi = 3.14159265f;
+    constexpr ImU32 kPanel = IM_COL32(18, 22, 28, 225);
+    constexpr ImU32 kBorder = IM_COL32(75, 85, 100, 200);
+    constexpr ImU32 kDim = IM_COL32(150, 160, 175, 235);
+    constexpr ImU32 kText = IM_COL32(235, 240, 248, 240);
+    constexpr ImU32 kWhite = IM_COL32(255, 255, 255, 255);
+    constexpr ImU32 kAmber = IM_COL32(255, 184, 64, 255);
+    constexpr ImU32 kGreen = IM_COL32(77, 242, 115, 255);
+    constexpr ImU32 kRed = IM_COL32(255, 96, 80, 255);
+
+    ImGui::SetNextWindowPos(ImVec2(displayWidth - 8.0f, 8.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(kWidth, 0.0f));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNav;
+    if (!ImGui::Begin("##PenelopeiaGame", nullptr, flags)) {
+        ImGui::End();
+        return;
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float inner = std::max(ImGui::GetContentRegionAvail().x, 100.0f);
+    const float line = ImGui::GetTextLineHeight();
+
+    // 1. 状态和计时：进行中右边是剩下的时间，结束了是用过的
+    int fixed = 0;
+    for (const game::BeaconView& b : o.beacons) {
+        fixed += b.fixed ? 1 : 0;
+    }
+    char clock[8];
+    const char* state = "";
+    ImU32 stateColor = kText;
+    switch (o.phase) {
+        case game::Phase::Armed:
+            state = cjk ? "等画面…" : "waiting";
+            stateColor = kDim;
+            std::snprintf(clock, sizeof(clock), "--:--");
+            break;
+        case game::Phase::Playing:
+            clockText(o.remaining, clock);
+            break;
+        case game::Phase::Won:
+            state = cjk ? "提交成功" : "SUBMITTED";
+            stateColor = kGreen;
+            clockText(o.elapsed, clock);
+            break;
+        case game::Phase::Lost:
+            state = cjk ? "时间到了" : "TIME UP";
+            stateColor = kRed;
+            clockText(o.elapsed, clock);
+            break;
+    }
+    const ImVec2 row = ImGui::GetCursorScreenPos();
+    dl->AddText(row, stateColor, state);
+    if (o.phase == game::Phase::Playing) {
+        char count[48];
+        std::snprintf(count, sizeof(count), cjk ? "信标 %d/%zu" : "beacons %d/%zu", fixed, o.beacons.size());
+        dl->AddText(ImVec2(row.x + ImGui::CalcTextSize(state).x, row.y), kText, count);
+    }
+    const ImVec2 clockSize = ImGui::CalcTextSize(clock);
+    dl->AddText(ImVec2(row.x + inner - clockSize.x, row.y),
+                o.phase == game::Phase::Playing && o.remaining < 20.0 ? kRed : kText, clock);
+    ImGui::Dummy(ImVec2(inner, line));
+
+    // 2. 朝向条：中间是此刻的朝向，刻度跟着转。白点指着落点；落点在身后时贴在边上、变成灰的
+    const ImVec2 c0 = ImGui::GetCursorScreenPos();
+    constexpr float kCompassHeight = 30.0f;
+    const ImVec2 c1(c0.x + inner, c0.y + kCompassHeight);
+    dl->AddRectFilled(c0, c1, kPanel, 3.0f);
+    const float mid = (c0.x + c1.x) * 0.5f;
+    const float half = inner * 0.5f;
+    static const char* kDirections[4] = { "N", "E", "S", "W" };
+    static const char* kDirectionsCjk[4] = { "北", "东", "南", "西" };
+    for (int deg = 0; deg < 360; deg += 15) {
+        const double rel = bearing180(static_cast<double>(deg) - o.headingDeg);
+        if (std::abs(rel) > 90.0) {
+            continue;
+        }
+        const float x = mid + static_cast<float>(rel / 90.0) * half;
+        const bool major = deg % 90 == 0;
+        dl->AddLine(ImVec2(x, c1.y - 2.0f), ImVec2(x, c1.y - (major ? 11.0f : 6.0f)), major ? kText : kDim, 1.0f);
+        if (major) {
+            const char* name = cjk ? kDirectionsCjk[deg / 90] : kDirections[deg / 90];
+            const ImVec2 size = ImGui::CalcTextSize(name);
+            dl->AddText(ImVec2(x - size.x * 0.5f, c0.y + 3.0f), kText, name);
+        }
+    }
+    dl->AddTriangleFilled(ImVec2(mid - 4.0f, c0.y), ImVec2(mid + 4.0f, c0.y), ImVec2(mid, c0.y + 6.0f), kAmber);
+    if (!o.atHome) {
+        const bool behind = std::abs(o.homeBearingDeg) > 90.0;
+        const float x = mid + static_cast<float>(std::clamp(o.homeBearingDeg, -90.0, 90.0) / 90.0) * half;
+        dl->AddCircleFilled(ImVec2(x, c1.y - 6.0f), 3.5f, behind ? kDim : kWhite);
+    } else {
+        const char* home = cjk ? "落点" : "HOME";
+        const ImVec2 size = ImGui::CalcTextSize(home);
+        dl->AddText(ImVec2(mid + 7.0f, c1.y - size.y - 2.0f), kText, home);
+    }
+    dl->AddRect(c0, c1, kBorder, 3.0f);
+    ImGui::Dummy(ImVec2(inner, kCompassHeight + 4.0f));
+
+    // 3. 信号计：离最近一个没定位的信标有多近，只给强弱
+    const ImVec2 s0 = ImGui::GetCursorScreenPos();
+    constexpr float kCellHeight = 14.0f;
+    constexpr float kCellGap = 3.0f;
+    constexpr float kLabelWidth = 44.0f;
+    const float cells = static_cast<float>(std::max(o.signalMax, 1));
+    const float cellWidth = (inner - kLabelWidth - kCellGap * (cells - 1.0f)) / cells;
+    dl->AddText(ImVec2(s0.x, s0.y), o.allFixed ? kDim : kText, cjk ? "信号" : "SIGNAL");
+    for (int i = 0; i < o.signalMax; ++i) {
+        const float x = s0.x + kLabelWidth + static_cast<float>(i) * (cellWidth + kCellGap);
+        const bool lit = !o.allFixed && i < o.signalBars;
+        dl->AddRectFilled(ImVec2(x, s0.y + 1.0f), ImVec2(x + cellWidth, s0.y + kCellHeight - 1.0f),
+                          lit ? kAmber : IM_COL32(40, 46, 56, 220), 2.0f);
+    }
+    ImGui::Dummy(ImVec2(inner, kCellHeight + 4.0f));
+
+    // 4. 轨迹图：北朝上，以自己为中心，每 u 2 点。走过的路按当时的信号着色：路的那一头更亮，
+    //    信标就在那一头。画落点、已定位的信标、自己此刻的位置和朝向
+    const float side = inner;
+    const ImVec2 m0 = ImGui::GetCursorScreenPos();
+    const ImVec2 m1(m0.x + side, m0.y + side);
+    constexpr float kScale = 2.0f;
+    const float cx = (m0.x + m1.x) * 0.5f;
+    const float cy = (m0.y + m1.y) * 0.5f;
+    const auto toScreen = [&](double mapX, double mapZ) {
+        return ImVec2(cx + static_cast<float>((mapX - o.mapX) * kScale),
+                      cy - static_cast<float>((mapZ - o.mapZ) * kScale));
+    };
+    dl->AddRectFilled(m0, m1, IM_COL32(12, 16, 22, 235), 3.0f);
+    dl->PushClipRect(m0, m1, true);
+    if (data.gameTrail != nullptr) {
+        const std::vector<game::TrailPoint>& trail = *data.gameTrail;
+        for (size_t i = 1; i < trail.size(); ++i) {
+            dl->AddLine(toScreen(trail[i - 1].x, trail[i - 1].z), toScreen(trail[i].x, trail[i].z),
+                        signalColor(trail[i - 1].signal), 2.0f);
+        }
+    }
+    const ImVec2 home = toScreen(0.0, 0.0);
+    dl->AddCircleFilled(home, 3.5f, IM_COL32(12, 16, 22, 255));
+    dl->AddCircle(home, 4.5f, kWhite, 0, 2.0f);
+    static const char* kBeacons[6] = { "A", "B", "C", "D", "E", "F" };
+    static const char* kBeaconsCjk[6] = { "甲", "乙", "丙", "丁", "戊", "己" };
+    for (size_t i = 0; i < o.beacons.size(); ++i) {
+        if (!o.beacons[i].fixed) {
+            continue;
+        }
+        const ImVec2 at = toScreen(o.beacons[i].mapX, o.beacons[i].mapZ);
+        dl->AddCircleFilled(at, 4.0f, kGreen);
+        dl->AddText(ImVec2(at.x + 6.0f, at.y - 7.0f), kGreen, i < 6 ? (cjk ? kBeaconsCjk[i] : kBeacons[i]) : "+");
+    }
+    const float rad = static_cast<float>(o.headingDeg) * kPi / 180.0f;
+    const ImVec2 dir(std::sin(rad), -std::cos(rad));
+    const ImVec2 back(cx - dir.x * 4.5f, cy - dir.y * 4.5f);
+    dl->AddTriangleFilled(ImVec2(cx + dir.x * 7.5f, cy + dir.y * 7.5f),
+                          ImVec2(back.x - dir.y * 4.5f, back.y + dir.x * 4.5f),
+                          ImVec2(back.x + dir.y * 4.5f, back.y - dir.x * 4.5f), kWhite);
+    dl->PopClipRect();
+    dl->AddRect(m0, m1, kBorder, 3.0f);
+    dl->AddText(ImVec2(cx - 4.0f, m0.y + 3.0f), kDim, cjk ? "北" : "N");
+    // 比例尺：10 u
+    dl->AddLine(ImVec2(m1.x - 6.0f - 10.0f * kScale, m1.y - 8.0f), ImVec2(m1.x - 6.0f, m1.y - 8.0f), kDim, 1.0f);
+    ImGui::Dummy(ImVec2(inner, side + 4.0f));
+
+    // 5. 种子和走过的距离；能定位的时候提示
+    const ImVec2 f = ImGui::GetCursorScreenPos();
+    char footer[96];
+    std::snprintf(footer, sizeof(footer), cjk ? "种子 %llu   走了 %.0f u" : "seed %llu   walked %.0f u",
+                  static_cast<unsigned long long>(data.gameSeed), o.distanceWalked);
+    dl->AddText(f, kDim, footer);
+    ImGui::Dummy(ImVec2(inner, line));
+    if (o.fixPrompt) {
+        const char* prompt = cjk ? "按 F 定位" : "PRESS F TO FIX";
+        const ImVec2 size = ImGui::CalcTextSize(prompt);
+        dl->AddText(ImVec2(m0.x + (side - size.x) * 0.5f, f.y + line + 3.0f), kAmber, prompt);
+        ImGui::Dummy(ImVec2(inner, size.y + 3.0f));
+    }
     ImGui::End();
 }
 

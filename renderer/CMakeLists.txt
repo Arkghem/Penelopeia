@@ -111,7 +111,7 @@ add_executable(penelopeia_renderer
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera penelopeia_game)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
@@ -203,6 +203,10 @@ add_executable(penelopeia_game_test test/game_test.cpp)
 target_link_libraries(penelopeia_game_test PRIVATE penelopeia_game)
 target_compile_options(penelopeia_game_test PRIVATE -Wall -Wextra)
 add_test(NAME game COMMAND penelopeia_game_test)
+# 整局游戏端到端（C3）：渲染器离屏、脚本的玩家，对着假桥接把赢、超时、两种重开各跑一遍，读 game_session.csv。
+# 要显卡；四遍合起来一分半钟左右
+add_test(NAME game_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_game_play.py)
+set_tests_properties(game_play PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 600)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)

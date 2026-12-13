@@ -20,9 +20,12 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -37,6 +40,7 @@
 #include "Events/O5MKeyboardEvent.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
+#include "game/Game.h"
 #include "RHI/O5MInstance.h"
 #include "RHI/O5MSwapchain.h"
 #include "hud/Hud.h"
@@ -65,6 +69,9 @@ constexpr int64_t kTickNs = kNsPerSecond / 60;
 constexpr int64_t kPingIntervalNs = kNsPerSecond / 5;
 // HUD 缓冲深度曲线的采样间隔（10 秒 = 100 点）。
 constexpr int64_t kDepthSampleNs = 100 * kNsPerMs;
+// 游戏（--game）的记录隔多久记一行（换局、定位、结束的那一拍另有）。
+constexpr int64_t kGameRowNs = 100 * kNsPerMs;
+constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
 struct FrameSync {
     vk::raii::CommandBuffer command;
@@ -156,6 +163,86 @@ float queryContentScale(O5MWindow* window, vk::Extent2D extent) {
     }
     // 离屏模式没有系统窗口：>= 1400 宽（例如 1664x928）按 Retina 2 倍缩放，方便截图核对清晰度
     return extent.width >= 1400 ? 2.0f : 1.0f;
+}
+
+// 折到 [−180, 180)：两个朝向差多少度，正号是要向右转
+double bearing180(double deg) {
+    double d = std::fmod(deg + 180.0, 360.0);
+    if (d < 0.0) {
+        d += 360.0;
+    }
+    return d - 180.0;
+}
+
+uint64_t randomSeed() {
+    return std::mt19937_64{ std::random_device{}() }();
+}
+
+// 游戏（--game）的逐拍记录，退出时写 game_session.csv（data/metrics/SCHEMA.md）。和 Metrics 一样只在
+// 内存里攒，退出时一次写出，不让写盘进 60 Hz 的循环。没开 --game 时是空的，不写文件。
+struct GameLog {
+    struct Row {
+        int64_t tNs = 0;
+        uint32_t rollout = 0;
+        uint64_t seed = 0;
+        game::Phase phase = game::Phase::Armed;
+        game::Observation observation;
+        bool fixHeld = false;
+        double x = 0.0;         // 这一轮的基准里相机的位置和视线的水平方向，就是交给游戏状态的那一份
+        double z = 0.0;
+        double forwardX = 0.0;
+        double forwardZ = 0.0;
+    };
+    std::vector<Row> rows;
+    size_t beaconCount = 0;     // 每个信标四列；各局的信标数相同
+    int64_t rowNs = 0;          // 上一行的时刻
+    int rowFixed = 0;           // 上一行时定位了几个
+    game::Phase rowPhase = game::Phase::Armed;
+};
+
+void writeGameLog(const GameLog& log, const std::string& outputDir) {
+    if (log.rows.empty() || outputDir.empty()) {
+        return;
+    }
+    const std::filesystem::path dir(outputDir);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path path = dir / "game_session.csv";
+    std::ofstream out(path, std::ios::binary);
+    if (!out) {
+        throw std::runtime_error("写不出 " + path.string());
+    }
+    char line[512];
+    out << "t_client_ns,rollout,seed,phase,elapsed_s,remaining_s,x,z,heading_deg,map_x,map_z,signal,signal_bars,"
+           "fixed,fix_prompt,fix_held,distance_walked,home_distance";
+    for (size_t i = 0; i < log.beaconCount; ++i) {
+        std::snprintf(line, sizeof(line), ",b%zu_distance,b%zu_bearing_deg,b%zu_alpha,b%zu_fixed", i, i, i, i);
+        out << line;
+    }
+    out << "\n";
+    for (const GameLog::Row& r : log.rows) {
+        const game::Observation& o = r.observation;
+        int fixed = 0;
+        for (const game::BeaconView& b : o.beacons) {
+            fixed += b.fixed ? 1 : 0;
+        }
+        std::snprintf(line, sizeof(line),
+                      "%lld,%u,%llu,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%d,%d,%d,%d,%.2f,%.3f",
+                      static_cast<long long>(r.tNs), r.rollout, static_cast<unsigned long long>(r.seed),
+                      static_cast<int>(r.phase), o.elapsed, o.remaining, r.x, r.z, o.headingDeg, o.mapX, o.mapZ,
+                      o.signal, o.signalBars, fixed, o.fixPrompt ? 1 : 0, r.fixHeld ? 1 : 0, o.distanceWalked,
+                      o.homeDistance);
+        out << line;
+        for (size_t i = 0; i < log.beaconCount && i < o.beacons.size(); ++i) {
+            const game::BeaconView& b = o.beacons[i];
+            std::snprintf(line, sizeof(line), ",%.3f,%.2f,%.3f,%d", b.distance, b.bearingDeg, b.alpha,
+                          b.fixed ? 1 : 0);
+            out << line;
+        }
+        out << "\n";
+    }
+    if (!out) {
+        throw std::runtime_error("写 " + path.string() + " 没写完");
+    }
 }
 
 // 给 HUD 用的滚动窗口数据（最近 2 秒帧间隔、最近 10 秒缓冲深度、最近 64 帧五段延迟）。
@@ -494,12 +581,65 @@ int run(const Args& args) {
     ensureRenderFinished();
 
     TextureRing ring(device, hello.width, hello.height);
-    // 前景的信标（C1，render/Foreground.h）：--beacon 给了才有。给了，合成通道就带一张深度附件，信标对着它
-    // 画在背景上面；没给，合成和加前景以前是同一条路（不多深度附件，也不多清一次深度）
+    // 前景的信标（C1，render/Foreground.h）：--beacon 给了才有，开着 --game 时不理。给了，合成通道就带一张
+    // 深度附件，信标对着它画在背景上面；没给，合成和加前景以前是同一条路（不多深度附件，也不多清一次深度）
     std::vector<fg::Beacon> beacons;
-    for (const std::array<double, 3>& xyz : args.beacons) {
-        beacons.push_back(fg::Beacon{ .position = glm::dvec3(xyz[0], xyz[1], xyz[2]) });
+    if (!args.game) {
+        for (const std::array<double, 3>& xyz : args.beacons) {
+            beacons.push_back(fg::Beacon{ .position = glm::dvec3(xyz[0], xyz[1], xyz[2]) });
+        }
     }
+    // 游戏状态（C3，game/Game.h）：梦里的测绘，一局盖在一轮生成里。信标的位置由种子定，是客户端的几何，
+    // 画成前景的柱子；位置、朝向和时间每拍由主循环交给它，它给回仪器要的读数和信标的显形。
+    game::Rules gameRules;
+    gameRules.groundHeight = args.groundHeight;
+    if (args.timeLimitSeconds > 0.0) {
+        gameRules.timeLimit = args.timeLimitSeconds;
+    }
+    // 种子：--seed 给了每一局都用它（按 R 是同一个布局），不给每一局随机
+    const auto nextSeed = [&]() { return args.seed.value_or(randomSeed()); };
+    std::optional<game::Game> gameState;
+    if (args.game) {
+        gameState.emplace(nextSeed(), gameRules);
+        printf("游戏：%zu 个信标，离落点 %.0f 到 %.0f u、彼此至少 %.0f u，信号半径 %.0f u，%.0f u 以内显形，"
+               "%.0f u 以内、在视野里时按 F 定位，全部定位以后回到落点 %.0f u 以内提交；限时 %.0f 秒；"
+               "信标的底面在相机下方 %.1f u\n",
+               gameRules.beaconCount, gameRules.beaconMinDistance, gameRules.beaconMaxDistance,
+               gameRules.beaconMinSeparation, gameRules.signalRadius, gameRules.revealDistance,
+               gameRules.fixDistance, gameRules.homeRadius, gameRules.timeLimit, gameRules.groundHeight);
+    }
+    uint32_t gameRounds = 0;         // 开了几局（真正开始过的）
+    GameLog gameLog;
+    // 新的一局：按了 R，或者引擎自己重开了一轮（世界重新梦了一遍，回不去了）。换布局，回到没开始
+    const auto newGame = [&]() {
+        if (gameState) {
+            gameState->restart(nextSeed());
+        }
+    };
+    // 游戏的信标跟着状态走：位置（这一轮的基准里）、显形的不透明度、颜色、亮带。没显形的 alpha 是 0，前景不画
+    const auto syncBeacons = [&]() {
+        if (!gameState) {
+            return;
+        }
+        const game::Observation& o = gameState->observation();
+        beacons.resize(o.beacons.size());
+        for (size_t i = 0; i < o.beacons.size(); ++i) {
+            const game::BeaconView& v = o.beacons[i];
+            fg::Beacon& b = beacons[i];
+            b.position = gameState->beaconWorld(i);
+            b.alpha = static_cast<float>(v.alpha);
+            b.color = v.color;
+            b.glow = v.glow;
+        }
+    };
+    syncBeacons();
+    const auto attachGame = [&](HudData& d) {
+        if (gameState) {
+            d.game = &gameState->observation();
+            d.gameTrail = &gameState->trail();
+            d.gameSeed = gameState->seed();
+        }
+    };
     const bool withForeground = !beacons.empty();
     Composer composer(device, targetFormat, ring.setLayout(), withForeground);
     Foreground foreground(device, targetFormat);
@@ -598,10 +738,17 @@ int run(const Args& args) {
     bool lookStarted = false;
     int64_t lookStartNs = 0;
     bool lookDone = false;
+    // --autoplay：F 一拍按一拍松（游戏状态按上升沿算，按住不放只定位一个）；输赢定了 2 秒以后退出
+    bool autoplayFix = false;
+    int64_t gameEndNs = 0;
+    int64_t previousTickNs = 0;
+    int64_t firstFrameNs = 0;        // 第一个神经帧上屏以后的第一拍
+    bool scriptResetDone = false;    // --script-reset 只重开一次
 
     // 4. 主循环。
+    // --screenshot 不带 --duration-s 时默认跑 2 秒；--autoplay 例外，等输赢定了它自己退
     const double durationSeconds =
-        (args.durationSeconds == 0.0 && !args.screenshotPath.empty()) ? 2.0 : args.durationSeconds;
+        (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.autoplay) ? 2.0 : args.durationSeconds;
     const int64_t startNs = nowNs();
     pacer.reset(startNs);
 
@@ -727,6 +874,14 @@ int run(const Args& args) {
             window->pollEvents();
         }
         const int64_t now = nowNs();
+        // 上一拍有多长（封顶 0.25 秒）：--autoplay 的转向按它给，机器被拖慢时转速不变
+        const double tickSeconds = previousTickNs > 0
+            ? std::clamp(static_cast<double>(now - previousTickNs) / static_cast<double>(kNsPerSecond), 0.0, 0.25)
+            : 1.0 / 60.0;
+        previousTickNs = now;
+        if (neuralShown > 0 && firstFrameNs == 0) {
+            firstFrameNs = now;
+        }
         if (durationSeconds > 0.0 &&
             now - startNs >= static_cast<int64_t>(durationSeconds * static_cast<double>(kNsPerSecond))) {
             break;
@@ -752,6 +907,7 @@ int run(const Args& args) {
             // 玩家按了 R：相机现在就归零，进到下一轮的基准里。它的 ACK 过一会儿才到，到了不再归一次
             camera.reset(now, track.rollouts());
             appliedStartNs = 0;
+            newGame();
         }
 
         // 节拍器决策：这一拍要不要换神经帧；顺带记下这一拍是不是欠载后的重复
@@ -787,6 +943,7 @@ int run(const Args& args) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
+                newGame();
             }
         }
 
@@ -830,6 +987,39 @@ int run(const Args& args) {
                 }
             }
         }
+        // F 只在客户端用（定位信标），不发给引擎：有窗口时读键盘，--autoplay 由脚本给
+        bool fixHeld = autoplayFix;
+        if (window) {
+            fixHeld = fixHeld || window->isKeyDown(O5MKeyboardEvent::Key_F);
+        }
+        if (args.autoplay && gameState && gameState->observation().phase == game::Phase::Playing) {
+            // --autoplay：脚本的玩家，只为把整局跑一遍（通关和超时两条路径），照着信标的真值走，不靠信号计。
+            // 目标是第一个没定位的信标，都定位了就回落点。转向照 --script-look 的做法用鼠标位移给，差多少给
+            // 多少、最多一拍能转的量（每秒 45 度乘这一拍的长短），所以落点准、机器被拖慢时转速也不变。
+            // 离目标 2.5 u 以外、差角不到 25 度时按住 W 和 Shift；能定位的时候 F 一拍按一拍松
+            const game::Observation& o = gameState->observation();
+            size_t target = o.beacons.size();
+            for (size_t i = 0; i < o.beacons.size(); ++i) {
+                if (!o.beacons[i].fixed) {
+                    target = i;
+                    break;
+                }
+            }
+            const glm::dvec3 to = target < o.beacons.size() ? gameState->beaconWorld(target) : gameState->homeWorld();
+            const glm::dvec3 from = camera.position();
+            const glm::dvec3 forward = glm::dvec3(camera.pose()[2]);
+            const double dx = to.x - from.x;
+            const double dz = to.z - from.z;
+            const double err = bearing180((std::atan2(dx, dz) - std::atan2(forward.x, forward.z)) * kRadToDeg);
+            const double stepDeg = std::clamp(cam::kDegPerSecond * tickSeconds, 0.0, cam::kSlotMaxDeg);
+            mouseDx += static_cast<float>(std::clamp(err, -stepDeg, stepDeg) / camera.config().mouseDegPerPixel);
+            if (std::sqrt(dx * dx + dz * dz) > 2.5 && std::fabs(err) < 25.0) {
+                heldKeys |= wire::keys::kW | wire::keys::kShift;
+            }
+            if (o.fixPrompt) {
+                autoplayFix = !autoplayFix;
+            }
+        }
         lastHeldKeys = heldKeys;
 
         // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
@@ -862,6 +1052,12 @@ int run(const Args& args) {
         resetRequested = false;
         sendReset = false;
         client->sendControl(control);
+        // --script-reset：没有窗口时按不了 R，到点替玩家按。下一拍的开头处理，和真按 R 是同一条路
+        if (args.scriptResetSeconds > 0.0 && !window && !scriptResetDone && firstFrameNs != 0 &&
+            now - firstFrameNs >= static_cast<int64_t>(args.scriptResetSeconds * static_cast<double>(kNsPerSecond))) {
+            resetRequested = true;
+            scriptResetDone = true;
+        }
 
         if (now >= nextPingNs) {
             const wire::Ping ping{ .tSend = now, .id = ++pingId };
@@ -973,6 +1169,69 @@ int run(const Args& args) {
                 ++clampedTicks;
             }
         }
+        // 游戏：这一轮生成的第一个神经帧上屏了（它的位姿已知）才开局，之前不计时。之后每拍把位置、视线、F
+        // 和时刻交给游戏状态，仪器的读数和信标的显形从它回来。上屏的还是上一轮的帧时什么都不做
+        if (gameState) {
+            const std::optional<uint32_t> frameRollout =
+                activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt;
+            const glm::dvec3 forward = glm::dvec3(camera.pose()[2]);
+            const glm::dvec3 position = camera.position();
+            game::View gameView{ position.x, position.z, forward.x, forward.z };
+            const bool inRollout = frameRollout.has_value() && *frameRollout == camera.rollout() &&
+                                   pose.frameC2w.has_value();
+            if (inRollout) {
+                // 画面此刻的朝向（前景按它投影）：信标在不在画面里按它判。画面比视线慢，刚转过头时不算
+                const glm::dvec3 shown = glm::dvec3(cam::foregroundCamera(*pose.frameC2w, warp, position)[2]);
+                gameView.hasViewForward = true;
+                gameView.viewForwardX = shown.x;
+                gameView.viewForwardZ = shown.z;
+            }
+            const double nowSeconds = static_cast<double>(now) / static_cast<double>(kNsPerSecond);
+            if (inRollout && gameState->observation().phase == game::Phase::Armed) {
+                gameState->start(gameView, nowSeconds);
+                ++gameRounds;
+                gameLog.beaconCount = gameState->observation().beacons.size();
+                printf("游戏：第 %u 局开始，种子 %llu，信标在地图上（东，北）", gameRounds,
+                       static_cast<unsigned long long>(gameState->seed()));
+                for (const glm::dvec3& p : gameState->layout().positions) {
+                    printf(" (%.1f, %.1f)", p.x, p.z);
+                }
+                printf("%s\n", gameState->layout().fallback ? "；这是兜底的布局" : "");
+            }
+            const game::Observation& o = gameState->update(gameView, game::Input{ .fixHeld = fixHeld }, nowSeconds);
+            int fixed = 0;
+            for (const game::BeaconView& b : o.beacons) {
+                fixed += b.fixed ? 1 : 0;
+            }
+            // 开局、换局、定位、结束的那一拍一定有一行
+            if (o.phase != game::Phase::Armed &&
+                (o.elapsed == 0.0 || now - gameLog.rowNs >= kGameRowNs || fixed != gameLog.rowFixed ||
+                 o.phase != gameLog.rowPhase)) {
+                GameLog::Row& row = gameLog.rows.emplace_back();
+                row.tNs = now;
+                row.rollout = camera.rollout();
+                row.seed = gameState->seed();
+                row.phase = o.phase;
+                row.observation = o;
+                row.fixHeld = fixHeld;
+                row.x = gameView.x;
+                row.z = gameView.z;
+                row.forwardX = gameView.forwardX;
+                row.forwardZ = gameView.forwardZ;
+                gameLog.rowNs = now;
+                gameLog.rowFixed = fixed;
+                gameLog.rowPhase = o.phase;
+            }
+            syncBeacons();
+            // --autoplay：输赢定了以后让结局在画面上停 2 秒（截图取的是它），然后退出
+            if (args.autoplay && (o.phase == game::Phase::Won || o.phase == game::Phase::Lost)) {
+                if (gameEndNs == 0) {
+                    gameEndNs = now;
+                } else if (now - gameEndNs >= 2 * kNsPerSecond) {
+                    quitRequested = true;
+                }
+            }
+        }
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
@@ -981,9 +1240,10 @@ int run(const Args& args) {
 
         Composer::Overlay overlay;
         if (hudVisible) {
-            const HudData hudData = telemetry.buildHudData(
+            HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
                 heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
+            attachGame(hudData);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1041,9 +1301,10 @@ int run(const Args& args) {
         if (hudVisible) {
             const Bridge::Snapshot snap = bridge.snapshot();
             const size_t depth = frameBuffer->look(FrameBuffer::kNoFrame).count;
-            const HudData hudData = telemetry.buildHudData(
+            HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
                 lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
+            attachGame(hudData);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, true, true);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1164,6 +1425,25 @@ int run(const Args& args) {
         printf("时钟：RTT 最小 %.2f 毫秒（%u 次），偏移 %.2f 毫秒\n",
                static_cast<double>(*snap.bestRttNs) / kNsPerMs, snap.offsetSamples,
                static_cast<double>(snap.offsetNs) / kNsPerMs);
+    }
+    if (gameState) {
+        // 游戏的汇总说的是最后的一局。开局的那一拍算起，到输赢定了的那一拍
+        const game::Observation& o = gameState->observation();
+        int fixed = 0;
+        for (const game::BeaconView& b : o.beacons) {
+            fixed += b.fixed ? 1 : 0;
+        }
+        const char* outcome = o.phase == game::Phase::Won ? "赢，提交成功"
+            : o.phase == game::Phase::Lost ? "输，时间到了"
+            : o.phase == game::Phase::Playing ? "没打完就退出了" : "没开始";
+        printf("游戏：最后的一局%s（种子 %llu，%zu 个信标里定位了 %d 个），计时 %.1f 秒，走了 %.1f u，"
+               "轨迹 %zu 个点；这次运行一共开了 %u 局\n",
+               outcome, static_cast<unsigned long long>(gameState->seed()), o.beacons.size(), fixed, o.elapsed,
+               o.distanceWalked, gameState->trail().size(), gameRounds);
+        writeGameLog(gameLog, args.metricsDir);
+        if (!gameLog.rows.empty() && !args.metricsDir.empty()) {
+            printf("游戏的记录已写入：%s\n", (std::filesystem::path(args.metricsDir) / "game_session.csv").string().c_str());
+        }
     }
     return 0;
 }

@@ -56,15 +56,20 @@ private:
     uint64_t m_state;
 };
 
-// 视线的水平方向换到地图坐标，归一。零向量按朝北算（调用方不该给）
-glm::dvec2 forwardInMap(const View& view, const glm::dvec2& east, const glm::dvec2& north) {
-    const double fx = view.forwardX * east.x + view.forwardZ * east.y;
-    const double fz = view.forwardX * north.x + view.forwardZ * north.y;
+// 客户端坐标里的一个水平方向换到地图坐标，归一。零向量按朝北算（调用方不该给）
+glm::dvec2 directionInMap(double x, double z, const glm::dvec2& east, const glm::dvec2& north) {
+    const double fx = x * east.x + z * east.y;
+    const double fz = x * north.x + z * north.y;
     const double length = std::sqrt(fx * fx + fz * fz);
     if (!(length > 1e-12)) {
         return glm::dvec2(0.0, 1.0);
     }
     return glm::dvec2(fx / length, fz / length);
+}
+
+// 视线的水平方向
+glm::dvec2 forwardInMap(const View& view, const glm::dvec2& east, const glm::dvec2& north) {
+    return directionInMap(view.forwardX, view.forwardZ, east, north);
 }
 
 void checkRules(const Rules& rules) {
@@ -213,6 +218,10 @@ glm::dvec2 Game::mapOf(double x, double z) const {
     return glm::dvec2(d.x * east.x + d.y * east.y, d.x * m_north.x + d.y * m_north.y);
 }
 
+glm::dvec3 Game::homeWorld() const {
+    return glm::dvec3(m_home.x, 0.0, m_home.y);
+}
+
 glm::dvec3 Game::beaconWorld(size_t index) const {
     const glm::dvec3& p = m_layout.positions.at(index);
     const glm::dvec2 east(m_north.y, -m_north.x);
@@ -232,6 +241,10 @@ void Game::observe(const View& view, double nowSeconds) {
     const glm::dvec2 east(m_north.y, -m_north.x);
     const glm::dvec2 p = mapOf(view.x, view.z);
     const glm::dvec2 forward = forwardInMap(view, east, m_north);
+    // 画面此刻的朝向：信标在不在画面里按它判。没给就是视线
+    const glm::dvec2 seen = view.hasViewForward ? directionInMap(view.viewForwardX, view.viewForwardZ, east, m_north)
+                                                : forward;
+    const double seenHeadingDeg = wrap360(toDeg(std::atan2(seen.x, seen.y)));
     const bool running = m_phase == Phase::Playing;
     const bool ended = m_phase == Phase::Won || m_phase == Phase::Lost;
     const double sinceStart = running || ended ? std::max(0.0, nowSeconds - m_startTime) : nowSeconds;
@@ -262,6 +275,7 @@ void Game::observe(const View& view, double nowSeconds) {
     o.distanceWalked = m_distanceWalked;
 
     o.signal = 0.0;
+    o.signalMax = m_rules.signalBars;
     o.allFixed = true;
     o.fixPrompt = false;
     for (size_t i = 0; i < m_layout.positions.size(); ++i) {
@@ -271,6 +285,9 @@ void Game::observe(const View& view, double nowSeconds) {
         const double dz = b.z - p.y;
         v.distance = std::sqrt(dx * dx + dz * dz);
         v.bearingDeg = wrap180(toDeg(std::atan2(dx, dz)) - o.headingDeg);
+        v.seenBearingDeg = wrap180(toDeg(std::atan2(dx, dz)) - seenHeadingDeg);
+        v.mapX = b.x;
+        v.mapZ = b.z;
         v.fixed = m_fixed[i];
         v.fixedAfter = m_fixedAfter[i];
         v.color = v.fixed ? kFixedColor : kBeaconColor;
@@ -283,7 +300,7 @@ void Game::observe(const View& view, double nowSeconds) {
             v.alpha = clamp01((m_rules.revealDistance - v.distance) / fade);
         }
         v.canFix = running && !v.fixed && v.distance < m_rules.fixDistance &&
-                   std::abs(v.bearingDeg) < m_rules.fixHalfAngleDeg;
+                   std::abs(v.seenBearingDeg) < m_rules.fixHalfAngleDeg;
         o.fixPrompt = o.fixPrompt || v.canFix;
         // 亮带呼吸；定位了的亮着不呼吸
         v.glow = v.fixed ? 1.0f

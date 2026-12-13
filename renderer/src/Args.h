@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,11 +35,20 @@ struct Args {
     bool scriptLook = false;         // 没有窗口时把相机转到给定的朝向，到了就不再动
     double scriptLookDelaySeconds = 0.1;   // 第一个神经帧上屏多少秒以后开始转
     uint64_t untilFrame = 0;         // 上屏到这个神经帧（从 0 数）就退出；0 是不设
+    double scriptResetSeconds = 0.0; // --script-reset：没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R
+                                      // 走同一条路；0 是不设
     double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
     double scriptPitchDeg = 0.0;
     // 前景（C1）：客户端坐标里的信标（u，x 右、y 下、z 前，开局站的地方是原点）。给了几个画几个，
     // 游戏状态接上以前先拿它调试。
     std::vector<std::array<double, 3>> beacons;
+    // 游戏（C3）：梦里的测绘（docs/游戏提案.md 第三版）。--game 时信标由游戏状态给，--beacon 不理；
+    // 隐含 poses：位置和朝向是判定的依据，相机由客户端算
+    bool game = false;
+    std::optional<uint64_t> seed;    // --seed：布局的种子，每一局都用它；不给就每局随机
+    double groundHeight = 3.0;       // --ground：信标的底面在相机下方多远（u）。占位，看了真模型开局的画面再定
+    double timeLimitSeconds = 0.0;   // --time-limit：覆盖规则里的限时（秒）；0 是用规则里的。脚本的超时用它调短
+    bool autoplay = false;           // --autoplay：脚本自己玩（照着信标的真值走），赢了或输了 2 秒以后退出
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。
