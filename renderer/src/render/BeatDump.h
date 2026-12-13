@@ -4,7 +4,9 @@
 // 离屏时把第“起”到第“止”拍上屏的画面逐拍读回，写成 PNG，外加一份 beats.csv 当索引：拍号、这一拍的时刻
 // （和 client_frames.csv 的 t_submit_ns 相同）、画面上是哪个神经帧、这一拍的重投影。
 // 像素由主循环在等过那一拍的 fence 以后交给这里（render/Screenshot.h 的 beatReadback，每个帧槽一份缓冲）；
-// PNG 在一个后台线程里写，压缩一张要几十毫秒，放在主循环里会拖慢节拍。
+// PNG 在后台线程里写，压缩一张要几十毫秒，放在主循环里会拖慢节拍。一拍只有 16.7 毫秒，stb 自带的 zlib 压一张
+// 832x464 的真帧要 30 到 40 毫秒（12 月 13 日在 Mac 上量的，压到最低的级别也要 31 毫秒），一个线程追不上 60 拍每秒，
+// 所以是几个线程一起写，每张图各写各的文件。
 
 #include <condition_variable>
 #include <cstdint>
@@ -27,7 +29,8 @@ public:
         double warpAppliedDeg = 0.0;  // 这一拍重投影转了多少度；没重投影是 0
     };
 
-    // 目录里已经有留图就抛异常（会盖掉上一遍的）。maxQueued 是手里最多攒几张没写完的。
+    // 目录里已经有留图就抛异常（会盖掉上一遍的）。maxQueued 是手里最多攒几张没写完的：到了上限 push 会等，
+    // 那时就拖慢节拍了（窗口比 832x464 大得多、或者机器很慢时才会）。
     BeatDump(std::string dir, int64_t first, int64_t last, uint32_t width, uint32_t height,
              size_t maxQueued = 64);
     ~BeatDump();
@@ -50,6 +53,8 @@ public:
     uint64_t stalls() const { return m_stalls; }
     uint64_t pushed() const { return m_pushed; }
 
+    static constexpr size_t kWriters = 4;
+
 private:
     void run();
 
@@ -68,9 +73,9 @@ private:
     bool m_finished = false;
     uint64_t m_stalls = 0;                 // push 的时候队列是满的，等过
     uint64_t m_pushed = 0;
-    std::thread m_thread;
+    std::vector<std::thread> m_threads;    // kWriters 个，跑的都是 run()
 
-    // 只有后台线程碰（m_writeMs），或者 finish() 里线程已经退出（其余的）
+    // 写的线程往里加的时候拿着 m_mutex，finish() 里线程都退出了再看
     std::vector<Info> m_rows;
     std::vector<std::string> m_errors;
     std::vector<double> m_writeMs;

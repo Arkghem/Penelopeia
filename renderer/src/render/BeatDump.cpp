@@ -46,7 +46,10 @@ BeatDump::BeatDump(std::string dir, int64_t first, int64_t last, uint32_t width,
     } else {
         std::filesystem::create_directories(dirPath);
     }
-    m_thread = std::thread(&BeatDump::run, this);
+    m_threads.reserve(kWriters);
+    for (size_t i = 0; i < kWriters; ++i) {
+        m_threads.emplace_back(&BeatDump::run, this);
+    }
 }
 
 BeatDump::~BeatDump() {
@@ -91,11 +94,13 @@ void BeatDump::run() {
             ok = stbi_write_png((m_dir + "/" + name).c_str(), static_cast<int>(m_width), static_cast<int>(m_height), 4,
                                 item.second.data(), static_cast<int>(m_width) * 4) != 0;
         }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (!ok) {
             m_errors.push_back(name + (item.second.size() == bytes ? "：写不出 PNG" : "：像素的个数不对"));
             continue;
         }
-        m_writeMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        m_writeMs.push_back(ms);
         m_rows.push_back(item.first);
     }
 }
@@ -106,8 +111,10 @@ void BeatDump::finish() {
         m_closing = true;
     }
     m_hasWork.notify_all();
-    if (m_thread.joinable()) {
-        m_thread.join();
+    for (std::thread& thread : m_threads) {
+        if (thread.joinable()) {
+            thread.join();
+        }
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -143,10 +150,10 @@ void BeatDump::finish() {
         std::sort(sorted.begin(), sorted.end());
         medianMs = sorted[sorted.size() / 2];
     }
-    std::printf("留图：第 %lld 到 %lld 拍，写了 %zu 张（交来 %llu 张，失败 %zu 张），每张 PNG 中位数 %.1f 毫秒，"
-                "攒着没写的到了上限 %llu 次；PNG 和 beats.csv 在 %s\n",
+    std::printf("留图：第 %lld 到 %lld 拍，写了 %zu 张（交来 %llu 张，失败 %zu 张），每张 PNG 中位数 %.1f 毫秒"
+                "（%zu 个线程一起写），攒着没写的到了上限 %llu 次；PNG 和 beats.csv 在 %s\n",
                 static_cast<long long>(m_first), static_cast<long long>(m_last), m_rows.size(),
-                static_cast<unsigned long long>(m_pushed), m_errors.size(), medianMs,
+                static_cast<unsigned long long>(m_pushed), m_errors.size(), medianMs, kWriters,
                 static_cast<unsigned long long>(m_stalls), m_dir.c_str());
     for (const std::string& e : m_errors) {
         std::fprintf(stderr, "留图失败：%s\n", e.c_str());
