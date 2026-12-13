@@ -54,6 +54,7 @@
 #include "render/DepthTarget.h"
 #include "render/Foreground.h"
 #include "render/GpuTimer.h"
+#include "render/PostProcess.h"
 #include "render/Screenshot.h"
 #include "render/WarpTarget.h"
 #include "video/DecodeLoop.h"
@@ -668,7 +669,9 @@ int run(const Args& args) {
         }
     };
     syncBeacons();
-    const auto attachGame = [&](HudData& d) {
+    const auto attachGame = [&](HudData& d, double zoom) {
+        d.telescopeZoom = zoom;
+        d.groundWalk = args.groundWalk;
         if (gameState) {
             d.game = &gameState->observation();
             d.gameTrail = &gameState->trail();
@@ -678,6 +681,7 @@ int run(const Args& args) {
     const bool withForeground = !beacons.empty();
     Composer composer(device, targetFormat, ring.setLayout(), withForeground);
     Foreground foreground(device, targetFormat);
+    PostProcess postProcess(device, targetFormat, withForeground);
     Hud hud(Hud::Init{
         .instance = *instance.getInstance(),
         .physicalDevice = *device.getPhysicalDevice(),
@@ -928,6 +932,38 @@ int run(const Args& args) {
         const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
         return [&foreground, fgCamera, rect, &beacons](vk::raii::CommandBuffer& cmd) {
             foreground.record(cmd, fgCamera, rect, beacons);
+        };
+    };
+    // C2 自定义 GLSL 后处理：定位扫描波、交图辉光、低时间呼吸暗角、望远镜目镜与入梦过渡。--no-post 关掉。
+    const auto composerPostOf = [&](int64_t atNs, const vk::Extent2D& targetExtent) -> Composer::PostLayer {
+        if (args.noPost) {
+            return Composer::PostLayer{};
+        }
+        const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
+        post::Params p;
+        p.aspect = rect.extent.height > 0
+            ? static_cast<float>(rect.extent.width) / static_cast<float>(rect.extent.height)
+            : 16.0f / 9.0f;
+        p.clockSeconds = static_cast<float>(static_cast<double>(atNs - startNs) / static_cast<double>(kNsPerSecond));
+        p.telescopeBlend = std::clamp(static_cast<float>(currentZoom - 1.0), 0.0f, 1.0f);
+        if (gameState) {
+            const game::Observation& o = gameState->observation();
+            p.fixPulseAge = static_cast<float>(o.fixPulseAge);
+            p.winPulseAge = static_cast<float>(o.winPulseAge);
+            if (o.phase == game::Phase::Playing && o.remaining < 25.0) {
+                p.lowTimeUrgency = std::clamp(static_cast<float>((25.0 - o.remaining) / 25.0), 0.0f, 1.0f);
+            }
+            if (o.phase == game::Phase::Armed) {
+                p.dreamDim = 0.62f;
+            } else if (o.phase == game::Phase::Playing && o.elapsed < 0.6) {
+                p.dreamDim = 0.62f * static_cast<float>(1.0 - o.elapsed / 0.6);
+            }
+        }
+        if (!p.active()) {
+            return Composer::PostLayer{};
+        }
+        return [&postProcess, p](vk::raii::CommandBuffer& cmd) {
+            postProcess.record(cmd, p);
         };
     };
     uint64_t presented = 0;
@@ -1359,7 +1395,7 @@ int run(const Args& args) {
             HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
                 heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported, reprojectConfig.maxDeg);
-            attachGame(hudData);
+            attachGame(hudData, currentZoom);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1376,7 +1412,8 @@ int run(const Args& args) {
                       gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot),
                       composerDepthOf(frameSlot),
                       composerForegroundOf(pose, warp,
-                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, target.extent));
+                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, target.extent),
+                      composerPostOf(now, target.extent));
         if (dumpBeat) {
             BeatDump::Info info;
             info.beat = beat;
@@ -1451,7 +1488,7 @@ int run(const Args& args) {
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
                 lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported,
                 reprojectConfig.maxDeg);
-            attachGame(hudData);
+            attachGame(hudData, currentZoom);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1463,7 +1500,8 @@ int run(const Args& args) {
                       frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
                       composerWarpOf(warp, frameSlot), composerDepthOf(frameSlot),
                       composerForegroundOf(pose, warp,
-                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, offscreen->extent()));
+                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, offscreen->extent()),
+                      composerPostOf(nowNs(), offscreen->extent()));
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }

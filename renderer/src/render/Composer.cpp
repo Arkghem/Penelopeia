@@ -174,7 +174,8 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
                     const Readback* readback, const Timing* timing, const Warp* warp,
-                    const Depth* depth, const ForegroundLayer& foreground) {
+                    const Depth* depth, const ForegroundLayer& foreground,
+                    const PostLayer& post) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
     }
@@ -335,7 +336,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             b.write(targetInfo, present ? TexWrite::Present : TexWrite::ColorStore);
         },
         [this, &targetInfo, &depthInfo, targetExtent = target.extent, blitRect, drawRect, clear, drawSet, &overlay,
-         &foreground, hasDepth, uploading, warping, beginFrame, mark]
+         &foreground, &post, hasDepth, uploading, warping, beginFrame, mark]
         (O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
             if (!uploading && !warping) {
                 // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
@@ -357,12 +358,18 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                 m_pipeline.bindPipeline(cmd);
                 m_pipeline.bindDescriptorSet(cmd, drawSet);
                 cmd.draw(3, 1, 0, 0);
-                // 前景画在背景上面、绘制矩形里（信标的内参按它缩放）；叠层（HUD）画在整张目标图上，
-                // 把视口和裁剪还回去
+                // 前景和后处理画在背景上面、绘制矩形里；叠层（HUD）画在整张目标图上
                 setRect(cmd, drawRect);
                 if (foreground) {
                     foreground(cmd);
                 }
+                if (post) {
+                    post(cmd);
+                }
+                setRect(cmd, vk::Rect2D({ 0, 0 }, targetExtent));
+            } else if (post) {
+                setRect(cmd, drawRect);
+                post(cmd);
                 setRect(cmd, vk::Rect2D({ 0, 0 }, targetExtent));
             }
             if (overlay) {

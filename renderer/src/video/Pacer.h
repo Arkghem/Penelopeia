@@ -35,10 +35,10 @@ public:
         int64_t graceNs = 50 * kNsPerMs;          // 该到的帧迟到多久算欠载
         uint32_t overDepthMargin = 10;            // 容忍单 chunk 16 帧成簇峰值，真正积压超出此余量才硬跳丢帧
         int64_t startTimeoutNs = 2 * kNsPerSecond;   // 起步最多等这么久
-        bool adaptiveRate = true;                 // B3：按平滑缓冲深度做 ±6% 自适应速率微调
+        bool adaptiveRate = true;                 // B3：按平滑缓冲深度做 ±10% 自适应速率微调（盖住 5090 16.95 fps 稳态流）
         double rateDeadbandFrames = 1.5;          // 离目标深度在此帧数内不调速，保持精确 1.0×
-        double rateGainPerFrame = 0.02;           // 超出死区每帧调节的比例（2%/帧）
-        double rateMaxDelta = 0.06;               // 速率微调上限（±6%）
+        double rateGainPerFrame = 0.025;          // 超出死区每帧调节的比例（2.5%/帧）
+        double rateMaxDelta = 0.10;               // 速率微调上限（±10%）
         double depthTauSeconds = 2.0;             // 深度低通滤波时间常数（平滑 1 Hz 成簇到达锯齿）
     };
 

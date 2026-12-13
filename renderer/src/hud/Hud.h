@@ -107,6 +107,8 @@ struct HudData {
     const game::Observation* game = nullptr;
     const std::vector<game::TrailPoint>* gameTrail = nullptr;
     uint64_t gameSeed = 0;
+    double telescopeZoom = 1.0;     // C14 望远镜当前倍率（1.0 = 常态，2.0 = 开镜）
+    bool groundWalk = false;        // C13 贴地走是否开启
 };
 
 class Hud {
@@ -148,6 +150,7 @@ public:
 private:
     void drawMainPanel(const HudData& data, float maxHeight);
     void drawGamePanel(const HudData& data, float displayWidth);
+    void drawGameOverlay(const HudData& data, float displayWidth, float displayHeight);
     void drawInputOverlay(const HudData& data, float displayWidth, float displayHeight);
     void linearizeColors(void);
 

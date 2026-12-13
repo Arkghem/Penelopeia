@@ -263,6 +263,7 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
         drawMainPanel(data, std::max(120.0f, displayH - 16.0f));
     }
     if (showGame) {
+        drawGameOverlay(data, displayW, displayH);
         drawGamePanel(data, displayW);
     }
     if (showInputOverlay) {
@@ -494,10 +495,10 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
                        data.game == nullptr
-                           ? (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  [ ] 重投影的上限  Esc 退出"
-                                           : "H HUD  Space Pause  R Reset  [ ] warp max  Esc Quit")
-                           : (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  F 定位  Esc 退出"
-                                           : "H HUD  Space Pause  R Reset  F Fix  Esc Quit"));
+                           ? (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  右键 望远镜  [ ] 钳制  Esc 退出"
+                                           : "H HUD  Space Pause  R Reset  RMB Scope  [ ] Warp  Esc Quit")
+                           : (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  F 定位  右键 望远镜  [ ] 钳制  Esc 退出"
+                                           : "H HUD  Space Pause  R Reset  F Fix  RMB Scope  [ ] Warp  Esc Quit"));
 
     ImGui::End();
 }
@@ -607,13 +608,14 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
     dl->AddRect(c0, c1, kBorder, 3.0f);
     ImGui::Dummy(ImVec2(inner, kCompassHeight + 4.0f));
 
-    // 3. 信号计：离最近一个没定位的信标有多近，只给强弱
+    // 3. 信号计：离最近一个没定位的信标有多近，只给强弱；右侧附一个趋势三角（逼近=琥珀上三角，远离=灰下三角）
     const ImVec2 s0 = ImGui::GetCursorScreenPos();
     constexpr float kCellHeight = 14.0f;
     constexpr float kCellGap = 3.0f;
     constexpr float kLabelWidth = 44.0f;
+    constexpr float kTrendWidth = 14.0f;
     const float cells = static_cast<float>(std::max(o.signalMax, 1));
-    const float cellWidth = (inner - kLabelWidth - kCellGap * (cells - 1.0f)) / cells;
+    const float cellWidth = (inner - kLabelWidth - kTrendWidth - kCellGap * (cells - 1.0f)) / cells;
     dl->AddText(ImVec2(s0.x, s0.y), o.allFixed ? kDim : kText, cjk ? "信号" : "SIGNAL");
     for (int i = 0; i < o.signalMax; ++i) {
         const float x = s0.x + kLabelWidth + static_cast<float>(i) * (cellWidth + kCellGap);
@@ -621,10 +623,19 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
         dl->AddRectFilled(ImVec2(x, s0.y + 1.0f), ImVec2(x + cellWidth, s0.y + kCellHeight - 1.0f),
                           lit ? kAmber : IM_COL32(40, 46, 56, 220), 2.0f);
     }
+    const float tx = s0.x + inner - kTrendWidth * 0.5f + 1.0f;
+    const float ty = s0.y + kCellHeight * 0.5f;
+    if (!o.allFixed && o.signalTrend > 0) {
+        dl->AddTriangleFilled(ImVec2(tx, ty - 4.0f), ImVec2(tx - 4.0f, ty + 3.5f), ImVec2(tx + 4.0f, ty + 3.5f), kAmber);
+    } else if (!o.allFixed && o.signalTrend < 0) {
+        dl->AddTriangleFilled(ImVec2(tx, ty + 4.0f), ImVec2(tx - 4.0f, ty - 3.5f), ImVec2(tx + 4.0f, ty - 3.5f), kDim);
+    } else {
+        dl->AddCircleFilled(ImVec2(tx, ty), 2.0f, IM_COL32(95, 105, 120, 180));
+    }
     ImGui::Dummy(ImVec2(inner, kCellHeight + 4.0f));
 
     // 4. 轨迹图：北朝上，以自己为中心，每 u 2 点。走过的路按当时的信号着色：路的那一头更亮，
-    //    信标就在那一头。画落点、已定位的信标、自己此刻的位置和朝向
+    //    信标就在那一头。画落点、已定位的信标（结束后同时亮出未定位信标）、自己此刻的位置和朝向
     const float side = inner;
     const ImVec2 m0 = ImGui::GetCursorScreenPos();
     const ImVec2 m1(m0.x + side, m0.y + side);
@@ -645,21 +656,33 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
         }
     }
     const ImVec2 home = toScreen(0.0, 0.0);
+    constexpr ImU32 kCyan = IM_COL32(90, 225, 255, 255);
     dl->AddCircleFilled(home, 3.5f, IM_COL32(12, 16, 22, 255));
-    dl->AddCircle(home, 4.5f, kWhite, 0, 2.0f);
-    // 已定位的信标：绿点带编号。编号等裁剪矩形撤了再写，贴着地图边的也不被切掉，写的时候夹在地图里
+    dl->AddCircle(home, 4.5f, o.allFixed ? kCyan : kWhite, 0, 2.0f);
+    // 已定位的信标：绿实心点带编号；局终（赢/输）也把未定位信标画成琥珀空心圆，按原下标标编号
     static const char* kBeacons[6] = { "A", "B", "C", "D", "E", "F" };
     static const char* kBeaconsCjk[6] = { "甲", "乙", "丙", "丁", "戊", "己" };
-    std::array<ImVec2, 16> fixedAt{};
-    size_t fixedCount = 0;
+    struct MapMarker {
+        size_t index = 0;
+        ImVec2 pos{};
+        bool fixed = false;
+    };
+    std::array<MapMarker, 16> markers{};
+    size_t markerCount = 0;
+    const bool ended = o.phase == game::Phase::Won || o.phase == game::Phase::Lost;
     for (size_t i = 0; i < o.beacons.size(); ++i) {
-        if (!o.beacons[i].fixed) {
+        if (!o.beacons[i].fixed && !ended) {
             continue;
         }
         const ImVec2 at = toScreen(o.beacons[i].mapX, o.beacons[i].mapZ);
-        dl->AddCircleFilled(at, 4.0f, kGreen);
-        if (fixedCount < fixedAt.size()) {
-            fixedAt[fixedCount++] = at;
+        if (o.beacons[i].fixed) {
+            dl->AddCircleFilled(at, 4.0f, kGreen);
+        } else {
+            dl->AddCircleFilled(at, 3.0f, IM_COL32(12, 16, 22, 255));
+            dl->AddCircle(at, 4.5f, kAmber, 0, 2.0f);
+        }
+        if (markerCount < markers.size()) {
+            markers[markerCount++] = MapMarker{ i, at, o.beacons[i].fixed };
         }
     }
     const float rad = static_cast<float>(o.headingDeg) * kPi / 180.0f;
@@ -670,23 +693,24 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
                           ImVec2(back.x + dir.y * 4.5f, back.y - dir.x * 4.5f), kWhite);
     dl->PopClipRect();
     dl->AddRect(m0, m1, kBorder, 3.0f);
-    for (size_t i = 0; i < fixedCount; ++i) {
+    for (size_t k = 0; k < markerCount; ++k) {
         // 点在地图里面的才写编号；点已经出了地图的不写，不然字浮在画面上
-        const ImVec2 at = fixedAt[i];
-        if (at.x < m0.x + 4.0f || at.x > m1.x - 4.0f || at.y < m0.y + 4.0f || at.y > m1.y - 4.0f) {
+        const MapMarker& m = markers[k];
+        if (m.pos.x < m0.x + 4.0f || m.pos.x > m1.x - 4.0f || m.pos.y < m0.y + 4.0f || m.pos.y > m1.y - 4.0f) {
             continue;
         }
-        const char* text = i < 6 ? (cjk ? kBeaconsCjk[i] : kBeacons[i]) : "+";
+        const char* text = m.index < 6 ? (cjk ? kBeaconsCjk[m.index] : kBeacons[m.index]) : "+";
         const ImVec2 size = ImGui::CalcTextSize(text);
-        dl->AddText(ImVec2(std::clamp(at.x + 7.0f, m0.x + 3.0f, m1.x - size.x - 3.0f),
-                           std::clamp(at.y - 7.0f, m0.y + 2.0f, m1.y - size.y - 2.0f)), kGreen, text);
+        dl->AddText(ImVec2(std::clamp(m.pos.x + 7.0f, m0.x + 3.0f, m1.x - size.x - 3.0f),
+                           std::clamp(m.pos.y - 7.0f, m0.y + 2.0f, m1.y - size.y - 2.0f)),
+                    m.fixed ? kGreen : kAmber, text);
     }
     dl->AddText(ImVec2(cx - 4.0f, m0.y + 3.0f), kDim, cjk ? "北" : "N");
     // 比例尺：10 u
     dl->AddLine(ImVec2(m1.x - 6.0f - 10.0f * kScale, m1.y - 8.0f), ImVec2(m1.x - 6.0f, m1.y - 8.0f), kDim, 1.0f);
     ImGui::Dummy(ImVec2(inner, side + 4.0f));
 
-    // 5. 种子和走过的距离；能定位的时候提示
+    // 5. 种子和走过的距离；能定位或全部定位完时提示
     const ImVec2 f = ImGui::GetCursorScreenPos();
     char footer[96];
     std::snprintf(footer, sizeof(footer), cjk ? "种子 %llu   走了 %.0f u" : "seed %llu   walked %.0f u",
@@ -698,8 +722,189 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
         const ImVec2 size = ImGui::CalcTextSize(prompt);
         dl->AddText(ImVec2(m0.x + (side - size.x) * 0.5f, f.y + line + 3.0f), kAmber, prompt);
         ImGui::Dummy(ImVec2(inner, size.y + 3.0f));
+    } else if (o.phase == game::Phase::Playing && o.allFixed) {
+        char homeHint[64];
+        std::snprintf(homeHint, sizeof(homeHint),
+                      cjk ? "回落点交图 (%.0f u)" : "RETURN HOME (%.0f u)", o.homeDistance);
+        const ImVec2 size = ImGui::CalcTextSize(homeHint);
+        dl->AddText(ImVec2(m0.x + (side - size.x) * 0.5f, f.y + line + 3.0f), kCyan, homeHint);
+        ImGui::Dummy(ImVec2(inner, size.y + 3.0f));
     }
     ImGui::End();
+}
+
+// 视口中心的游戏叠层：入梦等待提示、极简测绘准星与望远镜刻度、开局目标引导、以及居中结算浮层。
+void Hud::drawGameOverlay(const HudData& data, float displayWidth, float displayHeight) {
+    const game::Observation& o = *data.game;
+    const bool cjk = m_hasCjkFont;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const float cx = displayWidth * 0.5f;
+    const float cy = displayHeight * 0.5f;
+    constexpr ImU32 kCardBg = IM_COL32(14, 18, 24, 215);
+    constexpr ImU32 kCardBorder = IM_COL32(82, 96, 115, 210);
+    constexpr ImU32 kText = IM_COL32(236, 242, 248, 245);
+    constexpr ImU32 kDim = IM_COL32(165, 176, 192, 235);
+    constexpr ImU32 kAmber = IM_COL32(255, 188, 68, 255);
+    constexpr ImU32 kGreen = IM_COL32(77, 242, 120, 255);
+    constexpr ImU32 kCyan = IM_COL32(92, 226, 255, 255);
+    constexpr ImU32 kRed = IM_COL32(255, 96, 82, 255);
+
+    const auto drawCenteredPill = [&](float centerY, const char* title, ImU32 titleColor,
+                                      const char* sub1, const char* sub2, ImU32 accent) {
+        const ImVec2 tSize = ImGui::CalcTextSize(title);
+        const ImVec2 s1Size = sub1 != nullptr ? ImGui::CalcTextSize(sub1) : ImVec2(0.0f, 0.0f);
+        const ImVec2 s2Size = sub2 != nullptr ? ImGui::CalcTextSize(sub2) : ImVec2(0.0f, 0.0f);
+        const float padX = 20.0f;
+        const float padY = 12.0f;
+        const float gap = 6.0f;
+        const float w = std::max({ tSize.x, s1Size.x, s2Size.x }) + padX * 2.0f;
+        float h = padY * 2.0f + tSize.y;
+        if (sub1 != nullptr) {
+            h += gap + s1Size.y;
+        }
+        if (sub2 != nullptr) {
+            h += gap + s2Size.y;
+        }
+        const ImVec2 p0(cx - w * 0.5f, centerY - h * 0.5f);
+        const ImVec2 p1(cx + w * 0.5f, centerY + h * 0.5f);
+        dl->AddRectFilled(p0, p1, kCardBg, 6.0f);
+        dl->AddRect(p0, p1, kCardBorder, 6.0f, 0, 1.0f);
+        dl->AddRectFilled(ImVec2(p0.x + 1.0f, p0.y + 1.0f), ImVec2(p1.x - 1.0f, p0.y + 4.0f), accent, 4.0f);
+        float y = p0.y + padY + 2.0f;
+        dl->AddText(ImVec2(cx - tSize.x * 0.5f, y), titleColor, title);
+        y += tSize.y + gap;
+        if (sub1 != nullptr) {
+            dl->AddText(ImVec2(cx - s1Size.x * 0.5f, y), kText, sub1);
+            y += s1Size.y + gap;
+        }
+        if (sub2 != nullptr) {
+            dl->AddText(ImVec2(cx - s2Size.x * 0.5f, y), kDim, sub2);
+        }
+    };
+
+    if (o.phase == game::Phase::Armed) {
+        drawCenteredPill(cy,
+                         cjk ? "正在入梦，等待首帧…" : "ENTERING DREAM — WAITING FOR FIRST FRAME...",
+                         kCyan,
+                         cjk ? "跟随信号找到 3 座信标并按 F 定位，全部定位后回落点交图"
+                             : "Locate 3 beacons by signal (press F to fix), then return home",
+                         cjk ? "WASD 移动 · Shift 奔跑 · 鼠标转向 · 右键 2× 望远镜 · R 重开"
+                             : "WASD Move · Shift Sprint · Mouse Look · RMB 2x Scope · R Reset",
+                         kCyan);
+        return;
+    }
+
+    if (o.phase == game::Phase::Playing) {
+        // 1. 中心测绘准星（可定位时亮琥珀色并附距离；开望远镜时加细目镜刻度与倍率标尺）
+        const bool scoped = data.telescopeZoom > 1.15;
+        const ImU32 retColor = o.fixPrompt ? kAmber : (scoped ? kCyan : IM_COL32(230, 238, 246, 175));
+        const float gap = o.fixPrompt ? 8.0f : (scoped ? 6.0f : 5.0f);
+        const float arm = o.fixPrompt ? 10.0f : (scoped ? 18.0f : 7.0f);
+        const float thick = o.fixPrompt ? 1.8f : 1.2f;
+        dl->AddLine(ImVec2(cx - gap - arm, cy), ImVec2(cx - gap, cy), retColor, thick);
+        dl->AddLine(ImVec2(cx + gap, cy), ImVec2(cx + gap + arm, cy), retColor, thick);
+        dl->AddLine(ImVec2(cx, cy - gap - arm), ImVec2(cx, cy - gap), retColor, thick);
+        dl->AddLine(ImVec2(cx, cy + gap), ImVec2(cx, cy + gap + arm), retColor, thick);
+        if (o.fixPrompt) {
+            // 四角框住准星，给“可定位”的瞬时视觉确认
+            constexpr float b = 18.0f;
+            constexpr float c = 6.0f;
+            dl->AddLine(ImVec2(cx - b, cy - b), ImVec2(cx - b + c, cy - b), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx - b, cy - b), ImVec2(cx - b, cy - b + c), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx + b, cy - b), ImVec2(cx + b - c, cy - b), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx + b, cy - b), ImVec2(cx + b, cy - b + c), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx - b, cy + b), ImVec2(cx - b + c, cy + b), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx - b, cy + b), ImVec2(cx - b, cy + b - c), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx + b, cy + b), ImVec2(cx + b - c, cy + b), kAmber, 1.8f);
+            dl->AddLine(ImVec2(cx + b, cy + b), ImVec2(cx + b, cy + b - c), kAmber, 1.8f);
+
+            char prompt[48];
+            if (o.nearestPromptDist >= 0.0) {
+                std::snprintf(prompt, sizeof(prompt),
+                              cjk ? "按 F 定位  (%.1f u)" : "PRESS F TO FIX  (%.1f u)", o.nearestPromptDist);
+            } else {
+                std::snprintf(prompt, sizeof(prompt), "%s", cjk ? "按 F 定位" : "PRESS F TO FIX");
+            }
+            const ImVec2 ps = ImGui::CalcTextSize(prompt);
+            const ImVec2 pp(cx - ps.x * 0.5f, cy + 28.0f);
+            dl->AddRectFilled(ImVec2(pp.x - 8.0f, pp.y - 3.0f), ImVec2(pp.x + ps.x + 8.0f, pp.y + ps.y + 3.0f),
+                              IM_COL32(14, 18, 24, 195), 4.0f);
+            dl->AddText(pp, kAmber, prompt);
+        }
+        if (scoped) {
+            // 望远镜目镜刻度与倍率标尺
+            const float scopePx = displayHeight * 0.44f;
+            for (int tick = -3; tick <= 3; ++tick) {
+                if (tick == 0) {
+                    continue;
+                }
+                const float x = cx + static_cast<float>(tick) * 28.0f;
+                const float h = (tick % 2 == 0) ? 5.0f : 3.0f;
+                dl->AddLine(ImVec2(x, cy - h), ImVec2(x, cy + h), IM_COL32(92, 226, 255, 165), 1.0f);
+            }
+            char zoomTag[32];
+            std::snprintf(zoomTag, sizeof(zoomTag), cjk ? "望远镜 %.1fx" : "SCOPE %.1fx", data.telescopeZoom);
+            const ImVec2 zs = ImGui::CalcTextSize(zoomTag);
+            const ImVec2 zp(cx - zs.x * 0.5f, std::min(displayHeight - 28.0f, cy + scopePx - 24.0f));
+            dl->AddRectFilled(ImVec2(zp.x - 6.0f, zp.y - 2.0f), ImVec2(zp.x + zs.x + 6.0f, zp.y + zs.y + 2.0f),
+                              IM_COL32(12, 16, 22, 190), 3.0f);
+            dl->AddText(zp, kCyan, zoomTag);
+        }
+
+        // 2. 开局前 7 秒的简洁操作引导（5.5 s 到 7.0 s 平滑淡出）
+        if (o.elapsed < 7.0) {
+            const float alpha = o.elapsed < 5.5 ? 1.0f : static_cast<float>((7.0 - o.elapsed) / 1.5);
+            const uint8_t aText = static_cast<uint8_t>(std::clamp(alpha * 235.0f, 0.0f, 235.0f));
+            const uint8_t aBg = static_cast<uint8_t>(std::clamp(alpha * 185.0f, 0.0f, 185.0f));
+            const char* hint = cjk
+                ? "循信号计找 3 座信标 · 右键 2× 望远镜远眺 · 靠近按 F 定位 · 全部定位后回落点"
+                : "Follow signal to 3 beacons · RMB 2x Scope · Press F near beacon · Return home";
+            const ImVec2 hs = ImGui::CalcTextSize(hint);
+            const ImVec2 hp(cx - hs.x * 0.5f, displayHeight - 36.0f);
+            dl->AddRectFilled(ImVec2(hp.x - 10.0f, hp.y - 4.0f), ImVec2(hp.x + hs.x + 10.0f, hp.y + hs.y + 4.0f),
+                              IM_COL32(14, 18, 24, aBg), 4.0f);
+            dl->AddText(hp, IM_COL32(236, 242, 248, aText), hint);
+        }
+
+        // 3. 全部定位完成后的 4 秒顶部归航提示
+        if (o.allFixed && o.fixPulseAge >= 0.0 && o.fixPulseAge < 4.0) {
+            const float alpha = o.fixPulseAge < 3.0 ? 1.0f : static_cast<float>(4.0 - o.fixPulseAge);
+            const uint8_t aText = static_cast<uint8_t>(std::clamp(alpha * 245.0f, 0.0f, 245.0f));
+            const uint8_t aBg = static_cast<uint8_t>(std::clamp(alpha * 200.0f, 0.0f, 200.0f));
+            const char* backHint = cjk
+                ? "全部信标已定位 · 循青白光柱返回落点交图"
+                : "ALL BEACONS FIXED — FOLLOW THE CYAN SPIRE BACK HOME";
+            const ImVec2 bs = ImGui::CalcTextSize(backHint);
+            const ImVec2 bp(cx - bs.x * 0.5f, 24.0f);
+            dl->AddRectFilled(ImVec2(bp.x - 12.0f, bp.y - 5.0f), ImVec2(bp.x + bs.x + 12.0f, bp.y + bs.y + 5.0f),
+                              IM_COL32(14, 22, 30, aBg), 4.0f);
+            dl->AddText(bp, IM_COL32(92, 226, 255, aText), backHint);
+        }
+        return;
+    }
+
+    // 4. 居中结算浮层（Won / Lost）
+    int fixedCount = 0;
+    for (const game::BeaconView& b : o.beacons) {
+        fixedCount += b.fixed ? 1 : 0;
+    }
+    char clk[8];
+    clockText(o.elapsed, clk);
+    char stats[128];
+    std::snprintf(stats, sizeof(stats),
+                  cjk ? "信标 %d/%zu   ·   用时 %s   ·   步距 %.0f u   ·   种子 %llu"
+                      : "Beacons %d/%zu   ·   Time %s   ·   Walked %.0f u   ·   Seed %llu",
+                  fixedCount, o.beacons.size(), clk, o.distanceWalked,
+                  static_cast<unsigned long long>(data.gameSeed));
+    const bool won = o.phase == game::Phase::Won;
+    drawCenteredPill(displayHeight * 0.36f,
+                     won ? (cjk ? "交图成功" : "SURVEY SUBMITTED")
+                         : (cjk ? "梦醒时分 · 时间到了" : "DREAM ENDED · TIME UP"),
+                     won ? kGreen : kRed,
+                     stats,
+                     cjk ? "按 R 开启新局  ·  Esc 退出（右上轨迹图已标出全部信标）"
+                         : "Press R for New Round  ·  Esc Quit (all beacons shown on map)",
+                     won ? kGreen : kRed);
 }
 
 void Hud::drawInputOverlay(const HudData& data, float displayWidth, float displayHeight) {

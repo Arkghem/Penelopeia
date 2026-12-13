@@ -157,6 +157,7 @@ add_executable(penelopeia_renderer
     src/render/DepthTarget.cpp
     src/render/Foreground.cpp
     src/render/GpuTimer.cpp
+    src/render/PostProcess.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
     src/hud/Hud.cpp
@@ -260,6 +261,21 @@ target_include_directories(penelopeia_foreground_test PRIVATE src)
 target_link_libraries(penelopeia_foreground_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_foreground_test PRIVATE -Wall -Wextra)
 add_test(NAME foreground COMMAND penelopeia_foreground_test)
+
+# 后处理通道（C2）：定位扫描波、低时间呼吸暗角、望远镜目镜遮罩与入梦过渡，逐像素对解析参考。离屏，要显卡。
+add_executable(penelopeia_post_test
+    test/post_test.cpp
+    src/render/Composer.cpp
+    src/render/DepthTarget.cpp
+    src/render/GpuTimer.cpp
+    src/render/PostProcess.cpp
+    src/render/Screenshot.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_post_test PRIVATE src)
+target_link_libraries(penelopeia_post_test PRIVATE o5m_core stb penelopeia_video)
+target_compile_options(penelopeia_post_test PRIVATE -Wall -Wextra)
+add_test(NAME post COMMAND penelopeia_post_test)
 
 # 游戏状态的单元测试（C3）：布局、信号、显形、定位、胜负、轨迹、重放、坐标换算。时间、位置和按键由测试给
 add_executable(penelopeia_game_test test/game_test.cpp)

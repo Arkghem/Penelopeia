@@ -80,9 +80,13 @@ public:
         vk::Extent2D extent{};
     };
 
-    // 在同一个 dynamic rendering 里、背景之后、叠层之前调用的回调，用来画前景的三维物体。
+    // 在同一个 dynamic rendering 里、背景之后、后处理与叠层之前调用的回调，用来画前景的三维物体。
     // 调用它的时候视口和裁剪是保持宽高比的绘制矩形（画信标要的内参按它缩放）。
     using ForegroundLayer = std::function<void(vk::raii::CommandBuffer&)>;
+
+    // 在同一个 dynamic rendering 里、前景之后、HUD 之前调用的回调，用来画 C2 全屏后处理。
+    // 视口和裁剪仍是保持宽高比的绘制矩形。
+    using PostLayer = std::function<void(vk::raii::CommandBuffer&)>;
 
     // 在同一个 dynamic rendering 里画到目标图像上的回调，用来画 HUD。
     using Overlay = std::function<void(vk::raii::CommandBuffer&)>;
@@ -90,11 +94,11 @@ public:
     // 通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
     //   kFrameStart 打在这一拍第一个通道的开头（upload，没有就是 warp，再没有就是 composite）；
     //   upload 通道的最后是 kUploadEnd，warp 通道的最后是 kWarpEnd，composite 通道的最后是 kFrameEnd。
-    // 所以“合成”是重投影之后（没有就是上传之后）到这一拍结束，包括前景和叠层。带读回通道的那一帧不要量，
+    // 所以“合成”是重投影之后（没有就是上传之后）到这一拍结束，包括前景、后处理和叠层。带读回通道的那一帧不要量，
     // 那一帧多一个截图用的通道，不代表常规帧。
     // warp 非空但这一拍没有画面时不重投影；中间图和目标图不一样大是调用方的错，抛异常。
     // depth：合成通道的深度附件，只在构造时给了 withDepth 的前提下才能给，而且每一拍都要给（那时的
-    // 三条管线都是按带深度附件建的）。foreground：背景之后、叠层之前调，空的就不调。
+    // 管线都是按带深度附件建的）。foreground、post：按序在背景之后、叠层之前调，空的就不调。
     void draw(const TextureRing& ring, std::optional<size_t> slot, bool upload,
               const Target& target, const Overlay& overlay,
               vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
@@ -102,7 +106,8 @@ public:
               vk::raii::Semaphore* signalSemaphore = nullptr,
               const Readback* readback = nullptr, const Timing* timing = nullptr,
               const Warp* warp = nullptr, const Depth* depth = nullptr,
-              const ForegroundLayer& foreground = ForegroundLayer{});
+              const ForegroundLayer& foreground = ForegroundLayer{},
+              const PostLayer& post = PostLayer{});
 
     // 保持宽高比的绘制区域，放在目标图像正中，多余部分留黑边。
     static vk::Rect2D fitRect(vk::Extent2D source, vk::Extent2D target);

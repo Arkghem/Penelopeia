@@ -73,9 +73,10 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
     const double phase = std::max(0.0, nominal + m_rateOffsetFrames);
     m_due = m_k0 + static_cast<uint64_t>(phase);
 
-    // 过载：缓冲比目标深出余量以上（真正积压），播放位置往前挪，正好剩目标深度。
-    // 越过去的帧在下面换帧的时候一起记，这里不另记。
+    // 过载：真实缓冲帧数和帧号跨度都比目标深出余量以上（排除 13 帧首块 stride 空洞造成的虚高），
+    // 播放位置往前挪到正好剩目标深度。越过去的帧在下面换帧的时候一起记，这里不另记。
     if (!all.empty && m_due <= all.newest &&
+        all.count > m_config.targetFrames + m_config.overDepthMargin &&
         all.newest - m_due > m_config.targetFrames + m_config.overDepthMargin) {
         m_k0 = all.newest - m_config.targetFrames;
         m_t0 = nowNs;
