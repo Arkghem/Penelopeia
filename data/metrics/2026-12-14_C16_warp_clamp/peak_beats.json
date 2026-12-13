@@ -1,0 +1,27 @@
+{
+  "5": {
+    "beat": 188,
+    "warp_applied_deg": 5.0,
+    "file": "beat_000188.png"
+  },
+  "8": {
+    "beat": 192,
+    "warp_applied_deg": 8.0,
+    "file": "beat_000192.png"
+  },
+  "10": {
+    "beat": 196,
+    "warp_applied_deg": 10.0,
+    "file": "beat_000196.png"
+  },
+  "15": {
+    "beat": 203,
+    "warp_applied_deg": 15.0,
+    "file": "beat_000203.png"
+  },
+  "25": {
+    "beat": 214,
+    "warp_applied_deg": 20.0,
+    "file": "beat_000214.png"
+  }
+}

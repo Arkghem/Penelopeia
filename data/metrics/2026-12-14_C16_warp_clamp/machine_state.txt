@@ -1,0 +1,5 @@
+2026-12-14 02:52:06 CST
+ -InternalBattery-0 (id=7143523)	79%; charging; 1:06 remaining present: true
+ 2:52  up 53 days,  6:11, 5 users, load averages: 3.80 3.48 3.50
+Mac17,3
+3071ce2
