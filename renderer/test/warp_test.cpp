@@ -235,7 +235,8 @@ int main() {
         uint32_t drawCounter = 0;
         size_t texSlot = 0;
         // 画一拍并读回。warp 非空时带重投影，画进 warped 的中间图；upload 为真时先上传测试图案
-        const auto draw = [&](OffscreenTarget& target, WarpTarget* warped, const cam::Warp* warp, bool upload) {
+        const auto draw = [&](OffscreenTarget& target, WarpTarget* warped, const cam::Warp* warp, bool upload,
+                              float zoom = 1.0f, float edgeFadePx = 0.0f) {
             const uint32_t slot = drawCounter % 2;
             ++drawCounter;
             FrameSync& f = frames[slot];
@@ -258,6 +259,8 @@ int main() {
                 params.fy = static_cast<float>(k.fy);
                 params.cx = static_cast<float>(k.cx);
                 params.cy = static_cast<float>(k.cy);
+                params.zoom = zoom;
+                params.edgeFadePx = edgeFadePx;
                 warpArg = &params;
             }
             const Composer::Timing timing{ timer.get(), slot };
@@ -378,6 +381,76 @@ int main() {
                 cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 5.0 / 45.0), cam::ReprojectConfig{ .maxDeg = 180.0 });
             expectMatch("向右转 5°，1200x928", compare(draw(tallTarget, &tallWarped, &wYaw, false).pixels,
                                                        wYaw.rotation, tall, k));
+        }
+
+        // ---- 6. 画外边缘雾化淡出（--warp-edge fade） ----
+        {
+            const cam::Warp w10 = *cam::reproject(glm::dmat4(1.0),
+                cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 10.0 / 45.0), cam::ReprojectConfig{ .maxDeg = 180.0 });
+            const std::vector<uint8_t> clampedPx = draw(target, &warpedTarget, &w10, false, 1.0f, 0.0f).pixels;
+            const std::vector<uint8_t> fadedPx = draw(target, &warpedTarget, &w10, false, 1.0f, 28.0f).pixels;
+            // 按解析公式严格落在源图内部的像素必须逐像素相同（纯偏航时左上/左下角因 1/Z 也会出画，不能只按 x 切）
+            int insideMaxDiff = 0;
+            size_t insideChecked = 0;
+            for (uint32_t y = 0; y < kTarget.height; ++y) {
+                for (uint32_t x = 0; x < kTarget.width; ++x) {
+                    const double u = (static_cast<double>(x) + 0.5) * static_cast<double>(kWidth) / static_cast<double>(kTarget.width);
+                    const double v = (static_cast<double>(y) + 0.5) * static_cast<double>(kHeight) / static_cast<double>(kTarget.height);
+                    const auto src = cam::sourcePixel(w10, k, glm::dvec2(u, v));
+                    if (!src.has_value() || src->x < 1.0 || src->x > static_cast<double>(kWidth) - 1.0 ||
+                        src->y < 1.0 || src->y > static_cast<double>(kHeight) - 1.0) {
+                        continue;
+                    }
+                    ++insideChecked;
+                    const size_t i = (static_cast<size_t>(y) * kTarget.width + x) * 4;
+                    for (int c = 0; c < 3; ++c) {
+                        insideMaxDiff = std::max(insideMaxDiff,
+                            std::abs(static_cast<int>(clampedPx[i + static_cast<size_t>(c)]) -
+                                     static_cast<int>(fadedPx[i + static_cast<size_t>(c)])));
+                    }
+                }
+            }
+            CHECK(insideChecked > 1000000, "严格落在源图内部的像素超过一百万个");
+            // 最右端越界列：硬拉伸时颜色亮（测试图案右边缘 R≈255），雾化淡出后应显著沉入深色梦雾
+            double clampedSum = 0.0, fadedSum = 0.0;
+            const uint32_t edgeX = kTarget.width - 4;
+            for (uint32_t y = 64; y < kTarget.height - 64; ++y) {
+                const size_t i = (static_cast<size_t>(y) * kTarget.width + edgeX) * 4;
+                clampedSum += clampedPx[i] + clampedPx[i + 1] + clampedPx[i + 2];
+                fadedSum += fadedPx[i] + fadedPx[i + 1] + fadedPx[i + 2];
+            }
+            const double count = static_cast<double>(kTarget.height - 128) * 3.0;
+            const double clampedMean = clampedSum / count;
+            const double fadedMean = fadedSum / count;
+            std::cout << "边缘淡出：内部最大差 " << insideMaxDiff << "，最右越界列均亮 硬拉伸="
+                      << clampedMean << " 雾化=" << fadedMean << "\n";
+            CHECK(insideMaxDiff == 0, "边缘雾化不改动源画面内部任何一个像素");
+            CHECK(clampedMean > 100.0 && fadedMean < 60.0 && fadedMean < clampedMean * 0.5,
+                  "边缘雾化把画外亮色拉伸显著暗淡进深色梦雾");
+        }
+
+        // ---- 7. 望远镜 2× 缩放（C14） ----
+        {
+            const cam::Warp identity;
+            const std::vector<uint8_t> zoomed = draw(target, &warpedTarget, &identity, false, 2.0f, 0.0f).pixels;
+            // 2× 缩放下，像素 (u, v) 的射线按 (fx*2, fy*2) 算，对应源图里离光心一半远的位置
+            const auto checkZoomPoint = [&](uint32_t tx, uint32_t ty, const char* label) {
+                const double u = (static_cast<double>(tx) + 0.5) * static_cast<double>(kWidth) / static_cast<double>(kTarget.width);
+                const double v = (static_cast<double>(ty) + 0.5) * static_cast<double>(kHeight) / static_cast<double>(kTarget.height);
+                const double su = (u - k.cx) / 2.0 + k.cx;
+                const double sv = (v - k.cy) / 2.0 + k.cy;
+                const std::array<uint8_t, 3> want = colourOf(glm::normalize(rayAt(k, su, sv)));
+                const size_t i = (static_cast<size_t>(ty) * kTarget.width + tx) * 4;
+                int diff = 0;
+                for (int c = 0; c < 3; ++c) {
+                    diff = std::max(diff, std::abs(static_cast<int>(zoomed[i + static_cast<size_t>(c)]) -
+                                                   static_cast<int>(want[static_cast<size_t>(c)])));
+                }
+                CHECK(diff <= 2, label);
+            };
+            checkZoomPoint(kTarget.width / 2, kTarget.height / 2, "望远镜 2×：中心像素不动");
+            checkZoomPoint(kTarget.width * 3 / 4, kTarget.height / 4, "望远镜 2×：右上点取自离光心一半远的位置");
+            checkZoomPoint(kTarget.width / 4, kTarget.height * 3 / 4, "望远镜 2×：左下点取自离光心一半远的位置");
         }
 
         if (g_failures == 0) {

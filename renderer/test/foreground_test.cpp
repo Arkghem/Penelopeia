@@ -293,7 +293,8 @@ int main() {
         // 画一拍并读回：上传 frame，画 beacons（可以为空），warp 非空时先重投影。前景按 camera 投影
         const auto draw = [&](const fg::Camera& camera, const std::vector<fg::Beacon>& beacons,
                               const cam::Warp* warp = nullptr, OffscreenTarget* into = nullptr,
-                              DepthTarget* depthInto = nullptr, WarpTarget* warpedInto = nullptr) {
+                              DepthTarget* depthInto = nullptr, WarpTarget* warpedInto = nullptr,
+                              float zoom = 1.0f) {
             OffscreenTarget& t = into != nullptr ? *into : target;
             DepthTarget& d = depthInto != nullptr ? *depthInto : depth;
             const uint32_t slot = drawCounter % 2;
@@ -316,6 +317,7 @@ int main() {
                 params.fy = static_cast<float>(cam::kLakeIntrinsics.fy);
                 params.cx = static_cast<float>(cam::kLakeIntrinsics.cx);
                 params.cy = static_cast<float>(cam::kLakeIntrinsics.cy);
+                params.zoom = zoom;
                 warpArg = &params;
             }
             const DepthTarget::Slot ds = d.slot(slot);
@@ -511,6 +513,47 @@ int main() {
             CHECK(shownFar * 100 <= area, "前景和重投影后的轮廓都没有画到凸包往外两像素以外");
             CHECK(hole * 100 <= area, "凸包里没有被漏掉的地方：前景把重投影后的轮廓盖住了");
             CHECK(staleHole * 2 >= count(hullA), "对照：同一个画面对相机 A 的凸包（没转过去的那个位置）有一半以上没画到，上面核的才是“对齐”");
+
+            // ---- 5b. 2× 望远镜下前景与缩放背景对齐（C14） ----
+            for (uint32_t y = 0; y < kHeight; ++y) {
+                uint8_t* row = frame.rgba.data() + static_cast<size_t>(y) * ring.rowPitch();
+                for (uint32_t x = 0; x < kWidth; ++x) {
+                    if (painted[static_cast<size_t>(y) * kWidth + x]) {
+                        row[x * 4 + 0] = 0;
+                        row[x * 4 + 1] = 255;
+                        row[x * 4 + 2] = 0;
+                    }
+                }
+            }
+            const cam::Intrinsics k2x{
+                cam::kLakeIntrinsics.fx * 2.0, cam::kLakeIntrinsics.fy * 2.0,
+                cam::kLakeIntrinsics.cx, cam::kLakeIntrinsics.cy
+            };
+            const fg::Camera fgZoom{ cam::foregroundCamera(a.c2w, w, glm::dvec3(0.0)), k2x };
+            const std::vector<uint8_t> zoomPixels = draw(fgZoom, { beacon }, &w, nullptr, nullptr, &warped, 2.0f);
+            for (uint32_t y = 0; y < kHeight; ++y) {
+                uint8_t* row = frame.rgba.data() + static_cast<size_t>(y) * ring.rowPitch();
+                for (uint32_t x = 0; x < kWidth; ++x) {
+                    if (painted[static_cast<size_t>(y) * kWidth + x]) {
+                        row[x * 4 + 0] = kBackground;
+                        row[x * 4 + 1] = kBackground;
+                        row[x * 4 + 2] = kBackground;
+                    }
+                }
+            }
+            const Mask zRed = maskOf(zoomPixels, kTarget.width, kTarget.height, isRed);
+            const Mask zGreen = maskOf(zoomPixels, kTarget.width, kTarget.height, isGreenish);
+            const Mask hull2x = hullMask(silhouette(fgZoom, beacon, kTarget.width, kTarget.height),
+                                         kTarget.width, kTarget.height);
+            const Mask near2x = dilate(dilate(hull2x, kTarget.width, kTarget.height), kTarget.width, kTarget.height);
+            const size_t area2x = count(hull2x);
+            const size_t zRedDiff = symDiff(zRed, hull2x);
+            const size_t zGreenFar = outsideOf(zGreen, near2x);
+            std::cout << "2× 望远镜对齐：凸包 " << area2x << " 像素，前景差 " << zRedDiff
+                      << "，露出两像素外的绿 " << zGreenFar << "\n";
+            CHECK(area2x > area * 2, "2× 望远镜下信标面积显著放大（部分被视口边缘裁掉仍超 2 倍）");
+            CHECK(zRedDiff * 100 <= area2x, "2× 望远镜下前景与缩放后凸包逐像素对得上");
+            CHECK(zGreenFar * 100 <= area2x, "2× 望远镜下重投影背景轮廓被前景完整盖住，无错位");
         }
 
         // ---- 6. 宽高比不同：黑边里不画 ----

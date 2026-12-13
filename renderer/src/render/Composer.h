@@ -42,7 +42,7 @@ public:
         bool uploadEnd = true;
     };
 
-    // 重投影（B4）。非空、而且这一拍有画面时，在 upload 和 composite 之间多一个 warp 通道。
+    // 重投影（B4）与望远镜（C14）。非空、而且这一拍有画面时，在 upload 和 composite 之间多一个 warp 通道。
     // 数学见 camera/Reproject.h；中间图见 render/WarpTarget.h。
     struct Warp {
         vk::Image image = nullptr;            // 中间图，大小等于目标图
@@ -54,6 +54,8 @@ public:
         float fy = 0.0f;
         float cx = 0.0f;
         float cy = 0.0f;
+        float zoom = 1.0f;                    // 望远镜放大倍率（1.0 = 原视角，2.0 = 2× 放大）
+        float edgeFadePx = 0.0f;              // 画外边缘雾化过渡宽（像素）；0 = 原样 CLAMP_TO_EDGE
     };
 
     struct Target {

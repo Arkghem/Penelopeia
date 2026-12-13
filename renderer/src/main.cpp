@@ -714,6 +714,7 @@ int run(const Args& args) {
     bool paused = false;
     bool resetRequested = false;
     bool quitRequested = false;
+    bool rightMouseHeld = false;
     float mouseDx = 0.0f;
     float mouseDy = 0.0f;
     float overlayMouseDx = 0.0f;
@@ -723,6 +724,12 @@ int run(const Args& args) {
             const auto& e = static_cast<const O5MMouseMovedEvent&>(base);
             mouseDx += e.getX();
             mouseDy += e.getY();
+        });
+        window->getEventBus().addEvent<O5MMouseButtonEvent>([&](const O5MEvent& base) {
+            const auto& e = static_cast<const O5MMouseButtonEvent&>(base);
+            if (e.getButton() == O5MMouseButtonEvent::Button_Right) {
+                rightMouseHeld = (e.getAction() == O5MMouseButtonEvent::Pressed);
+            }
         });
         window->getEventBus().addEvent<O5MKeyboardEvent>([&](const O5MEvent& base) {
             const auto& e = static_cast<const O5MKeyboardEvent&>(base);
@@ -848,11 +855,14 @@ int run(const Args& args) {
     std::vector<double> poseDeltas;      // 每个上屏的神经帧：它的位姿到玩家相机的转角
     std::vector<double> warpApplied;     // 每个重投影的拍：实际转了多少度
     uint64_t clampedTicks = 0;
-    // 重投影交给合成器的样子：这一拍的帧槽对应的中间图、旋转、内参。warp 为空时返回空指针。
+    // 望远镜（C14）当前缩放倍率：有窗口时按住右键平滑升到 2×；离屏由 --script-zoom 给
+    double currentZoom = (!window && !args.noTelescope) ? args.scriptZoom : 1.0;
+    // 重投影（B4）与望远镜（C14）交给合成器的样子。两者都不起作用时返回空指针。
     Composer::Warp composerWarp;
     const auto composerWarpOf = [&](const std::optional<cam::Warp>& warp, size_t frameSlot)
         -> const Composer::Warp* {
-        if (!warp.has_value()) {
+        const bool zooming = !args.noWarp && currentZoom > 1.001;
+        if (!warp.has_value() && !zooming) {
             return nullptr;
         }
         const WarpTarget::Slot slot = warpTargets->slot(frameSlot);
@@ -860,11 +870,13 @@ int run(const Args& args) {
         composerWarp.view = slot.view;
         composerWarp.set = slot.set;
         composerWarp.extent = warpTargets->extent();
-        composerWarp.rotation = glm::mat3(warp->rotation);
+        composerWarp.rotation = warp.has_value() ? glm::mat3(warp->rotation) : glm::mat3(1.0f);
         composerWarp.fx = static_cast<float>(intrinsics.fx);
         composerWarp.fy = static_cast<float>(intrinsics.fy);
         composerWarp.cx = static_cast<float>(intrinsics.cx);
         composerWarp.cy = static_cast<float>(intrinsics.cy);
+        composerWarp.zoom = static_cast<float>(currentZoom);
+        composerWarp.edgeFadePx = args.warpEdgeFade ? 28.0f : 0.0f;
         return &composerWarp;
     };
     // 前景的深度附件：这一拍的帧槽那一张。没有信标时合成通道不带深度附件，给空
@@ -879,8 +891,8 @@ int run(const Args& args) {
         composerDepth.extent = slot.extent;
         return &composerDepth;
     };
-    // 前景按“背景此刻对应的相机”投影（render/Foreground.h）。上屏的帧位姿未知（连上以后的第一个 chunk）、
-    // 或者它属于上一轮（按 R 以后约一秒里上屏的还是旧画面，信标已经是新一局的）时不画。
+    // 前景按“背景此刻对应的相机”投影（render/Foreground.h）。望远镜开镜时焦距同倍放大，
+    // 保证信标与缩放后的背景严丝合缝对齐。
     const auto composerForegroundOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
                                           const std::optional<uint32_t>& frameRollout,
                                           const vk::Extent2D& targetExtent) -> Composer::ForegroundLayer {
@@ -888,9 +900,15 @@ int run(const Args& args) {
             !frameRollout.has_value() || *frameRollout != camera.rollout()) {
             return Composer::ForegroundLayer{};
         }
+        const cam::Intrinsics zoomedIntrinsics{
+            intrinsics.fx * currentZoom,
+            intrinsics.fy * currentZoom,
+            intrinsics.cx,
+            intrinsics.cy,
+        };
         const fg::Camera fgCamera{
             cam::foregroundCamera(*pose.frameC2w, warp, glm::dvec3((*pose.cameraInBase)[3])),
-            intrinsics,
+            zoomedIntrinsics,
         };
         const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
         return [&foreground, fgCamera, rect, &beacons](vk::raii::CommandBuffer& cmd) {
@@ -1075,6 +1093,20 @@ int run(const Args& args) {
             }
         }
         lastHeldKeys = heldKeys;
+
+        // 望远镜（C14）：按住右键平滑切到 2×，同时按倍率压低鼠标灵敏度便于瞄准
+        const double targetZoom = args.noTelescope
+            ? 1.0
+            : (window ? (rightMouseHeld ? 2.0 : 1.0) : args.scriptZoom);
+        currentZoom += (targetZoom - currentZoom) * std::min(1.0, tickSeconds / 0.06);
+        if (std::abs(currentZoom - targetZoom) < 1e-3) {
+            currentZoom = targetZoom;
+        }
+        if (window && currentZoom > 1.001) {
+            const float invZoom = 1.0f / static_cast<float>(currentZoom);
+            mouseDx *= invZoom;
+            mouseDy *= invZoom;
+        }
 
         // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
         camera.update(now, heldKeys, mouseDx, mouseDy);

@@ -37,10 +37,11 @@ void main() {
 }
 )GLSL";
 
-// 重投影（数学见 camera/Reproject.h）：输出像素 → 玩家相机里的射线 → 帧相机里的射线 → 取自神经帧的位置。
-// 视口就是保持宽高比的那个矩形，vUV 是矩形里的位置，乘上神经帧的宽高就是帧坐标系里的像素，
-// 那里像素中心在 +0.5，所以连续坐标 u 对应的纹理坐标是 u/宽（不是 (u − 0.5)/宽：那会挪半个像素）。
-// 取自神经帧外面的像素由采样器夹到边缘；alpha 写“在不在神经帧里面”。
+// 重投影（数学见 camera/Reproject.h）与望远镜（C14）：输出像素 → 玩家相机里的射线（焦距乘以 zoom）
+// → 帧相机里的射线 → 取自神经帧的位置。视口就是保持宽高比的那个矩形，vUV 是矩形里的位置，乘上神经帧的
+// 宽高就是帧坐标系里的像素，那里像素中心在 +0.5，所以连续坐标 u 对应的纹理坐标是 u/宽（不是 (u − 0.5)/宽）。
+// params.y > 0 时，越出源图边界的像素做切向 4 点柔化并平滑暗淡进深色“梦雾”，替代刺眼硬拉伸；
+// params.y == 0 时原样 CLAMP_TO_EDGE（给 warp_test 和 --warp-edge clamp 对照用）。alpha 始终写有效位 inside。
 const char* kWarpFrag = R"GLSL(
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D uFrame;
@@ -52,29 +53,51 @@ layout(push_constant) uniform WarpPush {
     vec4 c2;
     vec4 k;      // fx fy cx cy，神经帧的像素单位；像素中心在 +0.5
     vec4 size;   // 神经帧的宽、高
+    vec4 params; // x: zoom（>= 1），y: edgeFadePx（0 = 硬拉伸，>0 = 梦雾过渡宽）
 } pc;
 void main() {
     vec2 p = vUV * pc.size.xy;
-    vec3 ray = vec3((p - pc.k.zw) / pc.k.xy, 1.0);
+    float zoom = max(pc.params.x, 1.0);
+    vec3 ray = vec3((p - pc.k.zw) / (pc.k.xy * zoom), 1.0);
     vec3 inFrame = mat3(pc.c0.xyz, pc.c1.xyz, pc.c2.xyz) * ray;
     // 射线落在帧相机的背后时没有来源：给它一个画面外面的坐标
     bool front = inFrame.z > 0.0;
     vec2 src = front ? pc.k.xy * inFrame.xy / inFrame.z + pc.k.zw : vec2(-1.0);
-    vec3 color = texture(uFrame, src / pc.size.xy).rgb;
+    vec2 uv = src / pc.size.xy;
+    vec3 color = texture(uFrame, uv).rgb;
     float inside = step(0.0, src.x) * step(src.x, pc.size.x) * step(0.0, src.y) * step(src.y, pc.size.y);
+    if (pc.params.y > 0.0 && inside < 0.5) {
+        vec2 over = max(max(-src, src - pc.size.xy), vec2(0.0));
+        float outDist = front ? length(over) : pc.params.y * 2.5;
+        vec2 halfTexel = vec2(0.5) / pc.size.xy;
+        vec2 clampedUv = clamp(uv, halfTexel, vec2(1.0) - halfTexel);
+        float spread = min(outDist * 0.25 + 3.0, 18.0);
+        vec2 stepUv = vec2(spread) / pc.size.xy;
+        vec3 soft = 0.25 * (
+            texture(uFrame, clamp(clampedUv + vec2(0.0,  stepUv.y), halfTexel, vec2(1.0) - halfTexel)).rgb +
+            texture(uFrame, clamp(clampedUv + vec2(0.0, -stepUv.y), halfTexel, vec2(1.0) - halfTexel)).rgb +
+            texture(uFrame, clamp(clampedUv + vec2( stepUv.x, 0.0), halfTexel, vec2(1.0) - halfTexel)).rgb +
+            texture(uFrame, clamp(clampedUv + vec2(-stepUv.x, 0.0), halfTexel, vec2(1.0) - halfTexel)).rgb
+        );
+        float fade = smoothstep(0.0, pc.params.y, outDist);
+        float deepFade = smoothstep(0.0, pc.params.y * 2.2, outDist);
+        vec3 fog = vec3(0.012, 0.016, 0.024);
+        color = mix(mix(color, soft, fade), fog, 0.35 * fade + 0.60 * deepFade);
+    }
     outColor = vec4(color, inside);
 }
 )GLSL";
 
-// push constant：五个 vec4。不用 mat3，std140 和 std430 的排法就吵不起来。
+// push constant：六个 vec4（96 字节 <= 规范保证的 128 字节下限）。不用 mat3，std140 和 std430 的排法就吵不起来。
 struct WarpPush {
     glm::vec4 c0{ 1.0f, 0.0f, 0.0f, 0.0f };
     glm::vec4 c1{ 0.0f, 1.0f, 0.0f, 0.0f };
     glm::vec4 c2{ 0.0f, 0.0f, 1.0f, 0.0f };
     glm::vec4 k{ 1.0f, 1.0f, 0.0f, 0.0f };
     glm::vec4 size{ 1.0f, 1.0f, 0.0f, 0.0f };
+    glm::vec4 params{ 1.0f, 0.0f, 0.0f, 0.0f };
 };
-static_assert(sizeof(WarpPush) == 80);
+static_assert(sizeof(WarpPush) == 96);
 
 O5MPipelineSpec makePipelineSpec(vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
                                  const std::vector<vk::PushConstantRange>& pushConstants, bool withDepth) {
@@ -258,6 +281,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             glm::vec4(warp->rotation[2], 0.0f),
             glm::vec4(warp->fx, warp->fy, warp->cx, warp->cy),
             glm::vec4(static_cast<float>(ring.extent().width), static_cast<float>(ring.extent().height), 0.0f, 0.0f),
+            glm::vec4(std::max(warp->zoom, 1.0f), std::max(warp->edgeFadePx, 0.0f), 0.0f, 0.0f),
         };
         graph.addGraphicPass("warp",
             [&frameInfo, &warpedInfo](O5MPassBuilder& b) {

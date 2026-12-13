@@ -32,10 +32,13 @@ struct Args {
     std::string metricsDir;          // 空：不写指标
     bool poses = false;              // 发客户端相机算出的 4 个相对位姿；连上后先发一次重开。默认不发
     bool scriptKeys = false;         // 没有窗口时照 lingbot play 的脚本点按 W
-    // 重投影（B4）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
+    // 重投影（B4）与望远镜（C14）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
     bool noWarp = false;             // 不做重投影
     bool noPoseLerp = false;         // 不按视频帧插值位姿：隐帧的 4 帧都用隐帧自己的位姿（C15 的对照）
     double warpMaxDeg = 10.0;        // 一拍最多转这么多度，要转的更多时只转这么多。C16：从 15 压到 10，窗口里 [ 和 ] 能现场调
+    bool warpEdgeFade = true;        // --warp-edge fade|clamp：画外区域雾化淡出（默认）或原样硬拉伸（对照）
+    bool noTelescope = false;        // --no-telescope：关掉右键 2× 望远镜（C14）
+    double scriptZoom = 1.0;         // --script-zoom 倍率：离屏测试望远镜缩放，默认 1.0（不缩放）
     bool hasIntrinsics = false;      // --intrinsics 给了针孔内参；不给用引擎 lake 场景的
     double fx = 0.0;                 // 内参，按 832x464 的像素单位
     double fy = 0.0;

@@ -42,9 +42,13 @@ const char* kUsage =
     "  --no-warp            不做重投影；开着 --poses 时默认做\n"
     "  --no-pose-lerp       不按视频帧插值位姿：一个隐帧的 4 帧都当成在隐帧自己的位姿上（C15 以前的做法，\n"
     "                      对照用）；默认把第 j 张记在从上一个隐帧走到这一个的 (j+1)/4 处\n"
-    "  --warp-max-deg 度    重投影一拍最多转这么多度，要转的更多时只转这么多，默认 10。转出画面的那一条是拉伸\n"
-    "                      的条纹，压低它条纹少、这段延迟里画面欠转得多（data/metrics/2026-12-14_C16_warp_clamp/）；\n"
+    "  --warp-max-deg 度    重投影一拍最多转这么多度，要转的更多时只转这么多，默认 10。转出画面的那一条默认做梦雾\n"
+    "                      柔化淡出，压低上限或切 --warp-edge clamp 可对比（data/metrics/2026-12-14_C16_warp_clamp/）；\n"
     "                      有窗口时按 [ 和 ] 现场减、加 1 度\n"
+    "  --warp-edge fade|clamp\n"
+    "                      画外边缘处理：fade 柔和雾化淡出（默认），clamp 原样硬拉伸（对照与 C16 回归）\n"
+    "  --no-telescope       关掉按住右键的 2× 望远镜（C14）\n"
+    "  --script-zoom 倍率   离屏测试望远镜缩放倍率（1.0 到 4.0），默认 1.0\n"
     "  --script-look 度[,度]\n"
     "                      没有窗口时把相机转到这个朝向（偏航[,俯仰]，度）：第一个神经帧之后 0.1 秒开始，\n"
     "                      每拍 0.75 度（方向键在 60 Hz 下一拍的量），到了就不再动\n"
@@ -226,6 +230,15 @@ Args parseArgs(int argc, char** argv) {
             args.noPoseLerp = true;
         } else if (const auto v = valueOf(arg, "warp-max-deg", i, argc, argv)) {
             args.warpMaxDeg = real(*v, "warp-max-deg", 0.1, 90.0);
+        } else if (const auto v = valueOf(arg, "warp-edge", i, argc, argv)) {
+            if (*v != "fade" && *v != "clamp") {
+                bad("warp-edge", "只能是 fade 或 clamp");
+            }
+            args.warpEdgeFade = (*v == "fade");
+        } else if (arg == "--no-telescope") {
+            args.noTelescope = true;
+        } else if (const auto v = valueOf(arg, "script-zoom", i, argc, argv)) {
+            args.scriptZoom = real(*v, "script-zoom", 1.0, 4.0);
         } else if (const auto v = valueOf(arg, "script-look", i, argc, argv)) {
             const size_t comma = v->find(',');
             args.scriptYawDeg = real(v->substr(0, comma), "script-look", -180.0, 180.0);
