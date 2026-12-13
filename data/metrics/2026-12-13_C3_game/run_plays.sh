@@ -49,9 +49,34 @@ run() {
     local out="$OUT/$name.txt" status=0
     "$RENDERER" --port "$PORT" "${GAME[@]}" "$@" --session "C3_$name" --metrics-dir "$OUT/$name" > "$out" 2>&1 || status=$?
     echo "renderer exit $status" >> "$out"
+    # 逐帧的 CSV 太大，不进 git。留下欠载重复的段（从第一拍起几秒开始、到几秒、几拍），写成 underruns.txt
+    python3 - "$OUT/$name" <<'EOF2' > "$OUT/$name/underruns.txt"
+import csv, os, sys
+rows = list(csv.DictReader(open(os.path.join(sys.argv[1], "client_frames.csv"), newline="")))
+t0 = int(rows[0]["t_submit_ns"])
+groups = []
+for r in rows:
+    if r["repeated"] != "1":
+        continue
+    t = (int(r["t_submit_ns"]) - t0) / 1e9
+    if groups and t - groups[-1][1] < 0.5:
+        groups[-1][1] = t
+        groups[-1][2] += 1
+    else:
+        groups.append([t, t, 1])
+print("起秒 止秒 拍数")
+for a, b, c in groups:
+    print(f"{a:.2f} {b:.2f} {c}")
+EOF2
     rm -f "$OUT/$name/client_frames.csv" "$OUT/$name/engine_chunks.csv"
+    # 节拍取会话 CSV 里预热以后的 fps_mean（表里写的就是它）。退出汇总里的“平均”把第一拍之前的那十几毫秒算在
+    # 分母里，几秒钟的短运行会读成 59.9，机器空着时也是
     local fps
-    fps=$(grep -o '平均 [0-9.]* 帧/秒' "$out" | head -1 | cut -d' ' -f2)
+    fps=$(python3 -c 'import csv,sys; print(list(csv.DictReader(open(sys.argv[1], newline="")))[0]["fps_mean"])' \
+        "$OUT/$name/client_session.csv" 2>/dev/null) || fps=""
+    if [ -z "$fps" ]; then
+        fps=$(grep -o '平均 [0-9.]* 帧/秒' "$out" | head -1 | cut -d' ' -f2)
+    fi
     if [ "$fps" != "60.0" ]; then
         BUSY=1
         echo "节拍 $fps 帧/秒：不是 60.0，机器不空，这一遍的节拍和欠载不要读" >> "$out"
@@ -59,7 +84,7 @@ run() {
     printf '%s: ' "$name"
     grep -h '^游戏：最后\|^游戏：第 .* 局开始' "$out" | sed 's/游戏：最后的一局/结局/; s/，信标在地图上.*//' | tr '\n' ' '
     grep -h '^渲染：' "$out" | sed 's/渲染：//' | tr '\n' ' '
-    echo
+    printf '欠载重复的段（起 止 拍）：%s\n' "$(tail -n +2 "$OUT/$name/underruns.txt" | tr '\n' ';')"
     [ "$status" -eq 0 ] || { echo "渲染器退出码 $status，见 $out"; exit 1; }
 }
 

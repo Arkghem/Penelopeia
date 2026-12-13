@@ -644,15 +644,20 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
     const ImVec2 home = toScreen(0.0, 0.0);
     dl->AddCircleFilled(home, 3.5f, IM_COL32(12, 16, 22, 255));
     dl->AddCircle(home, 4.5f, kWhite, 0, 2.0f);
+    // 已定位的信标：绿点带编号。编号等裁剪矩形撤了再写，贴着地图边的也不被切掉，写的时候夹在地图里
     static const char* kBeacons[6] = { "A", "B", "C", "D", "E", "F" };
     static const char* kBeaconsCjk[6] = { "甲", "乙", "丙", "丁", "戊", "己" };
+    std::array<ImVec2, 16> fixedAt{};
+    size_t fixedCount = 0;
     for (size_t i = 0; i < o.beacons.size(); ++i) {
         if (!o.beacons[i].fixed) {
             continue;
         }
         const ImVec2 at = toScreen(o.beacons[i].mapX, o.beacons[i].mapZ);
         dl->AddCircleFilled(at, 4.0f, kGreen);
-        dl->AddText(ImVec2(at.x + 6.0f, at.y - 7.0f), kGreen, i < 6 ? (cjk ? kBeaconsCjk[i] : kBeacons[i]) : "+");
+        if (fixedCount < fixedAt.size()) {
+            fixedAt[fixedCount++] = at;
+        }
     }
     const float rad = static_cast<float>(o.headingDeg) * kPi / 180.0f;
     const ImVec2 dir(std::sin(rad), -std::cos(rad));
@@ -662,6 +667,17 @@ void Hud::drawGamePanel(const HudData& data, float displayWidth) {
                           ImVec2(back.x + dir.y * 4.5f, back.y - dir.x * 4.5f), kWhite);
     dl->PopClipRect();
     dl->AddRect(m0, m1, kBorder, 3.0f);
+    for (size_t i = 0; i < fixedCount; ++i) {
+        // 点在地图里面的才写编号；点已经出了地图的不写，不然字浮在画面上
+        const ImVec2 at = fixedAt[i];
+        if (at.x < m0.x + 4.0f || at.x > m1.x - 4.0f || at.y < m0.y + 4.0f || at.y > m1.y - 4.0f) {
+            continue;
+        }
+        const char* text = i < 6 ? (cjk ? kBeaconsCjk[i] : kBeacons[i]) : "+";
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        dl->AddText(ImVec2(std::clamp(at.x + 7.0f, m0.x + 3.0f, m1.x - size.x - 3.0f),
+                           std::clamp(at.y - 7.0f, m0.y + 2.0f, m1.y - size.y - 2.0f)), kGreen, text);
+    }
     dl->AddText(ImVec2(cx - 4.0f, m0.y + 3.0f), kDim, cjk ? "北" : "N");
     // 比例尺：10 u
     dl->AddLine(ImVec2(m1.x - 6.0f - 10.0f * kScale, m1.y - 8.0f), ImVec2(m1.x - 6.0f, m1.y - 8.0f), kDim, 1.0f);
