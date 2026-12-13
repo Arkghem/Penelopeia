@@ -765,20 +765,23 @@ void Hud::drawGameOverlay(const HudData& data, float displayWidth, float display
         if (sub2 != nullptr) {
             h += gap + s2Size.y;
         }
-        const ImVec2 p0(cx - w * 0.5f, centerY - h * 0.5f);
-        const ImVec2 p1(cx + w * 0.5f, centerY + h * 0.5f);
+        // 避免窄窗口（832 pt）下居中卡片碰到右上角的 224 pt 仪器面板：右边界最多到面板左缘留 16 pt
+        const float maxRight = displayWidth - 248.0f;
+        const float cardCx = (cx + w * 0.5f > maxRight && maxRight > w + 16.0f) ? (maxRight - w * 0.5f) : cx;
+        const ImVec2 p0(cardCx - w * 0.5f, centerY - h * 0.5f);
+        const ImVec2 p1(cardCx + w * 0.5f, centerY + h * 0.5f);
         dl->AddRectFilled(p0, p1, kCardBg, 6.0f);
         dl->AddRect(p0, p1, kCardBorder, 6.0f, 0, 1.0f);
         dl->AddRectFilled(ImVec2(p0.x + 1.0f, p0.y + 1.0f), ImVec2(p1.x - 1.0f, p0.y + 4.0f), accent, 4.0f);
         float y = p0.y + padY + 2.0f;
-        dl->AddText(ImVec2(cx - tSize.x * 0.5f, y), titleColor, title);
+        dl->AddText(ImVec2(cardCx - tSize.x * 0.5f, y), titleColor, title);
         y += tSize.y + gap;
         if (sub1 != nullptr) {
-            dl->AddText(ImVec2(cx - s1Size.x * 0.5f, y), kText, sub1);
+            dl->AddText(ImVec2(cardCx - s1Size.x * 0.5f, y), kText, sub1);
             y += s1Size.y + gap;
         }
         if (sub2 != nullptr) {
-            dl->AddText(ImVec2(cx - s2Size.x * 0.5f, y), kDim, sub2);
+            dl->AddText(ImVec2(cardCx - s2Size.x * 0.5f, y), kDim, sub2);
         }
     };
 
@@ -845,7 +848,8 @@ void Hud::drawGameOverlay(const HudData& data, float displayWidth, float display
             char zoomTag[32];
             std::snprintf(zoomTag, sizeof(zoomTag), cjk ? "望远镜 %.1fx" : "SCOPE %.1fx", data.telescopeZoom);
             const ImVec2 zs = ImGui::CalcTextSize(zoomTag);
-            const ImVec2 zp(cx - zs.x * 0.5f, std::min(displayHeight - 28.0f, cy + scopePx - 24.0f));
+            // 放在目镜圆内下半部，避开底部开局引导条
+            const ImVec2 zp(cx - zs.x * 0.5f, std::min(displayHeight - 66.0f, cy + scopePx * 0.72f));
             dl->AddRectFilled(ImVec2(zp.x - 6.0f, zp.y - 2.0f), ImVec2(zp.x + zs.x + 6.0f, zp.y + zs.y + 2.0f),
                               IM_COL32(12, 16, 22, 190), 3.0f);
             dl->AddText(zp, kCyan, zoomTag);
