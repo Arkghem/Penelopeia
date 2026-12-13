@@ -126,7 +126,7 @@ brew install cmake ninja glfw glm jpeg-turbo
 ```bash
 cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build renderer/build
-ctest --test-dir renderer/build --output-on-failure   # 10 个，其中 GPU 时间戳、重投影和前景三个要显卡
+ctest --test-dir renderer/build --output-on-failure   # 11 个，其中 GPU 时间戳、重投影和前景三个要显卡
 python3 -m unittest discover -s mock -v               # 62 条：协议、假桥接、桥接、相机对拍、引擎补丁
 ```
 

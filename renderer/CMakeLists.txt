@@ -86,6 +86,15 @@ target_include_directories(penelopeia_camera PUBLIC src)
 target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)
 target_compile_options(penelopeia_camera PRIVATE -Wall -Wextra)
 
+# 游戏状态（C3）：信标的布局、信号、显形、定位、计时、胜负、轨迹。纯数学，不开窗口，不依赖 Vulkan。
+# 关掉乘加合并：布局只用乘、加和比较，关了以后同一个种子在 Mac 和 Linux 上摆出来逐位相同（game_test 钉着一个）。
+add_library(penelopeia_game STATIC
+    src/game/Game.cpp
+)
+target_include_directories(penelopeia_game PUBLIC src)
+target_link_libraries(penelopeia_game PUBLIC glm::glm)
+target_compile_options(penelopeia_game PRIVATE -Wall -Wextra -ffp-contract=off)
+
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
@@ -188,6 +197,12 @@ target_include_directories(penelopeia_foreground_test PRIVATE src)
 target_link_libraries(penelopeia_foreground_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_foreground_test PRIVATE -Wall -Wextra)
 add_test(NAME foreground COMMAND penelopeia_foreground_test)
+
+# 游戏状态的单元测试（C3）：布局、信号、显形、定位、胜负、轨迹、重放、坐标换算。时间、位置和按键由测试给
+add_executable(penelopeia_game_test test/game_test.cpp)
+target_link_libraries(penelopeia_game_test PRIVATE penelopeia_game)
+target_compile_options(penelopeia_game_test PRIVATE -Wall -Wextra)
+add_test(NAME game COMMAND penelopeia_game_test)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)
