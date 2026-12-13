@@ -134,6 +134,10 @@ glm::dmat4 boundPose(const glm::dmat4& relative, double maxDeg = kSlotMaxDeg);
 // 一个 c2w 旋转的朝向。只有没有滚转的旋转才和 (yaw, pitch) 一一对应，这里的相机都是。
 Look lookOf(const glm::dmat4& c2w);
 
+// 两个没有滚转的位姿之间的一个：偏航、俯仰、位置都按 t 线性（偏航走短的那一边），t 是 0 给回 a、是 1 给回 b。
+// ClientCamera 在两个时刻之间的轨迹就是这样走的，所以匀速转向时它就是中间那一刻的相机。
+glm::dmat4 blendPoses(const glm::dmat4& a, const glm::dmat4& b, double t);
+
 // 两个 c2w 之间的转角（度）：a⁻¹·b 的旋转部分转了多少。
 double rotationBetweenDeg(const glm::dmat4& a, const glm::dmat4& b);
 

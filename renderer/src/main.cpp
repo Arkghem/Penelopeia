@@ -449,6 +449,11 @@ Metrics::Pose metricsPose(const cam::PoseView& v, const std::optional<cam::Warp>
         p.frameY = v.framePos.y;
         p.frameZ = v.framePos.z;
         p.deltaDeg = v.deltaDeg;
+        if (v.latent.has_value()) {
+            p.latentYawDeg = v.latent->yawDeg;
+            p.latentPitchDeg = v.latent->pitchDeg;
+        }
+        p.frameProgress = v.frameProgress;
     }
     p.warped = warp.has_value();
     if (warp.has_value()) {
@@ -496,9 +501,11 @@ int run(const Args& args) {
         args.hasIntrinsics ? cam::Intrinsics{ args.fx, args.fy, args.cx, args.cy } : cam::kLakeIntrinsics,
         hello.width, hello.height);
     const cam::ReprojectConfig reprojectConfig{ .maxDeg = args.warpMaxDeg };
-    printf("重投影：%s，一拍最多转 %.1f 度；内参（%u x %u 的像素）fx %.3f fy %.3f cx %.3f cy %.3f，%s\n",
+    printf("重投影：%s，一拍最多转 %.1f 度；帧的位姿%s；内参（%u x %u 的像素）fx %.3f fy %.3f cx %.3f cy %.3f，%s\n",
            !args.poses ? "关（帧的位姿要开 --poses 才有）" : (args.noWarp ? "关（--no-warp）" : "开"),
-           args.warpMaxDeg, hello.width, hello.height,
+           args.warpMaxDeg,
+           args.noPoseLerp ? "按隐帧记（--no-pose-lerp）" : "按视频帧插值（第 j 张在 (j+1)/4 处）",
+           hello.width, hello.height,
            intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy,
            args.hasIntrinsics ? "来自 --intrinsics" : "取自引擎的 lake 场景");
 
@@ -733,6 +740,7 @@ int run(const Args& args) {
     // 窗口从上一个被引擎消费的窗口的末尾开始，末尾由 ACK 回显的 applied_t_client 告诉我们。
     cam::ClientCamera camera;
     cam::EngineTrack track;
+    track.setFrameLerp(!args.noPoseLerp);     // C15：按视频帧插值位姿，--no-pose-lerp 关掉
     int64_t appliedStartNs = 0;      // 0：还没有窗口被消费过，从相机历史的最开头算
     bool sendReset = args.poses;     // --poses：连上后先发一次重开，让引擎相机回到起点
     bool scriptStarted = false;

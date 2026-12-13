@@ -312,7 +312,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "cam_yaw_deg,cam_pitch_deg,cam_x,cam_y,cam_z,"
                "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg,"
                "gpu_upload_ms,gpu_composite_ms,gpu_frame_ms,"
-               "warp_applied_deg,warp_clamped,gpu_warp_ms\n";
+               "warp_applied_deg,warp_clamped,gpu_warp_ms,"
+               "latent_yaw_deg,latent_pitch_deg,frame_t\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -358,6 +359,10 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             out << ',' << r.pose.warpAppliedDeg << ',' << (r.pose.warpClamped ? 1 : 0) << ',';
             if (r.hasGpu && r.gpu.hasWarp) {
                 out << r.gpu.warpMs;
+            }
+            // 隐帧自己的位姿和这一帧在隐帧里的位置（按视频帧插值，C15）。帧的位姿未知时留空
+            if (r.pose.hasFrame) {
+                out << ',' << r.pose.latentYawDeg << ',' << r.pose.latentPitchDeg << ',' << r.pose.frameProgress;
             }
             out << '\n';
         }

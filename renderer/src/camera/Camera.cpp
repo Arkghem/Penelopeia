@@ -239,6 +239,21 @@ Look lookOf(const glm::dmat4& c2w) {
                  glm::degrees(std::asin(std::clamp(forward.y, -1.0, 1.0))) };
 }
 
+glm::dmat4 blendPoses(const glm::dmat4& a, const glm::dmat4& b, double t) {
+    if (t <= 0.0) {
+        return a;
+    }
+    if (t >= 1.0) {
+        return b;
+    }
+    const Look from = lookOf(a);
+    const Look to = lookOf(b);
+    const double yaw = from.yawDeg + wrap180(to.yawDeg - from.yawDeg) * t;
+    const double pitch = from.pitchDeg + (to.pitchDeg - from.pitchDeg) * t;
+    return compose(yaw, pitch, glm::mix(glm::dvec3(a[3]), glm::dvec3(b[3]), t));
+}
+
+
 double rotationDeg(const glm::dmat3& r) {
     // 不能用迹算：(tr − 1)/2 = cos θ 里，迹偏离 3 的量是转角的平方，矩阵元带着 ε 的噪声时会算出 √ε 大小的
     // 假转角。帧的位姿是 float32 的相对位姿乘出来的，矩阵元的噪声是 10⁻⁷，迹的公式把它放大成 0.02 度

@@ -14,6 +14,13 @@ int slotOfFrame(uint16_t idx, bool first) {
     return idx < 16 ? idx / 4 : -1;
 }
 
+int frameInSlot(uint16_t idx, bool first) {
+    if (first) {
+        return idx == 0 ? kSlots - 1 : (idx <= 12 ? (idx - 1) % 4 : -1);
+    }
+    return idx < 16 ? idx % 4 : -1;
+}
+
 namespace {
 
 // 协议里的位姿是 16 个 float，行主序。
@@ -47,10 +54,12 @@ void EngineTrack::applyAck(const wire::Ack& ack) {
     glm::dmat4 p = m_base;
     if (c.known) {
         for (int i = 0; i < kSlots; ++i) {
+            c.before[static_cast<size_t>(i)] = p;
             p = p * matOf(ack.poses.data() + static_cast<size_t>(i) * 16);
             c.after[static_cast<size_t>(i)] = p;
         }
     } else {
+        c.before.fill(p);
         c.after.fill(p);
     }
     // 中间有一个 chunk 没带回显，它之后相机的位置就不知道了，直到下一轮从头开始
@@ -78,6 +87,26 @@ std::optional<glm::dmat4> EngineTrack::poseOf(uint32_t chunk, uint16_t idx) cons
     return it->second.after[static_cast<size_t>(slot)];
 }
 
+std::optional<glm::dmat4> EngineTrack::poseOfFrame(uint32_t chunk, uint16_t idx, double* progress) const {
+    const auto it = m_chunks.find(chunk);
+    if (it == m_chunks.end() || !it->second.known) {
+        return std::nullopt;
+    }
+    const Chunk& c = it->second;
+    const int slot = slotOfFrame(idx, c.first);
+    const int frame = frameInSlot(idx, c.first);
+    if (slot < 0 || frame < 0) {
+        return std::nullopt;
+    }
+    const size_t i = static_cast<size_t>(slot);
+    const double t = m_lerp ? kFrameProgress[static_cast<size_t>(frame)] : 1.0;
+    if (progress != nullptr) {
+        *progress = t;
+    }
+    // 隐帧自己的位姿（t 是 1）原样给回：关着插值时和以前逐位相同
+    return blendPoses(c.before[i], c.after[i], t);
+}
+
 std::optional<uint32_t> EngineTrack::rolloutOf(uint32_t chunk) const {
     const auto it = m_chunks.find(chunk);
     if (it == m_chunks.end()) {
@@ -90,11 +119,15 @@ PoseView poseView(const ClientCamera& camera, const EngineTrack& track, uint32_t
     PoseView v;
     v.camera = camera.look();
     v.cameraPos = camera.position();
-    const std::optional<glm::dmat4> pose = track.poseOf(chunk, idx);
+    const std::optional<glm::dmat4> latent = track.poseOf(chunk, idx);
+    double progress = 1.0;
+    const std::optional<glm::dmat4> pose = track.poseOfFrame(chunk, idx, &progress);
     const std::optional<uint32_t> rollout = track.rolloutOf(chunk);
-    if (pose.has_value() && rollout.has_value()) {
+    if (pose.has_value() && latent.has_value() && rollout.has_value()) {
         v.frame = lookOf(*pose);
         v.framePos = glm::dvec3((*pose)[3]);
+        v.latent = lookOf(*latent);
+        v.frameProgress = progress;
         // 这一帧可能来自上一轮：相机要先换回那一轮的基准
         const glm::dmat4 cameraInBase = camera.poseInBase(*rollout);
         v.deltaDeg = rotationBetweenDeg(*pose, cameraInBase);

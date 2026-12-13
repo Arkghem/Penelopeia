@@ -40,6 +40,8 @@ const char* kUsage =
     "  --poses              发客户端相机算出的位姿（连上后先发一次重开）；默认不发，位姿由云端算\n"
     "  --script-keys        没有窗口时照 lingbot play 的脚本点按 W：从第一个神经帧起，每 2.5 秒按 0.4 秒\n"
     "  --no-warp            不做重投影；开着 --poses 时默认做\n"
+    "  --no-pose-lerp       不按视频帧插值位姿：一个隐帧的 4 帧都当成在隐帧自己的位姿上（C15 以前的做法，\n"
+    "                      对照用）；默认把第 j 张记在从上一个隐帧走到这一个的 (j+1)/4 处\n"
     "  --warp-max-deg 度    重投影一拍最多转这么多度，要转的更多时只转这么多，默认 15\n"
     "  --script-look 度[,度]\n"
     "                      没有窗口时把相机转到这个朝向（偏航[,俯仰]，度）：第一个神经帧之后 0.1 秒开始，\n"
@@ -218,6 +220,8 @@ Args parseArgs(int argc, char** argv) {
             args.scriptKeys = true;
         } else if (arg == "--no-warp") {
             args.noWarp = true;
+        } else if (arg == "--no-pose-lerp") {
+            args.noPoseLerp = true;
         } else if (const auto v = valueOf(arg, "warp-max-deg", i, argc, argv)) {
             args.warpMaxDeg = real(*v, "warp-max-deg", 0.1, 90.0);
         } else if (const auto v = valueOf(arg, "script-look", i, argc, argv)) {

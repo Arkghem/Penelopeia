@@ -31,7 +31,9 @@ public:
         std::string clientBuild = "unknown";
     };
 
-    // 玩家此刻的相机，和上屏的这一帧生成时的相机（见 SCHEMA.md 的 client_frames.csv）。
+    // 玩家此刻的相机，和记在上屏的这一帧上的相机（见 SCHEMA.md 的 client_frames.csv）。帧的那一组是按视频帧
+    // 插值以后的（camera/EngineTrack.h 的 poseOfFrame），latent 是它所属隐帧自己的位姿，frameProgress 是
+    // 这一组里的第几张（kFrameProgress 的一格；关着插值时是 1）。
     // 帧的位姿来自 ACK 的回显：渲染器不开 --poses 时 hasFrame 为 false，那几列留空。
     struct Pose {
         double camYawDeg = 0.0;
@@ -46,6 +48,9 @@ public:
         double frameY = 0.0;
         double frameZ = 0.0;
         double deltaDeg = 0.0;
+        double latentYawDeg = 0.0;
+        double latentPitchDeg = 0.0;
+        double frameProgress = 1.0;
         // 重投影（B4）：这一拍有没有按玩家相机把画面转过去。没转的拍上后两项是 0（没转、没钳）。
         bool warped = false;
         double warpAppliedDeg = 0.0;    // 实际转了多少度

@@ -34,6 +34,7 @@ struct Args {
     bool scriptKeys = false;         // 没有窗口时照 lingbot play 的脚本点按 W
     // 重投影（B4）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
     bool noWarp = false;             // 不做重投影
+    bool noPoseLerp = false;         // 不按视频帧插值位姿：隐帧的 4 帧都用隐帧自己的位姿（C15 的对照）
     double warpMaxDeg = 15.0;        // 一拍最多转这么多度，要转的更多时只转这么多
     bool hasIntrinsics = false;      // --intrinsics 给了针孔内参；不给用引擎 lake 场景的
     double fx = 0.0;                 // 内参，按 832x464 的像素单位

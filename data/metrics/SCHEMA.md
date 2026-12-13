@@ -25,18 +25,22 @@
 | `clock_offset_ns` | 当时采用的时钟偏移，云端时钟减 Mac 时钟 |
 | `cam_yaw_deg`、`cam_pitch_deg` | 玩家此刻的相机朝向，客户端相机算的。yaw 绕世界的竖直轴，正值向右；pitch 正值向下。B2 起有 |
 | `cam_x`、`cam_y`、`cam_z` | 玩家此刻的相机位置，在当前这一轮生成的基准里（一轮开始时是原点，y 向下）。单位是引擎的平移单位：全速走一个隐帧是 1，也就是每秒 4 |
-| `frame_yaw_deg`、`frame_pitch_deg`、`frame_x`、`frame_y`、`frame_z` | 上屏的这一帧生成时引擎相机的朝向和位置，来自 ACK 回显的位姿，在它所属那一轮的基准里。渲染器不开 `--poses` 时云端不回显，留空 |
+| `frame_yaw_deg`、`frame_pitch_deg`、`frame_x`、`frame_y`、`frame_z` | 记在上屏的这一帧上的相机朝向和位置，在它所属那一轮的基准里，重投影按它算。它来自 ACK 回显的位姿：C15（12 月 14 日）起一个隐帧的 4 张视频帧各记一个，第 j 张在从上一个隐帧的位姿走到这一个的 (j+1)/4 处（`--no-pose-lerp` 时 4 张都用隐帧自己的位姿，C15 以前的文件也是这样）。渲染器不开 `--poses` 时云端不回显，留空 |
 | `pose_delta_deg` | 上屏的这一帧的位姿到玩家此刻相机的转角，两者先放到同一套基准里再比。它就是重投影要盖住的角度。帧的位姿未知时留空 |
 | `gpu_upload_ms`、`gpu_composite_ms`、`gpu_frame_ms` | 这一拍 GPU 的时间，来自命令缓冲里的时间戳（`renderer/src/render/GpuTimer.h`）。上传：神经帧从上传缓冲搬进纹理，只在这一拍换了神经帧时有。合成：重投影之后（这一拍不重投影就是上传之后）到这一拍结束，包括 HUD。帧：命令缓冲的第一个标记到最后一个标记，也就是 GPU 花在这一拍命令上的时间，不含等垂直同步和呈现，和 CPU 侧的帧间隔（约 16.7 毫秒）不是一回事。A9 起有 |
 | `warp_applied_deg` | 这一拍重投影实际转了多少度。没重投影的拍上是 0 |
 | `warp_clamped` | 1 表示要转的比上限（`--warp-max-deg`）多，只转了上限。没重投影的拍上是 0 |
 | `gpu_warp_ms` | 重投影通道在 GPU 上的时间，只在重投影的拍上有；运行时不支持时间戳查询时留空。B4 起有 |
+| `latent_yaw_deg`、`latent_pitch_deg` | 上屏的这一帧所属隐帧自己的朝向（ACK 回显的那一个，不插值）。帧的位姿未知时留空。C15 起有 |
+| `frame_t` | 这一帧在它的隐帧里走到哪：第 j 张是 (j+1)/4，也就是 0.25、0.5、0.75、1；`--no-pose-lerp` 时都是 1。帧的位姿未知时留空。C15 起有 |
 
 B2（12 月 9 日）多出 `cam_*` 到 `pose_delta_deg` 这 11 列。旧文件没有这几列，读的时候按列名取。相机每拍都算，所以 `cam_*` 总有；`frame_*` 和 `pose_delta_deg` 要渲染器开 `--poses`。一轮生成的第一个 chunk 的 ACK 比画面回到首帧早一秒多，这期间上屏的还是上一轮的帧，`pose_delta_deg` 已经把相机换算回那一轮的基准。
 
 A9（12 月 9 日）再多出 3 列 `gpu_*`。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上留空；结果比提交晚两拍才取到，会话的最后两拍之外都有。标记自己有代价，首尾两个让 GPU 每拍多花十几到四十微秒（测不准），比它还小的段不作数，见 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`。
 
 B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列。重投影的拍上 `warp_applied_deg` 等于 `pose_delta_deg`，被钳制时等于上限；逐行的数见 `data/metrics/2026-12-10_B4_reproject/`。
+
+C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这一张视频帧上的位姿”（一个隐帧的 4 张从上一个隐帧的朝向走到这一个，各记 (j+1)/4 处），末尾再多 `latent_*` 和 `frame_t` 三列。读 C15 以前的文件时，它的 `frame_*` 就是这里的 `latent_*`，`frame_t` 当作 1。数见 `data/metrics/2026-12-14_C15_frame_pose/RESULTS.md`。
 
 ## 2. `client_session.csv`：会话总结
 

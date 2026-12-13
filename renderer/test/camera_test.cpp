@@ -794,6 +794,154 @@ int main(int argc, char** argv) {
         CHECK(!unknown.frameC2w.has_value() && !unknown.cameraInBase.has_value(), "帧的位姿未知时也不给重投影要的位姿");
     }
 
+    // ---- 5b. 按视频帧插值位姿（C15） ----
+    {
+        CHECK(cam::frameInSlot(0, true) == 3 && cam::frameInSlot(1, true) == 0 && cam::frameInSlot(4, true) == 3 &&
+              cam::frameInSlot(5, true) == 0 && cam::frameInSlot(12, true) == 3 && cam::frameInSlot(13, true) == -1,
+              "第一个 chunk：锚点算第 3 张，之后 4 张一组");
+        CHECK(cam::frameInSlot(0, false) == 0 && cam::frameInSlot(3, false) == 3 && cam::frameInSlot(15, false) == 3 &&
+              cam::frameInSlot(16, false) == -1, "其余的 chunk：帧号除 4 的余数");
+        CHECK(cam::kFrameProgress[0] == 0.25 && cam::kFrameProgress[1] == 0.5 && cam::kFrameProgress[2] == 0.75 &&
+              cam::kFrameProgress[3] == 1.0, "第 j 张在 (j+1)/4 处");
+
+        const auto sameBits = [](const glm::dmat4& a, const glm::dmat4& b) {
+            for (int col = 0; col < 4; ++col) {
+                for (int row = 0; row < 4; ++row) {
+                    if (a[col][row] != b[col][row]) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        const glm::dmat4 a = mat4Of(level(0.0, 0.0), { 1.0, 2.0, 3.0 });
+        const glm::dmat4 b = mat4Of(level(15.0, -6.0), { 5.0, 2.0, -1.0 });
+        CHECK(sameBits(cam::blendPoses(a, b, 0.0), a) && sameBits(cam::blendPoses(a, b, -0.5), a),
+              "blendPoses：t 是 0 给回 a 自己，逐位相同");
+        CHECK(sameBits(cam::blendPoses(a, b, 1.0), b) && sameBits(cam::blendPoses(a, b, 2.0), b),
+              "blendPoses：t 是 1 给回 b 自己，逐位相同");
+        const glm::dmat4 half = cam::blendPoses(a, b, 0.5);
+        const cam::Look halfLook = cam::lookOf(half);
+        CHECK(near(halfLook.yawDeg, 7.5, 1e-12) && near(halfLook.pitchDeg, -3.0, 1e-12),
+              "blendPoses：偏航、俯仰各取一半");
+        CHECK(near(half[3].x, 3.0, 1e-12) && near(half[3].y, 2.0, 1e-12) && near(half[3].z, 1.0, 1e-12),
+              "blendPoses：位置按 t 线性");
+        const glm::dmat4 east = mat4Of(level(179.0, 0.0));
+        const glm::dmat4 west = mat4Of(level(-179.0, 0.0));
+        CHECK(near(cam::lookOf(cam::blendPoses(east, west, 0.25)).yawDeg, 179.5, 1e-9) &&
+              near(std::abs(cam::lookOf(cam::blendPoses(east, west, 0.5)).yawDeg), 180.0, 1e-9),
+              "blendPoses：偏航绕过 ±180° 时走短的那一边（179° 到 −179° 是 2°，不是 358°）");
+        // 匀速转向时，两端位姿的中间那个就是 ClientCamera 在中间那一刻的位姿
+        cam::ClientCamera turner;
+        int64_t tTurn = kStartNs;
+        turner.update(tTurn, 0, 0.0f, 0.0f);
+        const glm::dmat4 start = turner.pose();
+        for (int i = 0; i < 15; ++i) {
+            tTurn += kTickNs;
+            turner.update(tTurn, keys::kRight | keys::kUp, 0.0f, 0.0f);
+        }
+        const glm::dmat4 quarter = turner.pose();
+        for (int i = 0; i < 15; ++i) {
+            tTurn += kTickNs;
+            turner.update(tTurn, keys::kRight | keys::kUp, 0.0f, 0.0f);
+        }
+        const glm::dmat4 end = turner.pose();
+        const cam::Look viaBlend = cam::lookOf(cam::blendPoses(start, end, 0.5));
+        const cam::Look walked = cam::lookOf(quarter);
+        CHECK(cam::lookOf(end).pitchDeg > 5.0 && near(viaBlend.yawDeg, walked.yawDeg, kLoose) &&
+              near(viaBlend.pitchDeg, walked.pitchDeg, kLoose),
+              "blendPoses：斜着匀速转半秒，一半的地方和相机真走到的一样");
+
+        // 和第 5 节同样的 ACK：先走了 0.5，右转 11.25°，再走一步，不动
+        const auto ack = [](uint32_t chunk, uint8_t flags, const std::vector<glm::dmat4>& poses) {
+            wire::Ack a;
+            a.chunk = chunk;
+            a.flags = flags;
+            if (!poses.empty()) {
+                check(poses.size() == static_cast<size_t>(cam::kSlots), "测试里每个 ACK 带 4 个位姿", __LINE__);
+                for (const glm::dmat4& pose : poses) {
+                    float flat[16];
+                    cam::toRowMajor(pose, flat);
+                    a.poses.insert(a.poses.end(), flat, flat + 16);
+                }
+            }
+            return a;
+        };
+        const glm::dmat4 eye(1.0);
+        const glm::dmat4 step = cam::deltaFromAxes(cam::Axes{ .forward = 0.5 }, 0.25);   // 沿 +z 走 0.5
+        const glm::dmat4 yaw = cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25);        // 右转 11.25°
+        cam::EngineTrack lerp;
+        CHECK(lerp.frameLerp(), "按视频帧插值默认开着");
+        lerp.applyAck(ack(0, wire::ack::kFirst, { eye, eye, eye, eye }));
+        lerp.applyAck(ack(1, 0, { step, yaw, step, eye }));
+        for (int idx = 0; idx <= 12; ++idx) {
+            CHECK(isIdentity(*lerp.poseOfFrame(0, static_cast<uint16_t>(idx))), "第一个 chunk 的 13 帧都还是锚点的位姿");
+        }
+        for (int j = 0; j < 4; ++j) {
+            const glm::dmat4 p = *lerp.poseOfFrame(1, static_cast<uint16_t>(j));
+            EXPECT_SAME(p, mat4Of(level(0.0, 0.0), { 0.0, 0.0, 0.5 * (j + 1) / 4 }), 1e-6,
+                        "第 0 个隐帧：只走路，朝向不变，位置走到 (j+1)/4");
+        }
+        for (int j = 0; j < 4; ++j) {
+            const glm::dmat4 p = *lerp.poseOfFrame(1, static_cast<uint16_t>(4 + j));
+            EXPECT_SAME(p, mat4Of(level(11.25 * (j + 1) / 4, 0.0), { 0.0, 0.0, 0.5 }), 1e-6,
+                        "第 1 个隐帧：朝向从 0 转到 11.25°，第 j 张在 (j+1)/4；位置不动");
+        }
+        for (int j = 0; j < 4; ++j) {
+            const glm::dmat4 p = *lerp.poseOfFrame(1, static_cast<uint16_t>(8 + j));
+            EXPECT_SAME(p, mat4Of(level(11.25, 0.0), { 0.5 * kS * (j + 1) / 4, 0.0, 0.5 + 0.5 * kC * (j + 1) / 4 }), 1e-6,
+                        "第 2 个隐帧：朝向不变，沿转了以后的方向走一步，位置按 (j+1)/4");
+        }
+        EXPECT_SAME(*lerp.poseOfFrame(1, 12), step * yaw * step, 1e-6, "位姿不变的隐帧：4 张都是同一个位姿");
+        EXPECT_SAME(*lerp.poseOfFrame(1, 15), step * yaw * step, 1e-6, "位姿不变的隐帧：最后一张");
+        // 一组的最后一张就是隐帧自己的位姿，逐位相同；隐帧自己的位姿（poseOf）没有变
+        for (int idx = 0; idx < 16; ++idx) {
+            if (idx % 4 == 3) {
+                CHECK(sameBits(*lerp.poseOfFrame(1, static_cast<uint16_t>(idx)), *lerp.poseOf(1, static_cast<uint16_t>(idx))),
+                      "每组的第 3 张就是隐帧自己的位姿");
+            }
+        }
+        EXPECT_SAME(*lerp.poseOf(1, 0), step, 1e-6, "poseOf 还是隐帧自己的位姿：第 0 个");
+        EXPECT_SAME(*lerp.poseOf(1, 7), step * yaw, 1e-6, "poseOf 还是隐帧自己的位姿：第 1 个");
+        // 跨 chunk：下一个 chunk 的第 0 个隐帧从上一个 chunk 的末尾出发
+        lerp.applyAck(ack(2, 0, { yaw, eye, eye, eye }));
+        for (int j = 0; j < 4; ++j) {
+            const glm::dmat4 p = *lerp.poseOfFrame(2, static_cast<uint16_t>(j));
+            EXPECT_SAME(p, mat4Of(level(11.25 + 11.25 * (j + 1) / 4, 0.0), { 0.5 * kS, 0.0, 0.5 + 0.5 * kC }), 1e-6,
+                        "第 2 个 chunk 的第 0 个隐帧：接着上一个 chunk 的末尾转；位置不动");
+        }
+        // 关掉插值：每张都是隐帧自己的位姿，逐位相同
+        lerp.setFrameLerp(false);
+        CHECK(!lerp.frameLerp(), "关掉了");
+        for (uint32_t chunk = 0; chunk <= 2; ++chunk) {
+            for (int idx = 0; idx < (chunk == 0 ? 13 : 16); ++idx) {
+                CHECK(sameBits(*lerp.poseOfFrame(chunk, static_cast<uint16_t>(idx)), *lerp.poseOf(chunk, static_cast<uint16_t>(idx))),
+                      "--no-pose-lerp：按视频帧的位姿就是隐帧自己的位姿，逐位相同");
+            }
+        }
+        CHECK(!lerp.poseOfFrame(99, 0).has_value() && !lerp.poseOfFrame(1, 16).has_value() &&
+              !lerp.poseOfFrame(0, 13).has_value(), "没见过的 chunk、超出这个 chunk 的帧：位姿未知");
+        lerp.setFrameLerp(true);
+
+        // poseView：帧的朝向是插值以后的，latent 是隐帧自己的，frameProgress 是这一张在组里的位置
+        cam::ClientCamera still;
+        still.update(kStartNs, 0, 0.0f, 0.0f);
+        const cam::PoseView mid = cam::poseView(still, lerp, 1, 5);        // 第 1 个隐帧的第 1 张
+        CHECK(mid.frame.has_value() && mid.latent.has_value() && near(mid.frame->yawDeg, 5.625, 1e-6) &&
+              near(mid.latent->yawDeg, 11.25, 1e-6) && near(mid.frameProgress, 0.5, 0.0),
+              "poseView：帧在走到一半的地方，隐帧自己的位姿是转完的");
+        CHECK(near(mid.deltaDeg, 5.625, 1e-6), "poseView：差角按视频帧的位姿算");
+        double progress = 0.0;
+        const glm::dmat4 third = *lerp.poseOfFrame(2, 2, &progress);
+        CHECK(near(progress, 0.75, 0.0) && near(cam::lookOf(third).yawDeg, 11.25 + 11.25 * 0.75, 1e-6),
+              "poseOfFrame 把这一张在组里的位置带出来");
+        lerp.setFrameLerp(false);
+        const cam::PoseView flat = cam::poseView(still, lerp, 1, 5);
+        CHECK(flat.frame.has_value() && flat.latent.has_value() && near(flat.frame->yawDeg, flat.latent->yawDeg, 0.0) &&
+              flat.frameProgress == 1.0 && near(flat.deltaDeg, 11.25, 1e-6),
+              "poseView：关着插值时帧的朝向就是隐帧自己的，frameProgress 是 1");
+    }
+
     // ---- 6. 重投影 ----
     {
         const cam::Intrinsics k = cam::kLakeIntrinsics;
