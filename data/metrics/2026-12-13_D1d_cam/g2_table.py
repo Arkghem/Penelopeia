@@ -8,8 +8,10 @@ train/eval_adapter.py wrote (eval/cam<N>[_a<alpha>]_{heldout,stonehenge}.json, p
 A row is a configuration, a strength, a scene and a context length. The follow is rho of the picture's
 depth against the condition's own inverse depth, less the base's picture's rho against the same target
 (median over the samples); "keep" is the picture with the chunk's own labels against the base's picture
-(the same noise): rho of the estimator's depth and PSNR of the frame. Covered: roughness ROUGH times the
-base's or more, or a period Q above 0 (lattice.py's measures).
+(the same noise): rho of the estimator's depth and PSNR of the frame. The picture's columns: covered, by
+the two measures that were written down before the run (roughness ROUGH times the base's or more, or a
+period Q above 0: lattice.py's measures); periodic, by Q alone; gone, by the measure that came after the
+first pictures (K under KEPT: the base's band-pass structure is replaced in the wall's rectangle).
 """
 import json
 from pathlib import Path
@@ -21,7 +23,7 @@ ARMS = (1, 2, 3, 4)
 ALPHAS = (1, 2, 4)
 SCENES = (("heldout", "长城（留出）"), ("stonehenge", "巨石阵（没训练过）"))
 KINDS = ("wall", "floor", "mirror", "layout")
-ROUGH, Q_LATTICE = 1.5, 0.0          # as lattice.py
+ROUGH, Q_LATTICE, KEPT = 1.5, 0.0, 0.5   # as lattice.py, and pictures.py's K
 
 
 def name(n, alpha, scene):
@@ -29,7 +31,13 @@ def name(n, alpha, scene):
 
 
 def covered(r, k):
+    """By the two measures that were written down before the run: roughness and period."""
     return r.get(k, 0.0) >= ROUGH or r.get(f"Q_{k}", -1.0) > Q_LATTICE
+
+
+def gone(r, k):
+    """The base's band-pass structure is replaced in the wall's rectangle (pictures.py: K under KEPT)."""
+    return r.get(f"K_{k}", 1.0) < KEPT
 
 
 def minus(s):
@@ -70,13 +78,15 @@ def rows():
                         keep_rho=(s.get("keep_rho") or {}).get("median"), keep_psnr=(s.get("keep_psnr_db") or {}).get("median"),
                         wall_pictures=len(have), wall_covered=sum(covered(r, "wall") for r in have),
                         wall_periodic=sum(r.get("Q_wall", -1.0) > Q_LATTICE for r in have),
-                        own_covered=sum(covered(r, "own") for r in have),
+                        wall_gone=sum(gone(r, "wall") for r in have),
+                        own_covered=sum(covered(r, "own") for r in have), own_gone=sum(gone(r, "own") for r in have),
                         base_q_max=max((r["Q_zero"] for r in have), default=None)))
     return out
 
 
 def table(rs):
-    lines = ["| 组 | 强度 | 场景 | 上下文 | 样本 | 跟随：墙 / 地面 / 镜像 / 布局 | 原模型的 ρ | 自己的标签的 ρ | 不破坏：ρ / PSNR | 墙的画面：盖着 / 带周期（张数） | 自己的标签的画面：盖着 |",
+    lines = ["| 组 | 强度 | 场景 | 上下文 | 样本 | 跟随：墙 / 地面 / 镜像 / 布局 | 原模型的 ρ | 自己的标签的 ρ | 不破坏：ρ / PSNR | "
+             "墙的画面：盖着 / 带周期 / 结构没了（张数） | 自己的标签的画面：盖着 / 结构没了 |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rs:
         scene = dict(SCENES)[r["scene"]]
@@ -84,7 +94,7 @@ def table(rs):
             f"| cam{r['arm']} | {r['alpha']} | {scene} | {r['context']} | {r['samples']} | "
             f"{' / '.join(fmt(r['follow'][k], 2, True) for k in KINDS)} | {fmt(r['base'], 2)} | {fmt(r['own'], 2)} | "
             f"{fmt(r['keep_rho'])} / {fmt(r['keep_psnr'], 1)} dB | "
-            f"{r['wall_covered']} / {r['wall_periodic']}（{r['wall_pictures']}） | {r['own_covered']} |")
+            f"{r['wall_covered']} / {r['wall_periodic']} / {r['wall_gone']}（{r['wall_pictures']}） | {r['own_covered']} / {r['own_gone']} |")
     return lines
 
 
