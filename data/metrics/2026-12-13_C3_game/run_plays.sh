@@ -77,9 +77,10 @@ EOF2
     if [ -z "$fps" ]; then
         fps=$(grep -o '平均 [0-9.]* 帧/秒' "$out" | head -1 | cut -d' ' -f2)
     fi
-    if [ "$fps" != "60.0" ]; then
+    # fps_mean 有两位小数，60.0 上下差 0.05 以内算空着；被压低时是十几到三十几
+    if awk -v f="$fps" 'BEGIN { exit !(f < 59.95) }'; then
         BUSY=1
-        echo "节拍 $fps 帧/秒：不是 60.0，机器不空，这一遍的节拍和欠载不要读" >> "$out"
+        echo "节拍 $fps 帧/秒：不到 59.95，机器不空，这一遍的节拍和欠载不要读" >> "$out"
     fi
     printf '%s: ' "$name"
     grep -h '^游戏：最后\|^游戏：第 .* 局开始' "$out" | sed 's/游戏：最后的一局/结局/; s/，信标在地图上.*//' | tr '\n' ' '
