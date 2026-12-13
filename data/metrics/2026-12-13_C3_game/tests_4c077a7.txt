@@ -1,0 +1,28 @@
+提交：4c077a7 ctest 的 camera_cpp 一直在静默跳过：CMake 改挑办得到相机对拍的解释器，办不到就不注册并警告
+20:37:35 开始 ctest（Python 是 CMake 选的：/Users/cuishiyue/.pyenv/shims/python3）
+Test project /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/renderer/build
+ 1/12 Test  #1: wire_cpp .........................   Passed    0.29 sec
+ 2/12 Test  #2: net_cpp ..........................   Passed    1.50 sec
+ 3/12 Test  #3: camera_cpp .......................   Passed    0.42 sec
+ 4/12 Test  #4: pacer ............................   Passed    0.01 sec
+ 5/12 Test  #5: camera ...........................   Passed    0.00 sec
+ 6/12 Test  #6: framebuffer ......................   Passed    0.01 sec
+ 7/12 Test  #7: decoder ..........................   Passed    0.09 sec
+ 8/12 Test  #8: gpu_timer ........................   Passed    1.66 sec
+ 9/12 Test  #9: warp .............................   Passed    0.73 sec
+10/12 Test #10: foreground .......................   Passed    0.61 sec
+11/12 Test #11: game .............................   Passed    0.01 sec
+12/12 Test #12: game_play ........................   Passed   95.92 sec
+
+100% tests passed out of 12
+
+Total Test time (real) = 101.25 sec
+ctest exit 0
+20:39:16 开始 python（62 条，用 Python 3.12.13）
+Ran 62 tests in 35.833s
+
+OK
+重投影对引擎的射线公式：363 个在帧相机前方的像素，最差的方向点积 0.999999999999995；画面中心的来源 u = 693.42599，手算 693.42599
+python exit 0
+[PASS] game: 12903 checks
+20:39:53 结束

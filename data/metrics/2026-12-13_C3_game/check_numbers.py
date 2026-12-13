@@ -6,7 +6,7 @@
 
 核这些：每一遍脚本运行的退出码、帧源、结局、局数、种子、定位了几个、计时、走过的路、帧率、欠载和欠载重复的段；
 种子 1 那一局里三次定位的时刻和那一刻离信标的距离；上屏的帧到玩家相机的转角；两个运行时上的验证层；全量测试；
-节拍器诊断（pacer_depth.txt）里引用的句子；截图都在；构建号对得上（每个 client_session.csv 里的 client_build 和
+节拍器诊断（pacer_depth.txt）里引用的句子；全量测试的两遍（tests.txt 里 camera_cpp 是跳过的，tests_4c077a7.txt 里是真的）；截图都在；构建号对得上（每个 client_session.csv 里的 client_build 和
 renderer_build.txt 相同）。
 """
 import csv
@@ -231,6 +231,37 @@ def main():
     need("游戏状态的单元测试全过", m is not None)
     if m:
         need(f"单元测试 {m.group(1)} 项写进了文档", f"{m.group(1)} 项" in results)
+    # 6b. tests.txt 里的 camera_cpp 是跳过的；修了 CMake 以后的那一遍（tests_4c077a7.txt）它是真跑的
+    m = re.search(r"camera_cpp\s+\.+\s+Passed\s+([\d.]+) sec", tests)
+    need("tests.txt 里有 camera_cpp 的用时", m is not None)
+    if m:
+        need(f"tests.txt：camera_cpp 只用了 {m.group(1)} 秒，是跳过的", float(m.group(1)) < 0.2)
+        need(f"跳过的 camera_cpp 用了 {m.group(1)} 秒写进了文档", f"这一遍是 {m.group(1)} 秒" in results)
+    fixed = read("tests_4c077a7.txt")
+    need("4c077a7：开头写的是这个提交", "提交：4c077a7" in fixed)
+    need("4c077a7：ctest 12 个全过", "100% tests passed out of 12" in fixed)
+    m = re.search(r"camera_cpp\s+\.+\s+Passed\s+([\d.]+) sec", fixed)
+    need("4c077a7：camera_cpp 的用时在输出里", m is not None)
+    if m:
+        need(f"4c077a7：camera_cpp 用了 {m.group(1)} 秒，不是跳过的那种", float(m.group(1)) >= 0.2)
+        need(f"4c077a7：camera_cpp {m.group(1)} 秒写进了文档", f"`camera_cpp` 是 {m.group(1)} 秒" in results)
+    m = re.search(r"game_play\s+\.+\s+Passed\s+([\d.]+) sec", fixed)
+    need("4c077a7：game_play 的用时在输出里", m is not None)
+    if m:
+        need(f"4c077a7：game_play {m.group(1)} 秒写进了文档", f"`game_play` {m.group(1)} 秒" in results)
+    total = re.search(r"Total Test time \(real\) =\s+([\d.]+) sec", fixed)
+    need("4c077a7：ctest 的总用时在输出里", total is not None)
+    if total:
+        need(f"4c077a7：ctest 总用时 {total.group(1)} 秒写进了文档", f"一共 {total.group(1)} 秒" in results)
+    m = re.search(r"Ran (\d+) tests in ([\d.]+)s\s+OK", fixed)
+    need("4c077a7：Python 62 条全过", m is not None and m.group(1) == "62")
+    if m:
+        need(f"4c077a7：Python {m.group(1)} 条、{m.group(2)} 秒写进了文档", f"{m.group(1)} 条全过，{m.group(2)} 秒" in results)
+    verbose = read("camera_cpp_verbose.txt")
+    need("camera_cpp_verbose.txt：6 条、OK、打了对拍的两行",
+         "Ran 6 tests" in verbose and "705 组轴" in verbose and "363 个在帧相机前方的像素" in verbose)
+    need("705 组轴那一句写进了文档", "705 组轴，最大差 5.00e-10" in results)
+
     # 7. 截图都在，文档里都提到了
     for image in IMAGES:
         path = os.path.join(HERE, "images", image)

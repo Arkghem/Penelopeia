@@ -55,7 +55,9 @@
 
 ## 结果三：全量测试
 
-同一个构建（`tests.txt`）：ctest 12 个全过，一共 97.57 秒，其中 `game_play` 94.57 秒。`game_play` 是 `mock/test_game_play.py`：渲染器离屏、脚本的玩家，对着假桥接把赢、超时、按 R、引擎重开四条各跑一遍，读 `game_session.csv`。Python 62 条全过，28.702 秒（游戏的 4 条在 ctest 里）。游戏状态的单元测试 12903 项全过。
+构建号 `3905910` 的那一遍（`tests.txt`）：ctest 12 个全过，一共 97.57 秒，其中 `game_play` 94.57 秒。`game_play` 是 `mock/test_game_play.py`：渲染器离屏、脚本的玩家，对着假桥接把赢、超时、按 R、引擎重开四条各跑一遍，读 `game_session.csv`。Python 62 条全过，28.702 秒（游戏的 4 条在 ctest 里）。游戏状态的单元测试 12903 项全过。
+
+**更正（12 月 13 日晚上）**：这一遍的 ctest 里 `camera_cpp`（拿引擎自己的规划器对拍相机的数学）是跳过的，不是真跑了：构建缓存里 CMake 选的解释器是没有 numpy 的 Homebrew Python 3.15，测试缺依赖时按设计跳过，ctest 把跳过显示成通过（这一遍是 0.05 秒）。同一个文件的下半段 `unittest discover` 走的是 pyenv 的 3.12，那 62 条是真的，里面有同一个对拍。修了 CMake（提交 `4c077a7`：配置时挑一个办得到对拍的解释器，办不到就不注册并警告）以后重跑，记在 `tests_4c077a7.txt`：ctest 12 个全过，一共 101.25 秒，`camera_cpp` 是 0.42 秒、`game_play` 95.92 秒；Python 62 条全过，35.833 秒。`camera_cpp_verbose.txt` 是单独跑它的详细输出：6 条，打出了“单步公式对引擎的规划器：705 组轴，最大差 5.00e-10”。`AGENTS.md` 的“ctest 和 Python”记着这件事和 `main` 的工作区里怎么改。
 
 ## 截图
 

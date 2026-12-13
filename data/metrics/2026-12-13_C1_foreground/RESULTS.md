@@ -47,7 +47,7 @@
 
 ## 结果二：全部测试
 
-`ctest.txt`（最终构建，18:52 和 18:58）：ctest 10 个全过（`foreground` 是第 10 个）；`mock/` 的 Python 测试 62 条全过（机器不空，用了 64 秒）。
+`ctest.txt`（最终构建，18:52 和 18:58）：ctest 10 个全过（`foreground` 是第 10 个）；`mock/` 的 Python 测试 62 条全过（机器不空，用了 64 秒）。**更正（12 月 13 日晚上）**：这里的 `camera_cpp` 按构建缓存里的解释器推是跳过的，不是真跑了：CMake 选了没有 numpy 的 Homebrew Python 3.15，测试缺依赖时跳过，ctest 显示成通过（这一遍记的是 0.19 秒；跳过是 0.05 秒上下、真跑是 0.26 秒上下，日志里分不出来，只能按解释器推）。同一个文件的下半段 `unittest discover` 走 pyenv 的 3.12，那 62 条是真的。后来的修法见 `AGENTS.md` 的“ctest 和 Python”和 `data/metrics/2026-12-13_C3_game/tests_4c077a7.txt`（修了以后的那一遍，`camera_cpp` 是真跑的）。
 
 ## 结果三：主循环对着假桥接
 

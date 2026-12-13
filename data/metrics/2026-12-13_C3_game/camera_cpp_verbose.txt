@@ -1,0 +1,8 @@
+提交：4c077a7
+时间：2026-12-13 20:40:04
+命令：ctest --test-dir renderer/build -V -R camera_cpp（只留测试自己的输出）
+3: Test command: /Users/cuishiyue/.pyenv/shims/python3 "/Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/renderer/../mock/test_camera_cpp.py"
+3: 单步公式对引擎的规划器：705 组轴，最大差 5.00e-10
+3: Ran 6 tests in 0.097s
+3: 重投影对引擎的射线公式：363 个在帧相机前方的像素，最差的方向点积 0.999999999999995；画面中心的来源 u = 693.42599，手算 693.42599
+1/1 Test #3: camera_cpp .......................   Passed    0.26 sec
