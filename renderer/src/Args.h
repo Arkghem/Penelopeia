@@ -49,6 +49,7 @@ struct Args {
     double groundHeight = 3.0;       // --ground：信标的底面在相机下方多远（u）。占位，看了真模型开局的画面再定
     double timeLimitSeconds = 0.0;   // --time-limit：覆盖规则里的限时（秒）；0 是用规则里的。脚本的超时用它调短
     bool autoplay = false;           // --autoplay：脚本自己玩（照着信标的真值走），赢了或输了 2 秒以后退出
+    bool instrumentsOnly = false;    // --instruments-only：不画调试面板和输入叠层，只留游戏的仪器面板（按 H 调回来）
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

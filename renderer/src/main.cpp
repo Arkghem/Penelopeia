@@ -687,7 +687,8 @@ int run(const Args& args) {
     };
 
     // 3. 本地按键和鼠标位移。
-    bool hudVisible = !args.noHud;
+    bool hudVisible = !args.noHud;      // --no-hud：什么都不画
+    bool debugVisible = !args.instrumentsOnly;   // 调试面板和输入叠层；H 开关它。仪器面板（--game）不受影响
     bool paused = false;
     bool resetRequested = false;
     bool quitRequested = false;
@@ -708,7 +709,7 @@ int run(const Args& args) {
             }
             switch (e.getKey()) {
                 case O5MKeyboardEvent::Key_H:
-                    hudVisible = !hudVisible;
+                    debugVisible = !debugVisible;
                     break;
                 case O5MKeyboardEvent::Key_Space:
                     paused = !paused;
@@ -1245,7 +1246,7 @@ int run(const Args& args) {
                 heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
             attachGame(hudData);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
-                      deltaSeconds, hudData, true, true);
+                      deltaSeconds, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
         }
 
@@ -1306,7 +1307,7 @@ int run(const Args& args) {
                 lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
             attachGame(hudData);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
-                      1.0f / 60.0f, hudData, true, true);
+                      1.0f / 60.0f, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
         }
         device.getDevice().resetFences(*frame.fence);

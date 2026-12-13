@@ -241,7 +241,9 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
     if (m_context == nullptr || framebufferExtent.width == 0 || framebufferExtent.height == 0) {
         return;
     }
-    if (!showPanels && !showInputOverlay) {
+    // 仪器面板（--game）跟着游戏走，不受调试面板的开关影响：玩的时候按 H 只收起调试的那一块
+    const bool showGame = data.game != nullptr;
+    if (!showPanels && !showInputOverlay && !showGame) {
         return;
     }
 
@@ -259,9 +261,9 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
 
     if (showPanels) {
         drawMainPanel(data, std::max(120.0f, displayH - 16.0f));
-        if (data.game != nullptr) {
-            drawGamePanel(data, displayW);
-        }
+    }
+    if (showGame) {
+        drawGamePanel(data, displayW);
     }
     if (showInputOverlay) {
         drawInputOverlay(data, displayW, displayH);

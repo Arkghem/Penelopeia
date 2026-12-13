@@ -56,6 +56,7 @@ const char* kUsage =
     "  --time-limit 秒      覆盖限时；默认用规则里的 150 秒。脚本的超时用它调短\n"
     "  --autoplay           脚本自己玩：照着信标的真值走过去、按 F、回落点，赢了或输了 2 秒以后退出。\n"
     "                      只给脚本的通关和超时用\n"
+    "  --instruments-only  只画游戏的仪器面板，不画调试面板和底部的输入叠层；按 H 调回来\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出；\n"
@@ -233,6 +234,8 @@ Args parseArgs(int argc, char** argv) {
             args.timeLimitSeconds = real(*v, "time-limit", 0.0, 100000.0);
         } else if (arg == "--autoplay") {
             args.autoplay = true;
+        } else if (arg == "--instruments-only") {
+            args.instrumentsOnly = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }

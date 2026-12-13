@@ -137,6 +137,7 @@ public:
 
     // 组一帧的 ImGui 绘制数据（CPU 侧，不录命令）。
     // framebufferExtent 是像素大小，contentScale 是 Retina 缩放（例如 2.0）。
+    // showPanels、showInputOverlay 管调试面板和底部的输入叠层；data.game 不为空时右上角的仪器面板总是画。
     void build(vk::Extent2D framebufferExtent, float contentScale, float deltaSeconds,
                const HudData& data, bool showPanels, bool showInputOverlay);
 
