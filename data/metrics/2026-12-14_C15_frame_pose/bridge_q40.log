@@ -88,3 +88,14 @@ If it is a third-party C/C++ Python extension, please either wrap it into a PyTo
 18:17:25 INFO client 127.0.0.1 disconnected; 3018 frames and 159.7 MB sent so far
 18:21:25 INFO rollout 16 done; looping (seed 58)
 18:25:38 INFO rollout 17 done; looping (seed 59)
+18:29:52 INFO rollout 18 done; looping (seed 60)
+18:34:05 INFO rollout 19 done; looping (seed 61)
+18:38:19 INFO rollout 20 done; looping (seed 62)
+18:42:27 INFO rollout 21 done; looping (seed 63)
+18:46:35 INFO rollout 22 done; looping (seed 64)
+18:50:43 INFO rollout 23 done; looping (seed 65)
+18:54:51 INFO rollout 24 done; looping (seed 66)
+18:59:05 INFO rollout 25 done; looping (seed 67)
+19:03:10 INFO rollout 26 done; looping (seed 68)
+19:07:15 INFO rollout 27 done; looping (seed 69)
+BRIDGE chunks=5622 frames=3018 sent=159.7MB enc_ms_p50=2.077905461192131 kb_p50=54.2783203125 s_per_chunk_median=0.9694997852202505 dropped_engine=0 dropped_bridge=0 rollouts=28 warm_dropped=93 clients=14 served=5471.6s error=None
