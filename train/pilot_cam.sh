@@ -26,6 +26,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 . ~/lingbot-world-v2-realtime/.venv/bin/activate
+PY=${PY:-python}                  # PY="echo python": print what would run, run nothing (a dry run, anywhere)
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 
 R=~/d1/recordings
@@ -46,7 +47,7 @@ mkdir -p "$RUNS" "$EVAL"
 name_of() {   # $1 configuration, $2 strength, $3 heldout | stonehenge
   local suffix=""
   [ "$2" != 1 ] && suffix="_a$2"
-  echo "cam$1$suffix_$3"
+  echo "cam$1${suffix}_$3"            # ${suffix}: "suffix_" would be read as a variable of that name (2026-12-13, set -u: empty names, every run written over the others)
 }
 
 if [ -n "${G2_ONLY:-}" ]; then
@@ -56,7 +57,7 @@ echo "camera pilot: entry=cam LR=${LR[*]} P=${P[*]} SEED=${SEED[*]} DISTANCE=$DI
 pids=()
 for n in $ONLY; do
   i=$((n - 1))
-  CUDA_VISIBLE_DEVICES=$i python train/train_adapter.py --data "${TRAIN[@]}" --depth gauge --depth-tag _metric \
+  CUDA_VISIBLE_DEVICES=$i $PY train/train_adapter.py --data "${TRAIN[@]}" --depth gauge --depth-tag _metric \
     --gate-score 0.6 --holdout-every "$EVERY" --out "$RUNS/cam$n" --steps "$STEPS" --entry cam --lr "${LR[i]}" \
     --context-drop 0.9 --wrong-context "${P[i]}" --wrong-distance "$DISTANCE" --seed "${SEED[i]}" \
     --eval-every 400 --eval-samples 24 --save-every 400 --log-every 100 \
@@ -79,13 +80,14 @@ for n in $ONLY; do
   (
     for alpha in $ALPHAS; do
       w=$(name_of "$n" "$alpha" heldout)
-      CUDA_VISIBLE_DEVICES=$i python train/eval_adapter.py --recording "${TRAIN[@]}" --tag _metric --gate-score 0.6 \
+      s=$(name_of "$n" "$alpha" stonehenge)
+      [ -n "$w" ] && [ -n "$s" ] || { echo "  cam$n strength $alpha: no name, not run" >&2; exit 1; }
+      CUDA_VISIBLE_DEVICES=$i $PY train/eval_adapter.py --recording "${TRAIN[@]}" --tag _metric --gate-score 0.6 \
           --holdout-every "$EVERY" --weight "$RUNS/cam$n/adapter.npy" --entry cam --alpha "$alpha" --samples 18 \
           --chunks-per-rollout 2 --cache-rollouts 2 --save-frames "$EVAL/frames/$w" \
           --out "$EVAL/$w.json" > "$EVAL/$w.log" 2>&1
       echo "  $w: exit $?  ($(date -u +%H:%M:%S))"
-      s=$(name_of "$n" "$alpha" stonehenge)
-      CUDA_VISIBLE_DEVICES=$i python train/eval_adapter.py --recording "${UNSEEN[@]}" --tag _metric --gate-score 0.6 \
+      CUDA_VISIBLE_DEVICES=$i $PY train/eval_adapter.py --recording "${UNSEEN[@]}" --tag _metric --gate-score 0.6 \
           --weight "$RUNS/cam$n/adapter.npy" --entry cam --alpha "$alpha" --samples 14 --chunks-per-rollout 1 \
           --cache-rollouts 2 --save-frames "$EVAL/frames/$s" \
           --out "$EVAL/$s.json" > "$EVAL/$s.log" 2>&1
