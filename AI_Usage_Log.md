@@ -8,7 +8,7 @@
 
 | 类别 | 工具和模型 | 用在哪 | 状态 |
 |---|---|---|---|
-| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、显存探针、桥接 v0（`bridge/bridge.py`）、传输编码的实测脚本、A4 C++20/Vulkan 渲染器骨架（含 HUD 与指标）、客户端相机与位姿链路（B2：`renderer/src/camera/`、协议的 ACK 回显、两个桥接的透传）、GPU 时间戳（A9：`renderer/src/render/GpuTimer` 和校准它的测试）、前景合成（C1：`renderer/src/render/Foreground`、深度图、GPU 逐像素测试）、引擎补丁 `rollout_stream` 及其打补丁脚本、真编码器上的检查和逐位对拍、文档草稿；经 SSH 在 pod 上代跑安装、基线、录制、显存测试和 R1（一轮的长度） | 12 月 7 日起，一直在用 |
+| 编码助手 | ZCode 里的编码智能体，模型 GLM-5.4 | 协议、假桥接、录制脚本、云端安装与取数脚本、跑分脚本、显存探针、桥接 v0（`bridge/bridge.py`）、传输编码的实测脚本、A4 C++20/Vulkan 渲染器骨架（含 HUD 与指标）、客户端相机与位姿链路（B2：`renderer/src/camera/`、协议的 ACK 回显、两个桥接的透传）、闭环位姿与四元数 `slerp` 修复、GPU 时间戳（A9：`renderer/src/render/GpuTimer` 和校准它的测试）、重投影边缘雾化与 C14 望远镜、B3 自适应节拍器、前景合成（C1：`renderer/src/render/Foreground`、深度图、3D 归航柱、GPU 逐像素测试）、C2 自定义 GLSL 后处理通道（`renderer/src/render/PostProcess` 与 GPU 逐像素测试）、C3/C13 游戏逻辑与贴地走、引擎补丁 `rollout_stream` 及其打补丁脚本、真编码器上的检查和逐位对拍、文档草稿；经 SSH 在 pod 上代跑安装、基线、录制、显存测试、R1、G3 与 C15 | 12 月 7 日起，一直在用 |
 | 运行时模型 | LingBot-World 2.0 Small（1.3B），`robbyant/lingbot-world-v2-1.3b-causal-fast`，许可 CC BY-NC-SA 4.0 | 生成神经背景的视频帧。通过第三方实时引擎 `kaarelkaarelson/lingbot-world-v2-realtime` 运行 | 12 月 7 日跑通基线并录制 |
 | 运行时模型 | CLIP（旁路判定，每秒取 1 帧和地标描述比对） | 第一版玩法里判断玩家有没有看到地标 | 不再使用：12 月 12 日的第二版玩法只用客户端的几何判定，不需要感知模型 |
 | 运行时模型 | Depth Anything V2 Small，相对深度和公制户外两个版本（`depth-anything/…-hf`，从魔搭取） | D1：给录制的帧打深度伪标签（训练条件），评测里读生成帧的深度。许可：小模型是 Apache 2.0，交之前对着模型页再核一次 | 12 月 12 日起使用 |
@@ -101,6 +101,10 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | `bridge/scene_bridge.sh` 推出去用以前只做了 `bash -n`，真跑才暴露三处：macOS 的 bash 3.2 在 `set -u` 下把空数组当没定义、变量名后紧跟汉字时把汉字的头一个字节当成名字的一部分、`~/…` 在 Mac 上先展开 | 第一次真跑：报 `unbound variable`，第二次把目录落在了 pod 的 `/Users/cuishiyue/` 下 | AI 助手，是自己造成的 | 改成 `${arr[@]+"${arr[@]}"}`、`${var}`、远端路径写 `\$HOME/…`；删掉 pod 上落错的目录；真跑到预热完才交（提交 `3190cd7`） |
 | 量重投影出画的那一条有多宽：以为绕竖直轴旋转只挪列、不动行，拿“每行是不是一个颜色”去量，量出来 2 像素，和几何的 100 多列对不上 | 数对不上；把 1:1 的图放大看，条里的内容在斜着变 | AI 助手 | 旋转改了射线的 Z，行按 1/Z 缩（只有地平线不动），条里是神经帧最后一列竖着拉伸。量具改成拿那一帧录制作 CPU 上的模型、和渲染器的留图逐像素比（`band_check.py`），差 0.9 到 2.1 个灰阶 |
 | 测量批次在跑的时候，AI 助手在同一个会话里跑别的命令（全仓库的 grep、分析脚本），`l40_off` 那一遍的帧率只有 43.4 | 会话记录的 `fps_mean` | AI 助手，是自己造成的 | 作废重跑（旧目录留在 `invalid/`）；规则：测量在跑的时候什么都别跑，要互相比的数放在同一次运行里 |
+| 人工实连（`manual_wall_1`）70.5% 的拍卡在重投影上限、最长 41.65 秒连续 `pose_delta_deg > 5°`、静止时以 4 Hz 在 8.94° 与 21.59° 间跳变 | 本人反馈“像素拉伸严重”后分析 `client_frames.csv` | AI 助手 | 查明 `windowPoses` 开环切片丢弃 `boundPose` 截断余量且俯仰转向滚转滞留于 `EngineTrack::m_base`，而 `blendPoses` 在 `t < 1` 丢滚转造成 4 Hz 跳变；改为 `EngineTrack::latestPose` 闭环推进 + `glm::slerp`（提交 `d255d87`） |
+| `warp_test` 第 6 节校验内部零变化时按 `x < width*3/4` 过滤报出 68 灰阶差 | 运行 `penelopeia_warp_test` | AI 助手，是自己造成的 | 纯偏航旋转因 `1/Z` 透视收缩导致左上/左下角进入画外区，改为按 `cam::sourcePixel` 落在 `[1, W-1] × [1, H-1]` 内判定后内部最大差归 0 |
+| `g1_lake` 回放 `test_win` 中 B3 节拍器仍触发 10–21 帧丢弃 | 运行 `mock/test_game_play.py` | AI 助手 | 分析 `g1_lake/chunks.jsonl` 查明 rollout 1 首三块间隔 0.656/0.772/0.840 s（峰值 24.4 fps 突发），且首 chunk 仅 13 帧使 `newest - due` 虚大；为 `Pacer` 增加 `all.count > target + margin` 双检并将自适应增益调至 ±10%，整局 0 欠载 |
+| 832 pt 窄窗下居中结算卡片与右上 224 pt 仪器面板重叠约 11 pt，望远镜 `2.0x` 标签贴近底部开局提示 | 1:1 肉眼检查离屏验证截图 | AI 助手 | 结算卡水平中心钳制在仪器面板左侧留白内，`2.0x` 标签移入圆形目镜下弧内，重拍 1:1 截图确认零重叠（提交 `20173f1`） |
 
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
@@ -279,3 +283,9 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 - AI 助手在第十一段里自己出的错和纠正：见上面“手动解决的工程问题”的第三行。
 - 本人在这些段里做的：说了“可以 继续吧”“我起的 现在我关了 等你弄好我再测试”“好的 等你做完这一段就准备一下人工测试 我在单卡实例上进行实连测试 多个场景都试试”；自己起的桥接自己关了。人工测试、重投影的上限定多少、插值的默认是开还是关、提案第三版的默认值，等本人。
 - 文档：`data/metrics/2026-12-14_C15_frame_pose/`、`data/metrics/2026-12-14_C16_warp_clamp/`（各带 `RESULTS.md`、量具、`check_numbers.py`、图）；`docs/sessions/C15-C16-插值位姿与钳制.md`；`docs/sessions/人工测试-实连多场景.md`；`protocol/PROTOCOL.md`；`data/metrics/SCHEMA.md`；`third_party/o-5M/接入说明.md`；`AGENTS.md`；`JOURNAL.md`；本记录。`README.md`、提案、路线图、报告草稿等人工测试以后一起改。
+- 第十二段（人工实连诊断、底座修复、B3、C13、C14、C2 与完整玩法闭环；下午，在 `foreground` 上）：本人在旧单卡 pod 带窗口实连后反馈“像素拉伸严重，但勉强能用”，要求梳理不足并推进玩法实现。AI 助手分析 `data/metrics/2026-12-14_manual_wall_1/` 与 `2026-12-14_manual_castle_1/`，在计划模式里提出 5 单元方案，经本人批准后逐单元实现并提交（`d255d87`、`a6d3b1e`、`b843569`、`01815e3`、`c71d361`、`20173f1`、`b40e595`）。
+  - 根因与修复：查明 70.5% 拍卡在重投影上限、最长 41.65 秒连续 `pose_delta_deg > 5°`、静止 4 Hz 跳变（8.94° ↔ 21.59°）源自开环 `windowPoses` 丢弃限幅余量与 `blendPoses` 丢滚转，改为 `EngineTrack::latestPose` 闭环 + 四元数 `slerp`；将重投影画外区域由硬拉伸改为 28 px 4 点柔化梦雾淡出（`--warp-edge fade|clamp`）；为 B3 节拍器补齐 EMA 滤波 + 死区 ±1.5 帧外 ±10% 自适应速率与成簇到达容差，消除健康链路下的欠载与误丢帧。
+  - 玩法与渲染：实现 C13 贴地走（`--game` 默认开 `groundLock`，`cam_y == 0`）、C14 右键 2× 望远镜（共享缩放针孔模型、前景逐像素对齐、视野 ±22° 内信标显形半径扩至 32 u）、3D 青白落点归航柱、信号趋势箭头与定位脉冲、C2 自定义 GLSL 四层后处理通道（零额外渲染目标，嵌入合成通道前景与 HUD 之间）及全套游戏 HUD 叠层。
+  - AI 助手做的核对：新建 GPU 逐像素测试 `penelopeia_post_test`（12 项，最大灰阶差 1），扩充 `camera_test`（1,199 项）、`warp_test`（45 项）、`foreground_test`（26 项）、`pacer_test`（443 项）、`game_test`（12,913 项）与 `test_game_play.py`（含 `--script-zoom 2 --validate`）；ctest 15/15、Python 72/72、MoltenVK（带验证层 0 条）与 KosmicKrisp 双运行时全过；1:1 肉眼检查 7 张离屏验证截图并修正两处排版重叠；两份新 `RESULTS.md`（`2026-12-14_manual_wall_1` 与 `2026-12-14_C2_C13_C14_gameplay`）均配 `check_numbers.py` 核对 `MISSING: 0`。
+  - 本人在这一段里做的：在单卡 pod 上完成带窗口人工实连并给出关键观感反馈；批准 5 单元实施方案。下一步由本人在单卡 pod 带窗口实玩一局 `--game` 验收修复与手感。
+  - 文档：`data/metrics/2026-12-14_manual_wall_1/`、`data/metrics/2026-12-14_C2_C13_C14_gameplay/`、`docs/游戏提案.md`、`docs/讨论纪要与路线图.md`、`AGENTS.md`、`README.md`、`docs/报告草稿.md`、`JOURNAL.md`、本记录。
