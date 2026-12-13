@@ -1,6 +1,7 @@
 #include "video/Pacer.h"
 
 #include <algorithm>
+#include <cmath>
 
 void Pacer::configure(const Config& config) {
     m_config = config;
@@ -10,6 +11,9 @@ void Pacer::configure(const Config& config) {
 void Pacer::reset(int64_t nowNs) {
     m_state = State::Waiting;
     m_waitingSinceNs = nowNs;
+    m_lastTickNs = nowNs;
+    m_rateOffsetFrames = 0.0;
+    m_emaDepth = static_cast<double>(m_config.targetFrames);
     m_missingSinceNs = -1;
     m_shown = kNoFrame;
     m_due = kNoFrame;
@@ -21,6 +25,10 @@ void Pacer::setPaused(bool paused) {
 
 std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
     const FrameBuffer::View all = probe(kNoFrame);
+    const double dt = (m_lastTickNs > 0 && nowNs > m_lastTickNs)
+        ? std::clamp(static_cast<double>(nowNs - m_lastTickNs) / static_cast<double>(kNsPerSecond), 0.0, 0.25)
+        : 0.0;
+    m_lastTickNs = nowNs;
 
     if (m_state == State::Waiting) {
         const bool enough = all.count >= m_config.targetFrames;
@@ -32,21 +40,47 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
         const size_t span = std::min<size_t>(all.count, m_config.targetFrames) - 1;
         m_k0 = all.newest >= span ? all.newest - span : 0;
         m_t0 = nowNs;
+        m_rateOffsetFrames = 0.0;
+        m_emaDepth = static_cast<double>(std::min<size_t>(all.count, m_config.targetFrames));
         m_state = State::Running;
     }
     if (m_paused) {
         return std::nullopt;
     }
 
-    // 名义帧号：起点那一帧，加上走过的整帧数
-    m_due = m_k0 + static_cast<uint64_t>(static_cast<double>(nowNs - m_t0) / kNsPerSecond * m_config.fps);
+    // B3 自适应播放速率：仅在 Running 且开启 adaptiveRate 时，按滤波后的缓冲深度做 ±6% 柔和调节。
+    // 死区内 rateScale 严格等于 1.0，不改动 m_rateOffsetFrames，与名义公式逐位一致。
+    double rateScale = 1.0;
+    if (m_config.adaptiveRate && m_state == State::Running && dt > 0.0) {
+        const double tau = std::max(m_config.depthTauSeconds, 0.1);
+        const double alpha = 1.0 - std::exp(-dt / tau);
+        m_emaDepth += (static_cast<double>(all.count) - m_emaDepth) * alpha;
+        const double err = m_emaDepth - static_cast<double>(m_config.targetFrames);
+        const double deadband = std::max(0.0, m_config.rateDeadbandFrames);
+        if (std::abs(err) > deadband) {
+            const double excess = err > 0.0 ? (err - deadband) : (err + deadband);
+            const double delta = std::clamp(excess * m_config.rateGainPerFrame,
+                                            -m_config.rateMaxDelta, m_config.rateMaxDelta);
+            rateScale = 1.0 + delta;
+        }
+        if (rateScale != 1.0) {
+            m_rateOffsetFrames += (rateScale - 1.0) * dt * m_config.fps;
+        }
+    }
 
-    // 过载：缓冲比目标深出余量以上，播放位置往前挪，正好剩目标深度。
+    // 名义帧号：起点那一帧，加上走过的整帧数（叠加自适应速率的平滑相位偏移）
+    const double nominal = static_cast<double>(nowNs - m_t0) / kNsPerSecond * m_config.fps;
+    const double phase = std::max(0.0, nominal + m_rateOffsetFrames);
+    m_due = m_k0 + static_cast<uint64_t>(phase);
+
+    // 过载：缓冲比目标深出余量以上（真正积压），播放位置往前挪，正好剩目标深度。
     // 越过去的帧在下面换帧的时候一起记，这里不另记。
     if (!all.empty && m_due <= all.newest &&
         all.newest - m_due > m_config.targetFrames + m_config.overDepthMargin) {
         m_k0 = all.newest - m_config.targetFrames;
         m_t0 = nowNs;
+        m_rateOffsetFrames = 0.0;
+        m_emaDepth = static_cast<double>(m_config.targetFrames);
         m_due = m_k0;
     }
 
@@ -60,6 +94,8 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
         }
         m_k0 = all.newest + 1 >= m_config.targetFrames ? all.newest - m_config.targetFrames + 1 : 0;
         m_t0 = nowNs;
+        m_rateOffsetFrames = 0.0;
+        m_emaDepth = static_cast<double>(m_config.targetFrames);
         m_due = m_k0;
         m_state = State::Running;
         m_missingSinceNs = -1;

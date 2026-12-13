@@ -3,16 +3,18 @@
 // 节拍器：每个显示刷新决定一次，这一拍要不要换神经帧、换成哪一帧。
 //
 // 第 k 帧的名义显示时刻是 t0 + (k − k0) / fps：t0 是播放起点的时刻，k0 是起点上那一帧。
-// 每一拍取名义时刻已经到了的最新一帧。四条规则：
+// 四条规则（B3 补上自适应播放速率）：
 //   起步和重开  攒够目标深度的帧再起步，最多等 startTimeoutNs；从最旧的那一帧放起。
-//   欠载        名义时刻到了的帧不在缓冲里，等过 graceNs 还没有：判为欠载，继续显示上一帧。
-//   欠载恢复    缓冲重新攒够目标深度：丢掉多出来的，只留目标深度，以最新的一帧为基准重新起步。
-//   过载        缓冲比目标深出 overDepthMargin 以上：把播放位置往前挪，正好剩目标深度，跳过的算丢弃。
+//   自适应速率  用时间常数 ~2 秒的指数滑动平均跟踪缓冲深度（平滑掉 1 Hz 成簇到达锯齿）；
+//               偏离目标深度超过死区时，播放速率在 ±6% 内平滑微调（缺帧温和蓄水、略超温和追赶），
+//               既不硬跳丢帧也不易欠载。在死区内速率严格为 1.0，与名义时刻逐位一致。
+//   欠载与恢复  名义时刻到了的帧不在缓冲里，等过 graceNs 还没有：判为欠载，继续显示上一帧；
+//               重新攒够目标深度后以最新帧为基准重新起步。
+//   过载        缓冲比目标深出 overDepthMargin 以上（真正积压，非单 chunk 成簇峰值）：
+//               往前跳到正好剩目标深度，跳过的算丢弃。
 //
 // 欠载恢复这一条是为真模型加的。G1 实测重开时帧流断 0.68 到 0.74 秒，之后的内容比墙上时钟晚这么多，
 // 客户端不重新对齐的话，第一次重开以后每一帧都迟到。
-//
-// 细策略（自适应播放速率、渐进的追赶、按缓冲深度节流）是 B3 的事，换规则时这个接口不变。
 
 #include <cstdint>
 #include <functional>
@@ -31,8 +33,13 @@ public:
         double fps = 16.0;                        // HELLO 给的流帧率
         uint32_t targetFrames = 8;                // 目标深度，帧数
         int64_t graceNs = 50 * kNsPerMs;          // 该到的帧迟到多久算欠载
-        uint32_t overDepthMargin = 2;             // 比目标深出这么多帧才追赶
+        uint32_t overDepthMargin = 10;            // 容忍单 chunk 16 帧成簇峰值，真正积压超出此余量才硬跳丢帧
         int64_t startTimeoutNs = 2 * kNsPerSecond;   // 起步最多等这么久
+        bool adaptiveRate = true;                 // B3：按平滑缓冲深度做 ±6% 自适应速率微调
+        double rateDeadbandFrames = 1.5;          // 离目标深度在此帧数内不调速，保持精确 1.0×
+        double rateGainPerFrame = 0.02;           // 超出死区每帧调节的比例（2%/帧）
+        double rateMaxDelta = 0.06;               // 速率微调上限（±6%）
+        double depthTauSeconds = 2.0;             // 深度低通滤波时间常数（平滑 1 Hz 成簇到达锯齿）
     };
 
     enum class State { Waiting, Running, Starved };
@@ -65,6 +72,9 @@ private:
     bool m_paused = false;
     uint64_t m_k0 = 0;             // 播放起点上的帧号
     int64_t m_t0 = 0;              // 播放起点的时刻
+    int64_t m_lastTickNs = 0;      // 上一次 tick 的时刻（算 dt 供自适应速率与 EMA 用）
+    double m_rateOffsetFrames = 0.0; // 自适应微调相对名义相位的累计偏移（帧）
+    double m_emaDepth = 0.0;       // 指数平滑后的缓冲深度（帧）
     uint64_t m_due = kNoFrame;
     uint64_t m_shown = kNoFrame;
     int64_t m_waitingSinceNs = 0;

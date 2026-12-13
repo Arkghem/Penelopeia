@@ -294,6 +294,71 @@ int main() {
         CHECK(pacer.shown() == 7, "放到了第 7 帧");
     }
 
+    // ---- 8. B3 成簇到达（模拟 manual_wall_1：每 0.982 秒一个 16 帧 chunk，4 组在 0.375 秒内到齐，空档 0.607 秒） ----
+    {
+        Pacer pacer;
+        Pacer::Config cfg;
+        cfg.targetFrames = 12;
+        pacer.configure(cfg);
+        pacer.reset(kStartNs);
+        FakeBuffer buffer;
+        int64_t now = kStartNs;
+        // 按真实引擎节奏（s_per_chunk = 982 ms，4 组分别在 +0/+125/+250/+375 ms 到达，每组 4 帧）运行 60 秒
+        constexpr int64_t kChunkPeriodNs = 982 * kNsPerMs;
+        constexpr int64_t kGroupOffsets[4] = { 0, 125 * kNsPerMs, 250 * kNsPerMs, 375 * kNsPerMs };
+        uint64_t nextChunk = 0;
+        uint64_t nextGroup = 0;
+        uint64_t nextFrameId = 0;
+        for (int i = 0; i < 60 * 60; ++i) {
+            while (nextChunk < 100) {
+                const int64_t arriveNs = kStartNs + static_cast<int64_t>(nextChunk) * kChunkPeriodNs +
+                                         kGroupOffsets[nextGroup];
+                if (arriveNs > now) {
+                    break;
+                }
+                buffer.add(nextFrameId, nextFrameId + 3);
+                nextFrameId += 4;
+                if (++nextGroup == 4) {
+                    nextGroup = 0;
+                    ++nextChunk;
+                }
+            }
+            tick(pacer, buffer, now);
+        }
+        CHECK(pacer.state() == Pacer::State::Running, "成簇 0.982 s/chunk 跑 60 秒始终稳定运行");
+        CHECK(pacer.stats().underruns == 0, "B3 自适应速率下成簇到达 60 秒零欠载");
+        CHECK(pacer.stats().dropped == 0, "B3 容忍单 chunk 突发并平滑追赶，60 秒零误丢帧");
+        CHECK(buffer.frames.size() >= 3 && buffer.frames.size() <= 22, "缓冲深度稳态收敛在安全区间内");
+    }
+
+    // ---- 9. B3 浅缓冲渐进蓄水恢复（模拟 pacer_depth.txt：起步/重开后缓冲偏浅，自动慢放蓄回目标深度） ----
+    {
+        Pacer pacer;
+        Pacer::Config cfg;
+        cfg.targetFrames = 12;
+        pacer.configure(cfg);
+        pacer.reset(kStartNs);
+        FakeBuffer buffer;
+        int64_t now = kStartNs;
+        // 先放 12 帧起步，然后立刻模拟一次断流（把深度削到只剩 4 帧），随后按精确 16 fps 均匀来帧 25 秒
+        buffer.add(0, 11);
+        tick(pacer, buffer, now);
+        buffer.frames.erase(buffer.frames.find(5), buffer.frames.end()); // 缓冲只剩 1..4（4 帧），远低于目标 12
+        uint64_t nextId = 5;
+        int64_t nextArrive = now + kFrameNs;
+        for (int i = 0; i < 25 * 60; ++i) {
+            while (nextArrive <= now) {
+                buffer.add(nextId, nextId);
+                ++nextId;
+                nextArrive += kFrameNs;
+            }
+            tick(pacer, buffer, now);
+        }
+        CHECK(pacer.stats().underruns == 0, "浅缓冲恢复期间不欠载");
+        CHECK(pacer.stats().dropped == 0, "浅缓冲恢复期间不丢帧");
+        CHECK(buffer.frames.size() >= 10, "浅缓冲（4 帧）经自适应慢放自动蓄水回到目标深度（>=10 帧）");
+    }
+
     if (g_failures == 0) {
         std::printf("[PASS] pacer_test: %d checks\n", g_checks);
         return 0;
