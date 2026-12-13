@@ -1,0 +1,17 @@
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:204: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+rank 0 of 1: 27 training rollouts per process, 6 held out per process, 24576 trainable parameters
+step 100 loss 0.2252 | 0.61 samples/s per process | peak 26.0 GB
+step 200 loss 0.1752 | 0.62 samples/s per process | peak 26.0 GB
+step 300 loss 0.1713 | 0.62 samples/s per process | peak 26.0 GB
+step 400 loss 0.1765 | 0.62 samples/s per process | peak 26.0 GB | held out, no context: 0.1598 with the condition, 0.2233 without | wrong context: 0.2674 with the condition, 0.3052 without
+step 500 loss 0.1767 | 0.62 samples/s per process | peak 26.0 GB
+step 600 loss 0.1859 | 0.61 samples/s per process | peak 26.0 GB
+step 700 loss 0.1899 | 0.66 samples/s per process | peak 26.0 GB
+step 800 loss 0.1787 | 0.65 samples/s per process | peak 26.0 GB | held out, no context: 0.1405 with the condition, 0.2112 without | wrong context: 0.2147 with the condition, 0.3025 without
+step 900 loss 0.1409 | 0.65 samples/s per process | peak 26.0 GB
+step 1000 loss 0.1914 | 0.63 samples/s per process | peak 26.0 GB
+step 1100 loss 0.1703 | 0.62 samples/s per process | peak 26.0 GB
+step 1200 loss 0.159 | 0.65 samples/s per process | peak 26.0 GB | held out, no context: 0.1659 with the condition, 0.2404 without | wrong context: 0.251 with the condition, 0.3025 without
+done: 1200 steps -> /root/d1/runs/wrong4

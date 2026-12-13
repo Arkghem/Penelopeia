@@ -1,0 +1,32 @@
+{
+ "d1cam": {
+  "command": "cd ~/Penelopeia && bash train/pilot_cam.sh",
+  "start": "2026-12-12T23:57:20Z",
+  "exit": 0
+ },
+ "d1camg2": {
+  "command": "cd ~/Penelopeia && G2_ONLY=1 bash train/pilot_cam.sh",
+  "start": "2026-12-13T03:02:51Z",
+  "exit": 0
+ },
+ "d1camwait": {
+  "command": "until [ -s ~/d1/eval/cam1_heldout.json ] && [ -s ~/d1/eval/cam2_heldout.json ] && [ -s ~/d1/eval/cam4_heldout.json ]; do sleep 20; done; echo first-alpha-1-wall-evaluations-are-there; ls -la ~/d1/eval/cam*_heldout.json ~/d1/eval/cam*_stonehenge.json 2>/dev/null",
+  "start": "2026-12-13T00:02:17Z",
+  "exit": 1
+ },
+ "d1dframes": {
+  "command": "cd /tmp/d1d && . ~/lingbot-world-v2-realtime/.venv/bin/activate && python frames.py ~/d1/eval/frames --out /tmp/d1d",
+  "start": "2026-12-13T04:24:52Z",
+  "exit": 0
+ },
+ "d1dsmoke": {
+  "command": "cd ~/Penelopeia && export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True && . ~/lingbot-world-v2-realtime/.venv/bin/activate && CUDA_VISIBLE_DEVICES=0 python train/smoke_cam.py --data $HOME/d1/recordings/wall_forward_s102 --out $HOME/d1/eval/d1d_smoke.json",
+  "start": "2026-12-12T23:55:10Z",
+  "exit": 0
+ },
+ "d1dsmokepatch": {
+  "command": "cd ~/Penelopeia && export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True && . ~/lingbot-world-v2-realtime/.venv/bin/activate && CUDA_VISIBLE_DEVICES=1 python train/smoke_cam.py --entry patch --data $HOME/d1/recordings/wall_forward_s102 --out $HOME/d1/eval/d1d_smoke_patch.json",
+  "start": "2026-12-12T23:55:11Z",
+  "exit": 0
+ }
+}

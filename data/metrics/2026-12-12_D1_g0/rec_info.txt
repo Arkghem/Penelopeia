@@ -1,0 +1,61 @@
+  prompt: 'The video presents a cinematic, first-person wandering experience through a hyper-realisti'
+  chunks=237 frames=3744 steady=220.751s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'The video presents a cinematic, first-person wandering experience through a hyper-realisti'
+  chunks=237 frames=3748 steady=220.349s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'The video presents a cinematic, first-person wandering experience through a hyper-realisti'
+  chunks=237 frames=3744 steady=220.752s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'The video presents a cinematic, first-person wandering experience through a hyper-realisti'
+  chunks=237 frames=3752 steady=220.235s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'The video presents a soaring journey through a fantasy jungle. The wind whips past the rid'
+  chunks=239 frames=3788 steady=220.074s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 238 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 18]
+  prompt: 'The video presents a soaring journey through a fantasy jungle. The wind whips past the rid'
+  chunks=239 frames=3788 steady=220.353s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 238 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 18]
+  prompt: 'This is a first-person-view video from the perspective of a rider gripping the reins of a '
+  chunks=240 frames=3792 steady=220.95s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 239 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 19]
+  prompt: 'This is a first-person-view video from the perspective of a rider gripping the reins of a '
+  chunks=240 frames=3792 steady=220.81s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 239 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 19]
+  prompt: 'A serene lakeside scene with a lone tree standing in calm water, surrounded by distant sno'
+  chunks=237 frames=3744 steady=220.962s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'A serene lakeside scene with a lone tree standing in calm water, surrounded by distant sno'
+  chunks=236 frames=3728 steady=220.489s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 235 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 15]
+  prompt: 'A serene lakeside scene with a lone tree standing in calm water, surrounded by distant sno'
+  chunks=236 frames=3740 steady=220.232s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 235 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 15]
+  prompt: 'A serene lakeside scene with a lone tree standing in calm water, surrounded by distant sno'
+  chunks=237 frames=3744 steady=220.98s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'A serene lakeside scene with a lone tree standing in calm water, surrounded by distant sno'
+  chunks=237 frames=3744 steady=220.998s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'A slow panoramic sweep around Stonehenge on a misty, overcast day, capturing the ancient s'
+  chunks=237 frames=3744 steady=220.983s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'A slow panoramic sweep around Stonehenge on a misty, overcast day, capturing the ancient s'
+  chunks=240 frames=3792 steady=220.551s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 239 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 19]
+  prompt: 'A first-person walk along the Great Wall of China on a clear autumn day: weathered grey br'
+  chunks=238 frames=3760 steady=220.574s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 237 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 17]
+  prompt: 'A first-person walk along the Great Wall of China on a clear autumn day: weathered grey br'
+  chunks=237 frames=3756 steady=220.227s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 236 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 16]
+  prompt: 'A first-person walk along the Great Wall of China on a clear autumn day: weathered grey br'
+  chunks=239 frames=3776 steady=221.173s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 238 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 18]
+  prompt: 'A first-person walk along the Great Wall of China on a clear autumn day: weathered grey br'
+  chunks=238 frames=3760 steady=220.662s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 237 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 17]
+  prompt: 'A first-person walk along the Great Wall of China on a clear autumn day: weathered grey br'
+  chunks=238 frames=3764 steady=220.401s missing_extras=0 dropped=0 error=None
+  none: 11 rollouts, 237 chunks [22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 17]
+TOTAL usable chunks: {'none': 4736, 'raw': 4736, 'gauge': 4736}

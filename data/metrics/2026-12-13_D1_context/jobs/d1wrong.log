@@ -1,0 +1,42 @@
+wrong-context pilot: P=0.15 0.3 0.6 1.0 DISTANCE=8, 1200 steps on 3 recordings, configurations 1 2 3 4  (19:51:00)
+WRONG training done, exit codes 0 0 0 0  (20:25:57)
+G2 on the held-out wall rollouts and on stonehenge  (20:25:57)
+WRONG G2 done, exit codes 0 0 0 0  (20:35:49)
+wrong1 heldout: G2 {"0": {"base": {"n": 12, "median": 0.8106, "p10": 0.7514, "p90": 0.8732}, "own": {"n": 12, "median": 0.8344, "p10": 0.737, "p90": 0.8703}, "follow": {"wall": {"n": 12, "median": 0.4433, "p10": 0.2342, "p90": 0.5952}, "floor": {"n": 12, "median": 0.035, "p10": 0.0025, "p90": 0.2765}, "mirror": {"n": 12, "median": -0.0322, "p10": -0.2037, "p90": 0.023}, "layout": {"n": 12, "median": 0.0641, "p10": -0.0265, "p90": 0.1016}}, "base_on_target": {"wall": {"n": 12, "median": 0.3564, "p10": 0.2782, "p90": 0.3889}, "floor": {"n": 12, "median": 0.2329, "p10": -0.1921, "p90": 0.3087}, "mirror": {"n": 1
+wrong1 stonehenge: G2 {"0": {"base": {"n": 14, "median": 0.9805, "p10": 0.9548, "p90": 0.9841}, "own": {"n": 14, "median": 0.9789, "p10": 0.9379, "p90": 0.9836}, "follow": {"wall": {"n": 14, "median": 0.5761, "p10": 0.2859, "p90": 0.5975}, "floor": {"n": 14, "median": -0.0011, "p10": -0.0104, "p90": 0.0014}, "mirror": {"n": 14, "median": -0.0001, "p10": -0.0034, "p90": 0.0017}, "layout": {"n": 14, "median": -0.0001, "p10": -0.0227, "p90": 0.0029}}, "base_on_target": {"wall": {"n": 14, "median": 0.3571, "p10": 0.351, "p90": 0.4422}, "floor": {"n": 14, "median": 0.7445, "p10": -0.2628, "p90": 0.7509}, "mirror": {"
+wrong2 heldout: G2 {"0": {"base": {"n": 12, "median": 0.8106, "p10": 0.7514, "p90": 0.8732}, "own": {"n": 12, "median": 0.8338, "p10": 0.7491, "p90": 0.8695}, "follow": {"wall": {"n": 12, "median": 0.4032, "p10": 0.2081, "p90": 0.5844}, "floor": {"n": 12, "median": 0.0439, "p10": 0.0039, "p90": 0.2849}, "mirror": {"n": 12, "median": -0.0372, "p10": -0.2492, "p90": 0.0325}, "layout": {"n": 12, "median": 0.0676, "p10": -0.0419, "p90": 0.1097}}, "base_on_target": {"wall": {"n": 12, "median": 0.3564, "p10": 0.2782, "p90": 0.3889}, "floor": {"n": 12, "median": 0.2329, "p10": -0.1921, "p90": 0.3087}, "mirror": {"n"
+wrong2 stonehenge: G2 {"0": {"base": {"n": 14, "median": 0.9805, "p10": 0.9548, "p90": 0.9841}, "own": {"n": 14, "median": 0.9781, "p10": 0.9319, "p90": 0.9836}, "follow": {"wall": {"n": 14, "median": 0.5852, "p10": 0.2168, "p90": 0.599}, "floor": {"n": 14, "median": -0.0013, "p10": -0.0154, "p90": 0.0022}, "mirror": {"n": 14, "median": -0.0002, "p10": -0.0135, "p90": 0.0014}, "layout": {"n": 14, "median": 0.0008, "p10": -0.0288, "p90": 0.0047}}, "base_on_target": {"wall": {"n": 14, "median": 0.3571, "p10": 0.351, "p90": 0.4422}, "floor": {"n": 14, "median": 0.7445, "p10": -0.2628, "p90": 0.7509}, "mirror": {"n"
+wrong3 heldout: G2 {"0": {"base": {"n": 12, "median": 0.8106, "p10": 0.7514, "p90": 0.8732}, "own": {"n": 12, "median": 0.8357, "p10": 0.8035, "p90": 0.8918}, "follow": {"wall": {"n": 12, "median": 0.3282, "p10": 0.1239, "p90": 0.5237}, "floor": {"n": 12, "median": 0.043, "p10": 0.005, "p90": 0.2363}, "mirror": {"n": 12, "median": -0.0379, "p10": -0.2399, "p90": 0.0305}, "layout": {"n": 12, "median": 0.075, "p10": -0.0123, "p90": 0.1173}}, "base_on_target": {"wall": {"n": 12, "median": 0.3564, "p10": 0.2782, "p90": 0.3889}, "floor": {"n": 12, "median": 0.2329, "p10": -0.1921, "p90": 0.3087}, "mirror": {"n": 1
+wrong3 stonehenge: G2 {"0": {"base": {"n": 14, "median": 0.9805, "p10": 0.9548, "p90": 0.9841}, "own": {"n": 14, "median": 0.9799, "p10": 0.9354, "p90": 0.985}, "follow": {"wall": {"n": 14, "median": 0.5528, "p10": 0.1865, "p90": 0.5692}, "floor": {"n": 14, "median": -0.002, "p10": -0.0241, "p90": 0.0014}, "mirror": {"n": 14, "median": 0.0024, "p10": -0.0144, "p90": 0.0417}, "layout": {"n": 14, "median": 0.0029, "p10": -0.0073, "p90": 0.0066}}, "base_on_target": {"wall": {"n": 14, "median": 0.3571, "p10": 0.351, "p90": 0.4422}, "floor": {"n": 14, "median": 0.7445, "p10": -0.2628, "p90": 0.7509}, "mirror": {"n": 
+wrong4 heldout: G2 {"0": {"base": {"n": 12, "median": 0.8106, "p10": 0.7514, "p90": 0.8732}, "own": {"n": 12, "median": 0.8514, "p10": 0.804, "p90": 0.8956}, "follow": {"wall": {"n": 12, "median": 0.403, "p10": 0.1365, "p90": 0.5839}, "floor": {"n": 12, "median": 0.0432, "p10": 0.0052, "p90": 0.2242}, "mirror": {"n": 12, "median": -0.0273, "p10": -0.0759, "p90": 0.139}, "layout": {"n": 12, "median": 0.0673, "p10": 0.0123, "p90": 0.1576}}, "base_on_target": {"wall": {"n": 12, "median": 0.3564, "p10": 0.2782, "p90": 0.3889}, "floor": {"n": 12, "median": 0.2329, "p10": -0.1921, "p90": 0.3087}, "mirror": {"n": 12
+wrong4 stonehenge: G2 {"0": {"base": {"n": 14, "median": 0.9805, "p10": 0.9548, "p90": 0.9841}, "own": {"n": 14, "median": 0.9803, "p10": 0.9242, "p90": 0.9853}, "follow": {"wall": {"n": 14, "median": 0.5586, "p10": -0.0798, "p90": 0.578}, "floor": {"n": 14, "median": -0.0009, "p10": -0.0247, "p90": 0.0044}, "mirror": {"n": 14, "median": 0.0036, "p10": -0.0023, "p90": 0.0142}, "layout": {"n": 14, "median": 0.0083, "p10": 0.0002, "p90": 0.0697}}, "base_on_target": {"wall": {"n": 14, "median": 0.3571, "p10": 0.351, "p90": 0.4422}, "floor": {"n": 14, "median": 0.7445, "p10": -0.2628, "p90": 0.7509}, "mirror": {"n":
+G3 on the adapters, one GPU each  (20:35:49)
+WRONG done, G3 exit codes 0 0 0 0  (21:00:57)
+wrong1: G3 on GPU 0: weights /root/d1/runs/wrong1/adapter.npy, sets stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return  (20:35:49)
+wrong1:   g3_wrong1_stonehenge_lookaway: exit 0  (20:40:52)
+wrong1:   g3_wrong1_wall_lookaway_all: exit 0  (20:50:19)
+wrong1:   g3_wrong1_wall_lookaway: exit 0  (20:52:01)
+wrong1:   g3_wrong1_stonehenge_return: exit 0  (20:53:53)
+wrong1:   g3_wrong1_wall_return: exit 0  (20:57:42)
+wrong1: G3 done  (20:57:42)
+wrong2: G3 on GPU 1: weights /root/d1/runs/wrong2/adapter.npy, sets stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return  (20:35:49)
+wrong2:   g3_wrong2_stonehenge_lookaway: exit 0  (20:40:05)
+wrong2:   g3_wrong2_wall_lookaway_all: exit 0  (20:52:09)
+wrong2:   g3_wrong2_wall_lookaway: exit 0  (20:53:33)
+wrong2:   g3_wrong2_stonehenge_return: exit 0  (20:55:48)
+wrong2:   g3_wrong2_wall_return: exit 0  (21:00:57)
+wrong2: G3 done  (21:00:57)
+wrong3: G3 on GPU 2: weights /root/d1/runs/wrong3/adapter.npy, sets stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return  (20:35:49)
+wrong3:   g3_wrong3_stonehenge_lookaway: exit 0  (20:41:13)
+wrong3:   g3_wrong3_wall_lookaway_all: exit 0  (20:53:17)
+wrong3:   g3_wrong3_wall_lookaway: exit 0  (20:54:37)
+wrong3:   g3_wrong3_stonehenge_return: exit 0  (20:56:48)
+wrong3:   g3_wrong3_wall_return: exit 0  (20:59:33)
+wrong3: G3 done  (20:59:33)
+wrong4: G3 on GPU 3: weights /root/d1/runs/wrong4/adapter.npy, sets stonehenge_lookaway wall_lookaway_all wall_lookaway stonehenge_return wall_return  (20:35:49)
+wrong4:   g3_wrong4_stonehenge_lookaway: exit 0  (20:40:32)
+wrong4:   g3_wrong4_wall_lookaway_all: exit 0  (20:50:09)
+wrong4:   g3_wrong4_wall_lookaway: exit 0  (20:51:32)
+wrong4:   g3_wrong4_stonehenge_return: exit 0  (20:53:07)
+wrong4:   g3_wrong4_wall_return: exit 0  (20:55:56)
+wrong4: G3 done  (20:55:56)

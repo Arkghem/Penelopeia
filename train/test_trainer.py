@@ -23,7 +23,8 @@ warnings.filterwarnings("ignore", message="CUDA is not available")
 LAT_H, LAT_W, F, N = 4, 6, 4, 12
 IMG_H, IMG_W = LAT_H * 8, LAT_W * 8
 SCHED = dict(t=[torch.tensor([t]) for t in (999, 937, 833, 625)], t_zero=torch.tensor([0]),
-             sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1))   # [i] gives [1, 1, 1, 1], as in the engine
+             sigma_x0=torch.tensor([1.0, 0.9375, 0.8333, 0.625]).reshape(4, 1, 1, 1, 1),   # [i] gives [1, 1, 1, 1], as in the engine
+             sigma_noise=torch.tensor([0.9375, 0.8333, 0.625]).reshape(3, 1, 1, 1, 1))
 
 
 def noise(c):
@@ -116,6 +117,67 @@ class TestCache(unittest.TestCase):
         make_trainer(seed=9).fill(ro, c=7, context=3)
         for ka, kb in zip(sink_a[0], ro.sink[0]):
             self.assertTrue(torch.equal(ka, kb))
+
+    def test_other_chunks_in_the_context_stand_where_the_chunks_before_c_would(self):
+        """G3's latent map: the first visit's chunks as the context of a revisit. Written where the chunks
+        before c stand, so the cache and the loss are those of a rollout in which they are those chunks."""
+        ro, tr = self.ro, self.tr
+        copy = Rollout(ro.x0.clone(), ro.y.clone(), ro.plucker.clone(), ro.cond.clone(), name="copy")
+        for i, j in enumerate((2, 3, 4)):             # in the copy, chunks 6, 7 and 8 are chunks 2, 3 and 4
+            copy.x0[6 + i], copy.y[6 + i], copy.plucker[6 + i], copy.cond[6 + i] = ro.x0[j], ro.y[j], ro.plucker[j], ro.cond[j]
+        tr.fill(copy, c=9, context=3)
+        keys = [c["k"].clone() for c in tr.kv]
+        eps = noise(9)
+        loss = tr.loss(copy, 9, 3, 1, eps=eps)
+        tr.fill(ro, c=9, context=3, chunks=[2, 3, 4])
+        for c, k in zip(tr.kv, keys):
+            self.assertTrue(torch.equal(c["k"], k))
+            self.assertEqual((c["global_end_int"], c["local_end_int"]), (9 * tr.chunk_tokens, tr.window_tokens - tr.chunk_tokens))
+        self.assertTrue(torch.equal(tr.loss(ro, 9, 3, 1, eps=eps, chunks=[2, 3, 4]), loss))
+        with self.assertRaises(ValueError):
+            tr.fill(ro, c=9, context=3, chunks=[2, 3])
+        with self.assertRaises(ValueError):
+            tr.fill(ro, c=4, context=3, chunks=[2, 3, 4])      # they would stand in the sink
+
+    def test_attenuating_the_context_scales_the_rolling_values_and_nothing_else(self):
+        """Experiment 0: the context says less, where it was. Scale 1 is not calling it; another scales the
+        rolling values and leaves the sink, the keys and the room made for the query chunk as they were."""
+        ro, tr = self.ro, self.tr
+        tr.fill(ro, c=7, context=3)
+        before = [(c["k"].clone(), c["v"].clone()) for c in tr.kv]
+        tr.attenuate(1.0)
+        self.assertTrue(all(torch.equal(c["v"], v) for c, (_, v) in zip(tr.kv, before)))
+        tr.attenuate(0.5)
+        s, e = tr.sink_tokens, tr.kv[0]["local_end_int"]
+        self.assertEqual(e, tr.window_tokens - tr.chunk_tokens)
+        for c, (k, v) in zip(tr.kv, before):
+            self.assertTrue(torch.equal(c["k"], k))
+            self.assertTrue(torch.equal(c["v"][:, s:e], v[:, s:e] * 0.5))
+            self.assertTrue(torch.equal(c["v"][:, :s], v[:, :s]))            # the sink
+            self.assertTrue(torch.equal(c["v"][:, e:], v[:, e:]))            # the room for the query chunk
+        self.assertTrue(all(c["local_end_int"] == e for c in tr.kv))
+        tr.attenuate(0.0)
+        for c, (k, v) in zip(tr.kv, before):
+            self.assertEqual(float(c["v"][:, s:e].abs().sum()), 0.0)
+            self.assertTrue(torch.equal(c["v"][:, :s], v[:, :s]))
+            self.assertTrue(torch.equal(c["k"], k))
+
+    def test_a_generated_chunk_committed_is_what_the_next_chunk_goes_on_from(self):
+        """After denoising, the engine writes x0 at t=0 over the last step's keys and values (Trainer.commit)
+        and the next chunk is generated from there (cache_ready): as if that chunk were the recorded one.
+        G3's latent map holds for as long as the window keeps it, so the stream has to go on from the
+        model's own chunks to see that."""
+        ro, tr = self.ro, self.tr
+        x_gen = torch.randn(16, F, LAT_H, LAT_W, generator=torch.Generator().manual_seed(5))
+        zero = torch.zeros_like(ro.cond[7])
+        tr.fill(ro, c=7, context=3)
+        tr.commit(x_gen, ro, 7, zero)
+        got = tr.generate(ro, 8, 3, generator=torch.Generator().manual_seed(77), cache_ready=True)
+        copy = Rollout(ro.x0.clone(), ro.y.clone(), ro.plucker.clone(), ro.cond.clone())
+        copy.x0[7], copy.cond[7] = x_gen, zero
+        ref = tr.generate(copy, 8, 3, generator=torch.Generator().manual_seed(77))
+        self.assertLess((got.float() - ref.float()).abs().max().item(), 1e-4)      # the same cache to float noise: the engine's eviction
+        self.assertGreater((got.float() - tr.generate(copy, 8, 3, generator=torch.Generator().manual_seed(78)).float()).abs().max().item(), 1e-2)
 
 
 class TestStep(unittest.TestCase):
@@ -233,6 +295,64 @@ class TestStep(unittest.TestCase):
             tr.loss(self.ro, 0, 0, 1)
         with self.assertRaises(ValueError):
             tr.loss(self.ro, N, 0, 1)
+
+
+class TestGenerate(unittest.TestCase):
+
+    def test_is_the_engine_own_loop_from_a_fresh_cache(self):
+        """generate against the loop written out here: chunks 0..c-1 written on a fresh cache, then the
+        four steps with one generator's noise. c = 3 with 2 chunks of context is filled from the start,
+        which is exact."""
+        tr, ro, c = make_trainer(), make_rollout(), 3
+        mine = tr.generate(ro, c, 2, generator=torch.Generator().manual_seed(7))
+        with torch.no_grad():
+            replay_from_the_start(tr, ro, c)
+            tr.model.set_condition(ro.cond[c])
+            g = torch.Generator().manual_seed(7)
+            x = torch.randn(ro.x0[c].shape, generator=g)
+            for k in range(4):
+                out = dit_forward(tr.model, x, tr.t[k], tr.ctx, ro.y[c], {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]},
+                                  tr.kv, tr.cross, c * tr.chunk * tr.fs, tr.window_tokens)
+                x0 = (x.double() - SCHED["sigma_x0"][k] * out.double()).to(out.dtype)
+                if k < 3:
+                    x = (1 - SCHED["sigma_noise"][k]) * x0 + SCHED["sigma_noise"][k] * torch.randn(x0.shape, generator=g)
+        self.assertEqual(mine.shape, ro.x0[c].shape)
+        self.assertTrue(torch.allclose(mine, x0, atol=1e-5), float((mine - x0).abs().max()))
+
+    def test_the_same_noise_gives_the_same_picture_and_the_condition_changes_it(self):
+        tr, ro = make_trainer(), make_rollout()
+        mine = tr.generate(ro, 3, 2, generator=torch.Generator().manual_seed(7))
+        self.assertTrue(torch.equal(mine, tr.generate(ro, 3, 2, generator=torch.Generator().manual_seed(7))))
+        other = tr.generate(ro, 3, 2, cond=tr.no_information, generator=torch.Generator().manual_seed(7))
+        self.assertFalse(torch.equal(mine, other))
+        with self.assertRaises(ValueError):
+            tr.generate(ro, 0, 2)
+
+    def test_a_quieter_context_is_another_picture_and_scale_one_is_not(self):
+        """Experiment 0: context_scale 1 is generate; with the context's values halved the picture is another,
+        and not that of no context: the keys are still there, so the sink gets less of the attention."""
+        ro = make_rollout()
+        tr = make_trainer()
+        seed = lambda: torch.Generator().manual_seed(7)
+        plain = tr.generate(ro, 7, 3, generator=seed())
+        self.assertTrue(torch.equal(plain, tr.generate(ro, 7, 3, generator=seed(), context_scale=1.0)))
+        half = tr.generate(ro, 7, 3, generator=seed(), context_scale=0.5)
+        s = tr.sink_tokens
+        e = tr.window_tokens - tr.chunk_tokens                # where the context ends once room is made for the chunk
+        halved = [c["v"][:, s:e].clone() for c in tr.kv]
+        tr.fill(ro, c=7, context=3)                       # the same cache, filled again and not made quieter
+        for c, v in zip(tr.kv, halved):
+            self.assertTrue(torch.equal(v * 2, c["v"][:, s:e]))
+        silent = tr.generate(ro, 7, 3, generator=seed(), context_scale=0.0)
+        for c in tr.kv:
+            self.assertEqual(float(c["v"][:, s:e].abs().sum()), 0.0)
+        none = tr.generate(ro, 7, 0, generator=seed())
+        for other in (half, silent, none):
+            self.assertFalse(torch.equal(plain, other))
+        self.assertFalse(torch.equal(silent, none))
+        self.assertTrue(torch.equal(tr.generate(ro, 7, 0, generator=seed(), context_scale=0.5), none))   # nothing to scale
+        with self.assertRaises(ValueError):
+            tr.generate(ro, 8, 3, generator=seed(), cache_ready=True, context_scale=0.5)
 
 
 if __name__ == "__main__":

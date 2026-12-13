@@ -1,0 +1,158 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/wall_lookback_s106",
+   "/root/d1/recordings/wall_lookback_s118"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 6,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_wall_lookback.json"
+ },
+ "summary": {
+  "rollouts": 3,
+  "cover": {
+   "n": 12,
+   "median": 0.1464,
+   "p10": 0.1393,
+   "p90": 0.1646
+  },
+  "own_vs_map": {
+   "n": 12,
+   "median": 0.2494,
+   "p10": -0.2895,
+   "p90": 0.5863
+  },
+  "map_vs_oracle": null,
+  "own_vs_oracle": null,
+  "oracle_gap_u": null,
+  "cover_single": {
+   "n": 12,
+   "median": 0.1165,
+   "p10": 0.1043,
+   "p90": 0.1681
+  },
+  "own_vs_map_single": {
+   "n": 12,
+   "median": 0.0606,
+   "p10": -0.2152,
+   "p90": 0.5649
+  },
+  "map_vs_oracle_single": null
+ },
+ "refused": {
+  "wall_lookback_s106/r0": "the map reaches too little of the revisit"
+ },
+ "rows": [
+  {
+   "item": "wall_lookback_s106/r6",
+   "chunk": 15,
+   "seconds_after_visit": 6.75,
+   "cover": 0.1393,
+   "own_vs_map": 0.2602,
+   "cover_single": 0.1043,
+   "own_vs_map_single": 0.0718
+  },
+  {
+   "item": "wall_lookback_s106/r6",
+   "chunk": 17,
+   "seconds_after_visit": 8.75,
+   "cover": 0.1393,
+   "own_vs_map": 0.2544,
+   "cover_single": 0.1043,
+   "own_vs_map_single": 0.067
+  },
+  {
+   "item": "wall_lookback_s106/r6",
+   "chunk": 19,
+   "seconds_after_visit": 10.75,
+   "cover": 0.1393,
+   "own_vs_map": 0.2443,
+   "cover_single": 0.1043,
+   "own_vs_map_single": 0.0541
+  },
+  {
+   "item": "wall_lookback_s106/r6",
+   "chunk": 21,
+   "seconds_after_visit": 12.75,
+   "cover": 0.1393,
+   "own_vs_map": 0.2365,
+   "cover_single": 0.1043,
+   "own_vs_map_single": 0.0525
+  },
+  {
+   "item": "wall_lookback_s118/r1",
+   "chunk": 15,
+   "seconds_after_visit": 6.25,
+   "cover": 0.1646,
+   "own_vs_map": -0.2505,
+   "cover_single": 0.1681,
+   "own_vs_map_single": -0.2113
+  },
+  {
+   "item": "wall_lookback_s118/r1",
+   "chunk": 17,
+   "seconds_after_visit": 8.25,
+   "cover": 0.1646,
+   "own_vs_map": -0.2759,
+   "cover_single": 0.1681,
+   "own_vs_map_single": -0.2144
+  },
+  {
+   "item": "wall_lookback_s118/r1",
+   "chunk": 19,
+   "seconds_after_visit": 10.25,
+   "cover": 0.1646,
+   "own_vs_map": -0.2895,
+   "cover_single": 0.1681,
+   "own_vs_map_single": -0.2152
+  },
+  {
+   "item": "wall_lookback_s118/r1",
+   "chunk": 21,
+   "seconds_after_visit": 12.25,
+   "cover": 0.1646,
+   "own_vs_map": -0.3,
+   "cover_single": 0.1681,
+   "own_vs_map_single": -0.219
+  },
+  {
+   "item": "wall_lookback_s118/r7",
+   "chunk": 15,
+   "seconds_after_visit": 6.25,
+   "cover": 0.1464,
+   "own_vs_map": 0.6019,
+   "cover_single": 0.1165,
+   "own_vs_map_single": 0.5788
+  },
+  {
+   "item": "wall_lookback_s118/r7",
+   "chunk": 17,
+   "seconds_after_visit": 8.25,
+   "cover": 0.1464,
+   "own_vs_map": 0.5863,
+   "cover_single": 0.1165,
+   "own_vs_map_single": 0.5649
+  },
+  {
+   "item": "wall_lookback_s118/r7",
+   "chunk": 19,
+   "seconds_after_visit": 10.25,
+   "cover": 0.1464,
+   "own_vs_map": 0.5606,
+   "cover_single": 0.1165,
+   "own_vs_map_single": 0.5513
+  },
+  {
+   "item": "wall_lookback_s118/r7",
+   "chunk": 21,
+   "seconds_after_visit": 12.25,
+   "cover": 0.1464,
+   "own_vs_map": 0.5354,
+   "cover_single": 0.1165,
+   "own_vs_map_single": 0.5425
+  }
+ ]
+}

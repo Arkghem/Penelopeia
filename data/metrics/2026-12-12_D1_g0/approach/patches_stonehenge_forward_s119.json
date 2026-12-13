@@ -1,0 +1,390 @@
+{
+ "what": "shifts of patches between two frames by template matching, pixels of the frame",
+ "recording": "stonehenge_forward_s119",
+ "rollout": 1,
+ "pairs": "0,8,16,24,32,40",
+ "gap": 1,
+ "intrinsics_fx_fy_cx_cy": [
+  476.91,
+  461.19,
+  415.78,
+  231.79
+ ],
+ "patch": [
+  96,
+  48
+ ],
+ "search": 48,
+ "frame": [
+  832,
+  464
+ ],
+ "rows": [
+  {
+   "latent": 0,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -25,
+      14
+     ],
+     "peak": 0.412,
+     "second": 0.363
+    },
+    "ground_centre": {
+     "shift": [
+      0,
+      16
+     ],
+     "peak": 0.183,
+     "second": 0.162
+    },
+    "ground_right": {
+     "shift": [
+      23,
+      13
+     ],
+     "peak": 0.339,
+     "second": 0.306
+    },
+    "horizon": {
+     "shift": [
+      -4,
+      0
+     ],
+     "peak": 0.948,
+     "second": 0.703
+    },
+    "sky": {
+     "shift": [
+      -5,
+      -1
+     ],
+     "peak": 0.96,
+     "second": 0.953
+    },
+    "thing": {
+     "centre": [
+      348,
+      148
+     ],
+     "cells": 499,
+     "shift": [
+      -2,
+      -2
+     ],
+     "peak": 0.994,
+     "second": 0.977
+    }
+   }
+  },
+  {
+   "latent": 8,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -21,
+      11
+     ],
+     "peak": 0.767,
+     "second": 0.565
+    },
+    "ground_centre": {
+     "shift": [
+      -4,
+      12
+     ],
+     "peak": 0.797,
+     "second": 0.7
+    },
+    "ground_right": {
+     "shift": [
+      18,
+      11
+     ],
+     "peak": 0.364,
+     "second": 0.269
+    },
+    "horizon": {
+     "shift": [
+      -4,
+      0
+     ],
+     "peak": 0.924,
+     "second": 0.764
+    },
+    "sky": {
+     "shift": [
+      -2,
+      -2
+     ],
+     "peak": 0.982,
+     "second": 0.973
+    },
+    "thing": {
+     "centre": [
+      356,
+      148
+     ],
+     "cells": 444,
+     "shift": [
+      -3,
+      -3
+     ],
+     "peak": 0.968,
+     "second": 0.92
+    }
+   }
+  },
+  {
+   "latent": 16,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -24,
+      12
+     ],
+     "peak": 0.454,
+     "second": 0.409
+    },
+    "ground_centre": {
+     "shift": [
+      -2,
+      10
+     ],
+     "peak": 0.477,
+     "second": 0.357
+    },
+    "ground_right": {
+     "shift": [
+      16,
+      10
+     ],
+     "peak": 0.469,
+     "second": 0.353
+    },
+    "horizon": {
+     "shift": [
+      -9,
+      0
+     ],
+     "peak": 0.858,
+     "second": 0.779
+    },
+    "sky": {
+     "shift": [
+      -2,
+      0
+     ],
+     "peak": 0.973,
+     "second": 0.968
+    },
+    "thing": {
+     "centre": [
+      356,
+      148
+     ],
+     "cells": 466,
+     "shift": [
+      -7,
+      -4
+     ],
+     "peak": 0.907,
+     "second": 0.708
+    }
+   }
+  },
+  {
+   "latent": 24,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -23,
+      10
+     ],
+     "peak": 0.82,
+     "second": 0.672
+    },
+    "ground_centre": {
+     "shift": [
+      -7,
+      10
+     ],
+     "peak": 0.778,
+     "second": 0.651
+    },
+    "ground_right": {
+     "shift": [
+      13,
+      8
+     ],
+     "peak": 0.638,
+     "second": 0.605
+    },
+    "horizon": {
+     "shift": [
+      -17,
+      0
+     ],
+     "peak": 0.702,
+     "second": 0.438
+    },
+    "sky": {
+     "shift": [
+      -16,
+      -9
+     ],
+     "peak": 0.969,
+     "second": 0.941
+    },
+    "thing": {
+     "centre": [
+      356,
+      148
+     ],
+     "cells": 500,
+     "shift": [
+      -7,
+      -5
+     ],
+     "peak": 0.905,
+     "second": 0.868
+    }
+   }
+  },
+  {
+   "latent": 32,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -48,
+      21
+     ],
+     "peak": 0.55,
+     "second": 0.489
+    },
+    "ground_centre": {
+     "shift": [
+      -3,
+      8
+     ],
+     "peak": 0.694,
+     "second": 0.475
+    },
+    "ground_right": {
+     "shift": [
+      11,
+      10
+     ],
+     "peak": 0.697,
+     "second": 0.409
+    },
+    "horizon": {
+     "shift": [
+      -32,
+      -1
+     ],
+     "peak": 0.504,
+     "second": 0.41
+    },
+    "sky": {
+     "shift": [
+      -38,
+      -21
+     ],
+     "peak": 0.589,
+     "second": 0.543
+    },
+    "thing": {
+     "centre": [
+      348,
+      148
+     ],
+     "cells": 455,
+     "shift": [
+      -16,
+      -7
+     ],
+     "peak": 0.974,
+     "second": 0.953
+    }
+   }
+  },
+  {
+   "latent": 40,
+   "gap": 1,
+   "travel_u": 0.5,
+   "turn_deg": 0.0,
+   "patches": {
+    "ground_left": {
+     "shift": [
+      -19,
+      7
+     ],
+     "peak": 0.672,
+     "second": 0.624
+    },
+    "ground_centre": {
+     "shift": [
+      -3,
+      12
+     ],
+     "peak": 0.795,
+     "second": 0.659
+    },
+    "ground_right": {
+     "shift": [
+      19,
+      12
+     ],
+     "peak": 0.721,
+     "second": 0.666
+    },
+    "horizon": {
+     "shift": [
+      -3,
+      -1
+     ],
+     "peak": 0.961,
+     "second": 0.919
+    },
+    "sky": {
+     "shift": [
+      -7,
+      -19
+     ],
+     "peak": 0.425,
+     "second": 0.42
+    },
+    "thing": {
+     "centre": [
+      332,
+      132
+     ],
+     "cells": 468,
+     "shift": [
+      -2,
+      -2
+     ],
+     "peak": 0.994,
+     "second": 0.895
+    }
+   }
+  }
+ ]
+}

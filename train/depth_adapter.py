@@ -34,9 +34,28 @@ reduction of the same pyramid (the largest q in a cell, the nearest surface); th
 
 The engine is not modified: `pipe.model = DepthAdapter(pipe.model)`. The forward concatenates the depth
 channels to y and calls the original forward; every other attribute is looked up on the original model.
+Around a model the engine compiled as a whole (its fast preset) it is `OuterDepthAdapter(pipe.model)`:
+the convolution goes inside before the first trace, the channels are joined outside it.
 
 The adapter file (.npz) holds only the depth convolution's weights, 24,576 float32 values for the 1.3B
 model. It is a derivative of weights licensed CC BY-NC-SA 4.0 and carries the same licence.
+
+The other entry, `entry="cam"` (D1-d). The adapter above only adds a constant to each token's embedding
+at layer 0, and what it learned is a texture one token wide (data/metrics/2026-12-13_D1_context). The
+engine has a per-layer, multiplicative pathway already: the camera's. Per token the Plücker numbers are
+384 channels x 4 latent cells = 1536 numbers; `patch_embedding_wancamctrl` (a Linear 1536 -> dim) and a
+two-layer MLP embed them, and every block has its own camera MLP that turns that embedding into a scale
+and a shift per token, applied after self-attention (`x = (1 + cam_scale) * x + cam_shift`). So the same
+four channels go in beside the camera: `cam_condition` appends them to the camera tensor (384 -> 388
+channels, the same (channel, cell) order per token), and `CamDepthAdapter` replaces that Linear by its two
+halves: the original, frozen, and a zero-initialised `nn.Linear(16 -> dim)` over the depth numbers, the
+only thing that trains (16 x 1536 = 24,576 values, as above). The depth then runs through the whole
+pretrained camera pathway, all the blocks' FiLMs. The three properties above hold unchanged, and a
+forward without a depth condition does not touch the camera tensor at all.
+
+    CamDepthAdapter(pipe.model)  or  attach(model, "cam");  OuterDepthAdapter(pipe.model, entry="cam")
+
+The files carry the entry in their metadata (`entry`: "cam"; D1's files have none, which reads as "patch").
 """
 from __future__ import annotations
 
@@ -53,6 +72,8 @@ Q_MAX = 4.0        # inverse depth is clipped to [0, Q_MAX]: 1 / Q_MAX = 0.25 u 
 SKY_Q = 0.02       # q below this is sky: Z > 1 / SKY_Q = 50 u
 VAE_STRIDE = 8     # VAE spatial stride: 832x464 pixels -> 104x58 latent cells
 FORMAT = 1
+ENTRIES = ("patch", "cam")
+CAMERA_CONTROL_DIM = 6   # the Plücker numbers per pixel (wan/utils/cam_utils.py: get_plucker_embeddings)
 LICENCE = "CC BY-NC-SA 4.0 (derivative of LingBot-World 2.0 weights)"
 
 
@@ -127,33 +148,75 @@ class SplitPatchEmbedding(nn.Module):
         return out
 
 
+class SplitCamEmbedding(nn.Module):
+    """The frozen camera Linear over the Plücker numbers plus the trainable one over the depth numbers.
+    The DiT hands it [1, tokens, 1536 + 16]; a forward with the bare 1536 runs the frozen half alone."""
+
+    def __init__(self, linear: nn.Linear, depth_linear: nn.Linear):
+        super().__init__()
+        self.base_linear = linear
+        self.depth_linear = depth_linear
+        self.n_base = linear.in_features
+
+    @property
+    def weight(self):
+        return self.base_linear.weight
+
+    @property
+    def bias(self):
+        return self.base_linear.bias
+
+    def forward(self, x):
+        out = self.base_linear(x[..., :self.n_base])
+        if x.shape[-1] > self.n_base:
+            out = out + self.depth_linear(x[..., self.n_base:])
+        return out
+
+
+def cam_condition(cam: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
+    """The camera tensor the DiT takes [1, C, F, lat_h, lat_w] with the condition [channels, F, lat_h, lat_w]
+    appended as channels. The DiT's rearrange makes a token's vector (channel, cell) with the channels
+    outermost, so the token's depth numbers follow its 1536 camera numbers, four a channel."""
+    if cond.shape[-3:] != cam.shape[-3:]:
+        raise ValueError(f"condition is {tuple(cond.shape)}, the camera tensor {tuple(cam.shape)}")
+    return torch.cat([cam, cond.to(device=cam.device, dtype=cam.dtype)[None]], dim=1)
+
+
 class DepthAdapter(nn.Module):
+    ENTRY = "patch"
 
     def __init__(self, base: nn.Module, channels: int = DEPTH_CHANNELS):
         super().__init__()
-        conv = base.patch_embedding
+        self.channels = channels
+        self.base = base
+        self._install()
+        self.depth = None       # [channels, F, lat_h, lat_w], set before a forward
+        self.scale = 1.0        # alpha
+
+    def _install(self):
+        """Put the trainable half into the model. The depth weights stay float32 on the base's device: the
+        optimiser keeps small updates that bf16 would round away, and autocast casts them to the base's
+        dtype in every forward. (On the GPU they have to be created here already: a CPU weight is not cast
+        by autocast, and the first real-model run failed on exactly that.)"""
+        conv = self.base.patch_embedding
         if not isinstance(conv, nn.Conv3d):
             raise TypeError(f"patch_embedding is {type(conv).__name__}, expected nn.Conv3d")
         if isinstance(conv, SplitPatchEmbedding):
             raise TypeError("the model already carries an adapter")
-        self.channels = channels
-        self.base = base
-        # The depth weights stay float32 on the base's device: the optimiser keeps small updates that
-        # bf16 would round away, and autocast casts them to the base's dtype in every forward. (On the
-        # GPU they have to be created here already: a CPU weight is not cast by autocast, and the first
-        # real-model run failed on exactly that.)
-        depth_conv = nn.Conv3d(channels, conv.out_channels, kernel_size=conv.kernel_size,
+        depth_conv = nn.Conv3d(self.channels, conv.out_channels, kernel_size=conv.kernel_size,
                                stride=conv.stride, bias=False, device=conv.weight.device)
         nn.init.zeros_(depth_conv.weight)
-        base.patch_embedding = SplitPatchEmbedding(conv, depth_conv)
-        self.depth = None       # [channels, F, lat_h, lat_w], set before a forward
-        self.scale = 1.0        # alpha
+        self.base.patch_embedding = SplitPatchEmbedding(conv, depth_conv)
 
     # the condition -------------------------------------------------------------------------
 
     @property
     def depth_weight(self) -> torch.Tensor:
         return self.base.patch_embedding.depth_conv.weight
+
+    def base_inputs(self) -> int:
+        """How many numbers the frozen half reads a token (the depth numbers come after them)."""
+        return self.base.patch_embedding.n_base
 
     def trainable_parameters(self):
         return [self.depth_weight]
@@ -181,14 +244,18 @@ class DepthAdapter(nn.Module):
 
     # the forward ---------------------------------------------------------------------------
 
-    def forward(self, x, t, *args, **kwargs):
-        """The engine calls model(x=[...], t=..., cross_attn_first_call=False, **kwargs) with y among the
-        keywords; y is also accepted as the fifth positional argument, where the DiT declares it."""
+    def call(self, model, x, t, *args, **kwargs):
+        """model's answer to this forward with the depth channels joined to y. The engine calls
+        model(x=[...], t=..., cross_attn_first_call=False, **kwargs) with y among the keywords; y is also
+        accepted as the fifth positional argument, where the DiT declares it."""
         if len(args) >= 3:
             args = (*args[:2], self._with_depth(args[2]), *args[3:])
         elif "y" in kwargs:
             kwargs["y"] = self._with_depth(kwargs["y"])
-        return self.base(x, t, *args, **kwargs)
+        return model(x, t, *args, **kwargs)
+
+    def forward(self, x, t, *args, **kwargs):
+        return self.call(self.base, x, t, *args, **kwargs)
 
     def __getattr__(self, name):
         # init_crossattn_cache, config, blocks, decoder_stream, ...: everything that is not the adapter's is the
@@ -207,20 +274,24 @@ class DepthAdapter(nn.Module):
 
     def state(self, **extra) -> dict:
         w = self.depth_weight.detach().float().cpu().numpy()
-        meta = dict(format=FORMAT, channels=self.channels, q_max=Q_MAX, sky_q=SKY_Q, latent_factor=VAE_STRIDE,
-                    base_in_channels=self.base.patch_embedding.n_base, licence=LICENCE, **extra)
+        meta = dict(format=FORMAT, entry=self.ENTRY, channels=self.channels, q_max=Q_MAX, sky_q=SKY_Q,
+                    latent_factor=VAE_STRIDE, base_inputs=self.base_inputs(), licence=LICENCE, **extra)
         return dict(weight=w, meta=np.array(json.dumps(meta, ensure_ascii=False)))
 
     def save(self, path, **extra):
         np.savez(path, **self.state(**extra))
 
     def load(self, path_or_state):
-        """Load the depth weights from an .npz written by save(). The metadata must match this adapter."""
+        """Load the depth weights from an .npz written by save(). The metadata must match this adapter: a
+        file of the other entry is refused (its weights have another shape and another meaning)."""
         state = np.load(path_or_state) if not isinstance(path_or_state, dict) else path_or_state
         meta = json.loads(str(state["meta"]))
         w = torch.from_numpy(np.array(state["weight"], dtype=np.float32))
         if tuple(w.shape) != tuple(self.depth_weight.shape):
             raise ValueError(f"file has weight {tuple(w.shape)}, this adapter takes {tuple(self.depth_weight.shape)}")
+        entry = meta.get("entry", "patch")             # D1's files predate the entry
+        if entry != self.ENTRY:
+            raise ValueError(f"file is of the {entry} entry, this adapter is of the {self.ENTRY} entry")
         for key in ("channels", "q_max", "sky_q", "latent_factor"):
             expected = dict(channels=self.channels, q_max=Q_MAX, sky_q=SKY_Q, latent_factor=VAE_STRIDE)[key]
             if meta.get(key) != expected:
@@ -233,7 +304,122 @@ class DepthAdapter(nn.Module):
     def read_meta(path) -> dict:
         return json.loads(str(np.load(path)["meta"]))
 
+    @staticmethod
+    def read_entry(path) -> str:
+        """The entry an adapter file is of: .npz from its metadata; state.pt and .npy from the weight's
+        shape (the patch entry's is [dim, 4, 1, 2, 2], the camera entry's [dim, 16])."""
+        path = Path(path)
+        if path.suffix == ".npz":
+            return json.loads(str(np.load(path)["meta"])).get("entry", "patch")
+        w = torch.load(path, map_location="cpu", weights_only=True)["weight"] if path.suffix == ".pt" \
+            else np.load(path)
+        return "cam" if w.ndim == 2 else "patch"
+
     def widened_weights(self):
         """(weight, bias) of the single convolution that equals this adapter: [dim, 36 + channels, pt, ph, pw]."""
         split = self.base.patch_embedding
         return (torch.cat([split.base_conv.weight, self.depth_weight], dim=1), split.base_conv.bias)
+
+
+class CamDepthAdapter(DepthAdapter):
+    """entry="cam": the condition goes in beside the camera numbers and through every block's camera FiLM
+    (the module docstring). Same condition, scale, files and lookups as DepthAdapter; what changes is
+    where the model is opened and what the forward hands on."""
+
+    ENTRY = "cam"
+
+    def _install(self):
+        linear = self.base.patch_embedding_wancamctrl
+        if not isinstance(linear, nn.Linear):
+            raise TypeError(f"patch_embedding_wancamctrl is {type(linear).__name__}, expected nn.Linear")
+        if isinstance(linear, SplitCamEmbedding):
+            raise TypeError("the model already carries an adapter")
+        cells = int(np.prod(self.base.patch_size))       # latent cells a token: the depth numbers a token gets
+        if linear.in_features != CAMERA_CONTROL_DIM * 64 * cells:
+            raise ValueError(f"the camera Linear reads {linear.in_features} numbers a token, the patch has {cells}")
+        depth_linear = nn.Linear(self.channels * cells, linear.out_features, bias=False,
+                                 device=linear.weight.device)     # float32, on the device: as _install above
+        nn.init.zeros_(depth_linear.weight)
+        self.base.patch_embedding_wancamctrl = SplitCamEmbedding(linear, depth_linear)
+
+    @property
+    def depth_weight(self) -> torch.Tensor:
+        return self.base.patch_embedding_wancamctrl.depth_linear.weight
+
+    def base_inputs(self) -> int:
+        return self.base.patch_embedding_wancamctrl.n_base
+
+    def _with_camera(self, dit_cond_dict):
+        depth = self.depth
+        if depth is None or not dit_cond_dict or "c2ws_plucker_emb" not in dit_cond_dict:
+            return dit_cond_dict
+        cams = dit_cond_dict["c2ws_plucker_emb"]
+        if len(cams) != 1:
+            raise ValueError(f"the camera condition holds {len(cams)} samples, the adapter has one condition")
+        return {**dit_cond_dict, "c2ws_plucker_emb": [cam_condition(cams[0], depth * self.scale)]}
+
+    def call(self, model, x, t, *args, **kwargs):
+        """model's answer to this forward with the depth channels appended to the camera tensor. The
+        engine passes dit_cond_dict by keyword; it is also the sixth positional argument of the DiT."""
+        if len(args) >= 4:
+            args = (*args[:3], self._with_camera(args[3]), *args[4:])
+        elif "dit_cond_dict" in kwargs:
+            kwargs["dit_cond_dict"] = self._with_camera(kwargs["dit_cond_dict"])
+        return model(x, t, *args, **kwargs)
+
+    def restore(self):
+        """Put the original Linear back and return the base model."""
+        self.base.patch_embedding_wancamctrl = self.base.patch_embedding_wancamctrl.base_linear
+        return self.base
+
+    def widened_weights(self):
+        """(weight, bias) of the single Linear that equals this adapter: [dim, 1536 + 16]."""
+        split = self.base.patch_embedding_wancamctrl
+        return (torch.cat([split.base_linear.weight, self.depth_weight], dim=1), split.base_linear.bias)
+
+
+def attach(base: nn.Module, entry: str = "patch", channels: int = DEPTH_CHANNELS) -> DepthAdapter:
+    """The adapter of `entry` around the model: "patch" is DepthAdapter, "cam" CamDepthAdapter."""
+    if entry == "cam":
+        return CamDepthAdapter(base, channels)
+    if entry == "patch":
+        return DepthAdapter(base, channels)
+    raise ValueError(f"no entry {entry!r}: one of {ENTRIES}")
+
+
+class OuterDepthAdapter(nn.Module):
+    """For a model the engine has compiled as a whole: the fast preset does (LINGBOT_TORCH_COMPILE=1, so
+    pipe.model is torch.compile's OptimizedModule, and calling the module inside it would run eager code).
+The convolution is replaced inside it, before the first trace; the condition is joined to y out
+here, so the compiled graph sees the four channels more and the blocks stay compiled. Used as
+DepthAdapter: set_depth, set_condition, scale, depth_weight, load; pipe.model = OuterDepthAdapter(pipe.model).
+With entry="cam" it is CamDepthAdapter inside (the Linear replaced before the first trace) and the
+condition is appended to the camera tensor out here.
+"""
+
+    def __init__(self, top: nn.Module, entry: str = "patch"):
+        super().__init__()
+        if getattr(top, "_orig_mod", None) is None:
+            raise TypeError("not a model torch.compile wraps: wrap it with DepthAdapter")
+        self.top = top
+        self.inner = attach(top._orig_mod, entry)
+
+    def forward(self, x, t, *args, **kwargs):
+        return self.inner.call(self.top, x, t, *args, **kwargs)
+
+    @property
+    def scale(self):
+        return self.inner.scale
+
+    @scale.setter
+    def scale(self, value):                 # nn.Module.__setattr__ would keep it out here, where nothing reads it
+        self.inner.scale = value
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)                   # top and inner: nn.Module's own lookups
+        except AttributeError:
+            inner = self._modules.get("inner")
+            if inner is not None:
+                return getattr(inner, name)                   # set_depth, scale, depth_weight, load, config, ...
+            raise

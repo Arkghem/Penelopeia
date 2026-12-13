@@ -135,6 +135,7 @@ class Trainer:
         if checkpoint:                                             # after init_crossattn_cache, which walks the blocks
             install_checkpointing(model)
         self.t_zero, self.t, self.sigma = sched["t_zero"], sched["t"], sched["sigma_x0"]
+        self.sigma_noise = sched.get("sigma_noise")       # what the engine re-noises with between steps
         self.no_information = torch.zeros(DEPTH_CHANNELS, chunk, lat_h, lat_w, dtype=self.dtype, device=self.device)
         if not (0 < model.sink_size < model.local_attn_size):
             raise ValueError(f"sink {model.sink_size} and window {model.local_attn_size} latents: need 0 < sink < window")
@@ -194,12 +195,21 @@ class Trainer:
             c["local_end_index"].fill_(c["local_end_int"])
 
     @torch.no_grad()
-    def fill(self, ro: Rollout, c: int, context: int):
+    def fill(self, ro: Rollout, c: int, context: int, chunks=None):
         """Make the cache what it is at chunk c: the sink and the `context` chunks before c (all of them
-        when context is FULL_CONTEXT; 0 is the sink alone)."""
+        when context is FULL_CONTEXT; 0 is the sink alone).
+
+        chunks: other chunks of the rollout to put in that context instead of the ones before c (G3's
+        latent map, train/g3_revisit.py: the first visit's chunks given back to a revisit). They are
+        written where the chunks before c stand: the cache and the rope know relative positions only, so
+        to the model they are the chunks before c. They must not stand in the sink: c - context >= 2."""
         if not 0 <= context <= self.full_context:
             raise ValueError(f"context {context} is not in 0..{self.full_context}")
-        if c - context <= 1:                 # the context would overlap the sink: fill from the start, exact
+        if chunks is not None and len(chunks) != context:
+            raise ValueError(f"{len(chunks)} chunks for a context of {context}")
+        if chunks is not None and c - context < 2:
+            raise ValueError(f"chunks {chunks} before chunk {c} would stand in the sink (chunks 0 and 1)")
+        if chunks is None and c - context <= 1:   # the context would overlap the sink: fill from the start, exact
             self._reset()
             for j in range(0, c):
                 self._write(ro.x0[j], ro.y[j], ro.plucker[j], self.no_information if j == 0 else ro.cond[j],
@@ -210,8 +220,10 @@ class Trainer:
         if ro.sink is None:
             ro.sink = self._fill_sink(ro)
         self._load_sink(ro.sink, (c - context) * self.chunk * self.fs)
-        for j in range(c - context, c):
-            self._write(ro.x0[j], ro.y[j], ro.plucker[j], ro.cond[j], j * self.chunk, self.chunk)
+        before = range(c - context, c) if chunks is None else chunks
+        for i, j in enumerate(before):
+            self._write(ro.x0[j], ro.y[j], ro.plucker[j], self.no_information if j == 0 else ro.cond[j],
+                        (c - context + i) * self.chunk, self.chunk)
         self._make_room(self.chunk_tokens)
 
     @torch.no_grad()
@@ -221,15 +233,29 @@ class Trainer:
         with self.autocast():
             init_text(self.model, text_context, self.cross)
 
+    @torch.no_grad()
+    def attenuate(self, scale):
+        """Multiply the values of the rolling context in the cache by `scale`; the sink, the keys and the
+        bookkeeping stay. The context is still attended to where it was, it only says less: how much of what
+        the model draws is the context's doing, read against what the depth condition does with it quieter
+        (docs/深度条件训练方案.md). After fill, before the chunk is denoised; 1 is not calling it."""
+        for c in self.kv:
+            c["v"][:, self.sink_tokens:c["local_end_int"]].mul_(scale)
+            if "pq_vmax" in c:                    # the pre-quantised attention keeps V's bounds per block (LINGBOT_FP8)
+                from lingbot.layers import sage_preq
+                sage_preq.refresh(c, self.sink_tokens)
+
     # one step ------------------------------------------------------------------------------
 
-    def loss(self, ro: Rollout, c: int, context: int, sigma_idx: int, cond=None, eps=None, generator=None):
+    def loss(self, ro: Rollout, c: int, context: int, sigma_idx: int, cond=None, eps=None, generator=None,
+             chunks=None):
         """The flow-matching loss of chunk c under one of the engine's noise levels. cond replaces the
         chunk's own depth condition (a zeroed region, a shuffled one, NO_INFORMATION). eps is the noise;
-        evaluation passes it so that two models denoise the same x_t."""
+        evaluation passes it so that two models denoise the same x_t. chunks: what stands in the context
+        instead of the chunks before c (fill)."""
         if not 1 <= c < ro.n_chunks:
             raise ValueError(f"chunk {c} is not in 1..{ro.n_chunks - 1}")
-        self.fill(ro, c, context)
+        self.fill(ro, c, context, chunks)
         # x_t and the target in float32, as the pipeline adds noise (lingbot_world.py: current_latent is
         # float32 there); the forward's autocast casts x_t, as it casts the pipeline's
         x0 = ro.x0[c].float()
@@ -244,6 +270,52 @@ class Trainer:
                               {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
                               c * self.chunk * self.fs, self.window_tokens)
         return (out.float() - target).square().mean()
+
+    @torch.no_grad()
+    def commit(self, x0, ro: Rollout, c: int, cond=None):
+        """A generated chunk written into the cache the way the engine writes it after denoising
+        (lingbot_world.py: x0 at t=0), over the keys and values the last denoising step left at chunk c.
+        The next generate(cache_ready=True) goes on from there: a stream of the model's own chunks."""
+        self.model.set_condition(ro.cond[c] if cond is None else cond)
+        with self.autocast():
+            dit_forward(self.model, x0, self.t_zero, self.ctx, ro.y[c],
+                        {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
+                        c * self.chunk * self.fs, self.window_tokens)
+
+    @torch.no_grad()
+    def generate(self, ro: Rollout, c: int, context: int, cond=None, generator=None, chunks=None,
+                 cache_ready=False, context_scale=1.0):
+        """Chunk c denoised from noise the way the engine does it (lingbot_world.py, the loop of
+        generate): each step x0 = x - sigma_x0 * v, and between the steps fresh noise at the next level,
+        x = (1 - sigma_noise) * x0 + sigma_noise * noise. Under the model as it is: eval_adapter.py (G2)
+        runs the same noise through the adapter with one condition or another. Returns the last x0,
+        [16, F, H, W] in the model's dtype. chunks: as in loss. cache_ready: the cache is what a commit
+        left (the stream's own chunks), not what the recording has before c. context_scale: the rolling
+        context's values are multiplied by it once the cache is filled (attenuate)."""
+        if self.sigma_noise is None:
+            raise ValueError("the schedule has no sigma_noise: generating needs the engine's own (real_model)")
+        if not 1 <= c < ro.n_chunks:
+            raise ValueError(f"chunk {c} is not in 1..{ro.n_chunks - 1}")
+        if not cache_ready:
+            self.fill(ro, c, context, chunks)
+            if context_scale != 1.0:
+                self.attenuate(context_scale)
+        elif context_scale != 1.0:
+            raise ValueError("context_scale needs the cache filled here: the one a commit left is not all context")
+        self.model.set_condition(ro.cond[c] if cond is None else cond)
+        x = torch.randn(ro.x0[c].shape, dtype=torch.float32, device=self.device, generator=generator)
+        x0 = None
+        with self.autocast():
+            for k in range(len(self.t)):
+                out = dit_forward(self.model, x, self.t[k], self.ctx, ro.y[c],
+                                  {"c2ws_plucker_emb": [ro.plucker[c:c + 1]]}, self.kv, self.cross,
+                                  c * self.chunk * self.fs, self.window_tokens)
+                # the real model answers with a batch axis, the tiny one without: keep x's shape
+                x0 = (x.double() - self.sigma[k] * out.double().reshape(x.shape)).to(out.dtype)
+                if k < len(self.t) - 1:
+                    noise = torch.randn(x0.shape, generator=generator, device=x0.device, dtype=x0.dtype)
+                    x = (1 - self.sigma_noise[k]) * x0 + self.sigma_noise[k] * noise
+        return x0
 
     def trainable_parameters(self):
         if hasattr(self.model, "trainable_parameters"):

@@ -1,0 +1,130 @@
+{
+ "cam1": {
+  "what": "学习率 1e-3",
+  "look": "细织纹，画面还在下面",
+  "follow_wall": {
+   "0": 0.0282,
+   "full": 0.0166
+  },
+  "follow_wall_all_strengths": {
+   "1": {
+    "0": 0.0282,
+    "full": 0.0166
+   },
+   "2": {
+    "0": 0.0541,
+    "full": 0.0403
+   },
+   "4": {
+    "0": 0.2527,
+    "full": 0.1745
+   }
+  },
+  "keep_rho": 0.9813,
+  "keep_psnr": 18.615,
+  "wall_pictures": 24,
+  "wall_covered": 0,
+  "wall_gone": 24,
+  "own_pictures": 24,
+  "own_covered": 0,
+  "criterion_1_as_written": false,
+  "criterion_1_with_k": false,
+  "criterion_2": false
+ },
+ "cam2": {
+  "what": "学习率 1e-2",
+  "look": "碎石片马赛克，画面没了",
+  "follow_wall": {
+   "0": 0.3361,
+   "full": 0.2834
+  },
+  "follow_wall_all_strengths": {
+   "1": {
+    "0": 0.3361,
+    "full": 0.2834
+   },
+   "2": {
+    "0": 0.5544,
+    "full": 0.5444
+   },
+   "4": {
+    "0": 0.5365,
+    "full": 0.5365
+   }
+  },
+  "keep_rho": 0.9657,
+  "keep_psnr": 16.715,
+  "wall_pictures": 24,
+  "wall_covered": 1,
+  "wall_gone": 24,
+  "own_pictures": 24,
+  "own_covered": 1,
+  "criterion_1_as_written": true,
+  "criterion_1_with_k": false,
+  "criterion_2": false
+ },
+ "cam3": {
+  "what": "错上下文 P = 1.0",
+  "look": "细织纹，画面还在下面",
+  "follow_wall": {
+   "0": 0.0078,
+   "full": 0.0078
+  },
+  "follow_wall_all_strengths": {
+   "1": {
+    "0": 0.0078,
+    "full": 0.0078
+   },
+   "2": {
+    "0": 0.0788,
+    "full": 0.0698
+   },
+   "4": {
+    "0": 0.1666,
+    "full": 0.1487
+   }
+  },
+  "keep_rho": 0.9915,
+  "keep_psnr": 22.17,
+  "wall_pictures": 24,
+  "wall_covered": 0,
+  "wall_gone": 19,
+  "own_pictures": 24,
+  "own_covered": 0,
+  "criterion_1_as_written": false,
+  "criterion_1_with_k": false,
+  "criterion_2": true
+ },
+ "cam4": {
+  "what": "cam1 换种子",
+  "look": "细织纹，画面还在下面",
+  "follow_wall": {
+   "0": 0.0362,
+   "full": 0.0413
+  },
+  "follow_wall_all_strengths": {
+   "1": {
+    "0": 0.0362,
+    "full": 0.0413
+   },
+   "2": {
+    "0": 0.0958,
+    "full": 0.0725
+   },
+   "4": {
+    "0": 0.2339,
+    "full": 0.1319
+   }
+  },
+  "keep_rho": 0.9892,
+  "keep_psnr": 17.63,
+  "wall_pictures": 24,
+  "wall_covered": 5,
+  "wall_gone": 24,
+  "own_pictures": 24,
+  "own_covered": 0,
+  "criterion_1_as_written": false,
+  "criterion_1_with_k": false,
+  "criterion_2": false
+ }
+}

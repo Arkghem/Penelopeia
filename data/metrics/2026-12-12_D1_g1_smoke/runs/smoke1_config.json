@@ -1,0 +1,42 @@
+{
+  "args": {
+    "data": [
+      "~/d1/smoke/*"
+    ],
+    "out": "/root/d1/runs/smoke1",
+    "steps": 60,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "clip": 0.0,
+    "context_drop": 0.6,
+    "zero_region": 0.3,
+    "depth": "random",
+    "holdout_every": 2,
+    "eval_every": 30,
+    "eval_samples": 8,
+    "save_every": 0,
+    "log_every": 10,
+    "cache_rollouts": 2,
+    "per_rollout": 8,
+    "no_checkpoint": false,
+    "seed": 0,
+    "resume": null,
+    "init": null,
+    "dump_weight": null,
+    "encode_only": false,
+    "prompt": [],
+    "local_attn_size": 18,
+    "sink_size": 6,
+    "tiny": false
+  },
+  "world": 1,
+  "train_rollouts": 1,
+  "held_out_per_process": 1,
+  "trainable_parameters": 24576,
+  "full_context": 3,
+  "latent_grid": [
+    58,
+    104
+  ],
+  "model": "NVIDIA GeForce RTX 5090"
+}

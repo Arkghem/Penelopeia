@@ -1,0 +1,41 @@
+== d1x0: start 2026-12-12T04:46:33Z done 0 
+== d1cache: start 2026-12-12T05:01:51Z done 0 
+CACHECHECK {"scene": "lake", "seed": 42, "chunks": 12, "contexts": [0, 1, 2, 3], "adapter": {"chunk": 1, "random_weights_zero_condition": 0.0, "random_weights_condition": 0.07675915956497192}, "trainable_parameters": 24576, "control_max": 0.0, "trainer_full_context_max_exact_path": 0.0, "trainer_full_context_max_truncated": 0.021987007930874825}
+== d1train1: start 2026-12-12T05:16:24Z done 0 
+rank 0 of 1: 1 training rollouts per process, 1 held out per process, 24576 trainable parameters
+step 10 loss 0.0515 | 0.56 samples/s per process | peak 13.1 GB
+step 20 loss 0.1175 | 0.66 samples/s per process | peak 13.1 GB
+step 30 loss 0.03987 | 0.60 samples/s per process | peak 13.5 GB | held out, no context: 0.1965 with the condition, 0.2122 without
+step 40 loss 0.08451 | 0.62 samples/s per process | peak 15.1 GB
+step 50 loss 0.06078 | 0.64 samples/s per process | peak 15.1 GB
+step 60 loss 0.03829 | 0.65 samples/s per process | peak 15.5 GB | held out, no context: 0.1889 with the condition, 0.2122 without
+done: 60 steps -> /root/d1/runs/smoke1
+== d1train2: start 2026-12-12T05:19:30Z done 0 
+rank 0 of 1: 1 training rollouts per process, 1 held out per process, 24576 trainable parameters
+step 10 loss 0.05133 | 0.67 samples/s per process | peak 22.2 GB
+step 20 loss 0.1187 | 0.82 samples/s per process | peak 22.2 GB
+step 30 loss 0.03885 | 0.73 samples/s per process | peak 22.2 GB
+step 40 loss 0.08414 | 0.76 samples/s per process | peak 22.2 GB
+done: 40 steps -> /root/d1/runs/smoke2
+== d1train4: start 2026-12-12T05:26:05Z done 1 
+rank 3: no training rollout left after the split across 4 processes
+rank 0 of 4: 1 training rollouts per process, 1 held out per process, 24576 trainable parameters
+rank 1: no training rollout left after the split across 4 processes
+rank 2: no training rollout left after the split across 4 processes
+train/train_adapter.py FAILED
+chunk  17: l0 4f 38.3dB  l1 4f 38.2dB  l2 4f 38.2dB  l3 4f 38.2dB
+chunk  18: l0 4f 38.2dB  l1 4f 38.2dB  l2 4f 38.2dB  l3 4f 38.1dB
+chunk  19: l0 4f 38.2dB  l1 4f 38.1dB  l2 4f 38.0dB  l3 4f 38.0dB
+chunk  20: l0 4f 38.0dB  l1 4f 37.9dB  l2 4f 37.9dB  l3 4f 37.8dB
+chunk  21: l0 4f 37.8dB  l1 4f 37.8dB  l2 4f 37.8dB  l3 4f 37.8dB
+X0CHECK {"recording": "/root/d1/smoke/lake_forward", "rollout": 0, "chunks": 22, "latents": 88, "psnr_db_min": 37.24, "psnr_db_median": 38.74, "max_diff": 65}
+
+23
+chunk=5 trainer_ctx0=6.512e-01 trainer_ctx1=4.931e-02 trainer_ctx2=2.460e-02 trainer_ctx3=5.729e-03 control=0.000e+00 control_max_abs=0.000e+00
+chunk=6 trainer_ctx0=6.043e-01 trainer_ctx1=7.026e-02 trainer_ctx2=2.587e-02 trainer_ctx3=1.134e-02 control=0.000e+00 control_max_abs=0.000e+00
+chunk=7 trainer_ctx0=6.482e-01 trainer_ctx1=3.524e-02 trainer_ctx2=1.728e-02 trainer_ctx3=6.883e-03 control=0.000e+00 control_max_abs=0.000e+00
+chunk=8 trainer_ctx0=6.133e-01 trainer_ctx1=1.046e-01 trainer_ctx2=5.171e-02 trainer_ctx3=2.199e-02 control=0.000e+00 control_max_abs=0.000e+00
+chunk=9 trainer_ctx0=6.515e-01 trainer_ctx1=9.067e-02 trainer_ctx2=4.979e-02 trainer_ctx3=2.014e-02 control=0.000e+00 control_max_abs=0.000e+00
+chunk=10 trainer_ctx0=6.630e-01 trainer_ctx1=8.597e-02 trainer_ctx2=2.670e-02 trainer_ctx3=1.699e-02 control=0.000e+00 control_max_abs=0.000e+00
+chunk=11 trainer_ctx0=6.733e-01 trainer_ctx1=1.114e-01 trainer_ctx2=4.663e-02 trainer_ctx3=1.713e-02 control=0.000e+00 control_max_abs=0.000e+00
+CACHECHECK {"scene": "lake", "seed": 42, "chunks": 12, "contexts": [0, 1, 2, 3], "adapter": {"chunk": 1, "random_weights_zero_condition": 0.0, "random_weights_condition": 0.07675915956497192}, "trainable_parameters": 24576, "control_max": 0.0, "trainer_full_context_max_exact_path": 0.0, "trainer_ful

@@ -1,0 +1,33 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/stonehenge_walkback_s124"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 2,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_stonehenge_walkback.json"
+ },
+ "summary": {
+  "rollouts": 0,
+  "cover": null,
+  "own_vs_map": null,
+  "map_vs_oracle": null,
+  "own_vs_oracle": null,
+  "oracle_gap_u": null,
+  "cover_single": null,
+  "own_vs_map_single": null,
+  "map_vs_oracle_single": null
+ },
+ "refused": {
+  "stonehenge_walkback_s124/r0": "the map reaches too little of the revisit",
+  "stonehenge_walkback_s124/r2": "the map reaches too little of the revisit",
+  "stonehenge_walkback_s124/r4": "the map reaches too little of the revisit",
+  "stonehenge_walkback_s124/r6": "the map reaches too little of the revisit",
+  "stonehenge_walkback_s124/r8": "the map reaches too little of the revisit",
+  "stonehenge_walkback_s124/r10": "the map reaches too little of the revisit"
+ },
+ "rows": []
+}

@@ -1,0 +1,97 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/wall_lookaway_s129"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 6,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_wall_lookaway.json"
+ },
+ "summary": {
+  "rollouts": 1,
+  "cover": {
+   "n": 2,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map": {
+   "n": 2,
+   "median": -0.027,
+   "p10": -0.034,
+   "p90": -0.0199
+  },
+  "map_vs_oracle": {
+   "n": 2,
+   "median": 0.9613,
+   "p10": 0.9613,
+   "p90": 0.9613
+  },
+  "own_vs_oracle": {
+   "n": 2,
+   "median": 0.0731,
+   "p10": 0.0687,
+   "p90": 0.0776
+  },
+  "oracle_gap_u": {
+   "n": 2,
+   "median": 0.354,
+   "p10": 0.354,
+   "p90": 0.354
+  },
+  "cover_single": {
+   "n": 2,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map_single": {
+   "n": 2,
+   "median": -0.028,
+   "p10": -0.0339,
+   "p90": -0.0221
+  },
+  "map_vs_oracle_single": {
+   "n": 2,
+   "median": 0.8358,
+   "p10": 0.8358,
+   "p90": 0.8358
+  }
+ },
+ "refused": {
+  "wall_lookaway_s129/r0": "the map reaches too little of the revisit"
+ },
+ "rows": [
+  {
+   "item": "wall_lookaway_s129/r6",
+   "chunk": 18,
+   "seconds_after_visit": 9.5,
+   "cover": 1.0,
+   "own_vs_map": -0.0199,
+   "cover_single": 1.0,
+   "own_vs_map_single": -0.0221,
+   "oracle_latent": 35,
+   "oracle_gap_u": 0.354,
+   "map_vs_oracle": 0.9613,
+   "own_vs_oracle": 0.0776,
+   "map_vs_oracle_single": 0.8358
+  },
+  {
+   "item": "wall_lookaway_s129/r6",
+   "chunk": 20,
+   "seconds_after_visit": 11.5,
+   "cover": 1.0,
+   "own_vs_map": -0.034,
+   "cover_single": 1.0,
+   "own_vs_map_single": -0.0339,
+   "oracle_latent": 35,
+   "oracle_gap_u": 0.354,
+   "map_vs_oracle": 0.9613,
+   "own_vs_oracle": 0.0687,
+   "map_vs_oracle_single": 0.8358
+  }
+ ]
+}

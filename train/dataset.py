@@ -4,8 +4,10 @@ extras that bridge/record_chunks.py saves) and synthetic ones for tests and --ti
 
 A recording is complete for training when it has, for every chunk it keeps: the x0 latents, the four
 relative poses, and per rollout the y of every chunk (record_chunks.py), the inverse depth of its frames
-(train/pseudo_depth.py) and a calibration (train/depth_units.py: one affine per rollout that puts the
-estimator's inverse depth into the model's length unit u). `depth` says what is required:
+(train/pseudo_depth.py) and a calibration (train/flow_units.py: one affine per rollout that puts the
+estimator's inverse depth into the model's length unit u, with the G0 score of that rollout). A
+`depth_tag` picks the label set and its gauge: depth/ with gauge_flow.json, or depth_metric/ with
+gauge_flow_metric.json. `depth` says what is required:
 
     gauge   depth and calibration: q = a * d + b in 1/u    (training)
     raw     depth without calibration, q = d               (a smoke test of the loop)
@@ -18,6 +20,7 @@ the loop, they do not teach anything.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +35,10 @@ DEPTHS = ("gauge", "raw", "random", "none")
 
 
 class Recording:
-    def __init__(self, directory):
+    def __init__(self, directory, depth_tag=""):
+        """depth_tag: which label set and gauge to use, "depth<tag>/" and "gauge_flow<tag>.json" (the metric
+        estimator's are pseudo_depth.py --tag _metric)."""
+        self.depth_tag, self.gate_score = depth_tag, None
         self.dir = Path(directory).expanduser()
         self.session = json.loads((self.dir / "session.json").read_text())
         self.chunks = [json.loads(line) for line in (self.dir / "chunks.jsonl").read_text().splitlines() if line]
@@ -43,7 +49,7 @@ class Recording:
                     row = json.loads(line)
                     if row["poses"]:               # None when the chunk closed before the engine consumed a control
                         self.poses[row["chunk"]] = np.asarray(row["poses"], dtype=np.float32).reshape(-1, 4, 4)
-        gauge = self.dir / "gauge.json"
+        gauge = self.dir / f"gauge_flow{depth_tag}.json"
         self.gauge = json.loads(gauge.read_text())["rollouts"] if gauge.is_file() else {}
         self.width, self.height = self.session["width"], self.session["height"]
         self.lat_w, self.lat_h = self.width // 8, self.height // 8
@@ -54,7 +60,7 @@ class Recording:
         return self.dir / "latents" / f"chunk_{chunk:06d}.npy"
 
     def _depth(self, chunk):
-        return self.dir / "depth" / f"chunk_{chunk:06d}.npy"
+        return self.dir / f"depth{self.depth_tag}" / f"chunk_{chunk:06d}.npy"
 
     def _anchor(self, rollout):
         return self.dir / "anchor" / f"rollout_{rollout:04d}.npy"
@@ -87,7 +93,7 @@ class Recording:
                 break
             if c not in self.poses or not self._latents(c).is_file():
                 break
-            if depth != "none" and not self._depth(c).is_file():
+            if depth in ("gauge", "raw") and not self._depth(c).is_file():
                 break
             out.append(c)
         return out
@@ -99,7 +105,8 @@ class Recording:
         out = []
         for rollout in sorted({r["rollout"] for r in self.chunks}):
             chunks = self.rollout_chunks(rollout, depth)
-            calibrated = str(rollout) in self.gauge
+            g = self.gauge.get(str(rollout), {})
+            calibrated = "a" in g and (self.gate_score is None or g.get("score", float("inf")) <= self.gate_score)
             if len(chunks) < 2:
                 continue
             if not self.y_file(rollout).is_file():
@@ -136,13 +143,27 @@ class Recording:
         return Rollout(x0, y, cam, cond, name=f"{self.dir.name}/r{entry['rollout']}")
 
 
-def scan(paths, depth="gauge"):
-    """Every usable rollout under the recordings at `paths`, each tagged with its prompt."""
-    out = []
-    for p in paths:
-        rec = Recording(p)
+def recording_paths(patterns):
+    """The recordings under these globs, sorted: directories that have a session.json. A glob that
+    matches other things (a results file next to the recordings) is not an error."""
+    import glob
+    return sorted({Path(p) for pattern in patterns for p in glob.glob(os.path.expanduser(pattern))
+                   if (Path(p) / "session.json").is_file()})
+
+
+def scan(patterns, depth="gauge", tag="", gate_score=None):
+    """Every usable rollout under the recordings matched by `patterns`, each tagged with its prompt.
+    The paths must share one latent grid: one trainer is built for all of them. With depth "gauge" a
+    rollout counts when its gauge has an affine, and its G0 score is at most `gate_score` if given."""
+    out, sizes = [], set()
+    for path in recording_paths(patterns):
+        rec = Recording(path, depth_tag=tag)
+        rec.gate_score = gate_score
+        sizes.add((rec.lat_h, rec.lat_w))
         out += [dict(entry, prompt=rec.prompt) for entry in rec.rollouts(depth)]
-    return out
+    if len(sizes) > 1:
+        raise ValueError(f"the recordings do not share one frame size: {sorted(sizes)}")
+    return out, (sizes.pop() if sizes else (0, 0))
 
 
 def synthetic(n_rollouts=4, n_chunks=12, lat_h=4, lat_w=6, chunk=4, seed=0, device="cpu"):

@@ -1,0 +1,61 @@
+{
+ "base": {
+  "chunks": 160,
+  "rollouts": 8,
+  "first_chunk_s": 0.419,
+  "build_s": 8.7,
+  "error": null,
+  "dit_s": {
+   "n": 144,
+   "median": 0.4221,
+   "mean": 0.403,
+   "p10": 0.339,
+   "p90": 0.4237,
+   "min": 0.2495,
+   "max": 0.4313
+  },
+  "period_s": {
+   "n": 143,
+   "median": 0.966,
+   "mean": 0.9358,
+   "p10": 0.8449,
+   "p90": 0.9679,
+   "min": 0.6455,
+   "max": 1.0345
+  },
+  "bridge_s_per_chunk_median": 0.9658,
+  "vram_used_mb_max": 19793
+ },
+ "adapter": {
+  "chunks": 160,
+  "rollouts": 8,
+  "first_chunk_s": 0.42,
+  "build_s": 9.2,
+  "error": null,
+  "dit_s": {
+   "n": 144,
+   "median": 0.4239,
+   "mean": 0.4049,
+   "p10": 0.3396,
+   "p90": 0.4259,
+   "min": 0.2503,
+   "max": 0.429
+  },
+  "period_s": {
+   "n": 143,
+   "median": 0.9687,
+   "mean": 0.9385,
+   "p10": 0.8427,
+   "p90": 0.9714,
+   "min": 0.6458,
+   "max": 1.0406
+  },
+  "bridge_s_per_chunk_median": 0.9684,
+  "vram_used_mb_max": 19795
+ },
+ "adapter_over_base": {
+  "dit_s_ratio": 1.0043,
+  "period_s_ratio": 1.0028,
+  "g4_pass": true
+ }
+}

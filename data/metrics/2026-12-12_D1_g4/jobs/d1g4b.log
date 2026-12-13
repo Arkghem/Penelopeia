@@ -1,0 +1,6 @@
+G4: stonehenge on GPU 3, 150 s an arm after the warm-up, arms base adapter, adapter /root/d1/runs/pilot4/adapter.npy, script /root/d1/recordings/stonehenge_forward_s119  (09:43:48)
+base: exit 0  (09:47:51)
+adapter: exit 0  (09:51:51)
+base   : 160 chunks in 8 rollouts, first chunk 0.419 s, DiT 0.4221 s a chunk (n=144), a chunk every 0.9662 s, VRAM 19809 MB, build 8.4 s
+adapter: 160 chunks in 8 rollouts, first chunk 0.421 s, DiT 0.4236 s a chunk (n=144), a chunk every 0.968 s, VRAM 19795 MB, build 8.2 s
+G4 {"dit_s_ratio": 1.0036, "period_s_ratio": 1.0019, "g4_pass": true}

@@ -1,0 +1,2 @@
+chunk_000008_f08.jpg -> chunk_000009_f00.jpg: trusted 97.1 %; speed all: median 0.57, p90 1.18; trusted: median 0.56, p90 1.17, max 1.74
+chunk_000012_f08.jpg -> chunk_000013_f00.jpg: trusted 94.5 %; speed all: median 1.20, p90 2.99; trusted: median 1.19, p90 3.01, max 4.21

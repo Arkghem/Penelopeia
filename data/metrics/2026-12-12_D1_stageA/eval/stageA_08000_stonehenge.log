@@ -1,0 +1,33 @@
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:204: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+1/28: stonehenge_forward_s119/r0 chunk 1 0:0.9843/0.9839 full:0.9843/0.9839
+2/28: stonehenge_forward_s119/r1 chunk 1 0:0.9807/0.9824 full:0.9807/0.9824
+3/28: stonehenge_forward_s119/r0 chunk 11 0:0.9281/0.979 full:0.9702/0.9728
+4/28: stonehenge_forward_s119/r1 chunk 11 0:0.7871/0.8585 full:0.9156/0.9246
+5/28: stonehenge_forward_s119/r2 chunk 1 0:0.9803/0.9815 full:0.9803/0.9815
+6/28: stonehenge_forward_s119/r3 chunk 1 0:0.9777/0.9785 full:0.9777/0.9785
+7/28: stonehenge_forward_s119/r2 chunk 11 0:0.4447/0.8228 full:0.8298/0.8654
+8/28: stonehenge_forward_s119/r3 chunk 11 0:0.4944/0.9145 full:0.8669/0.8927
+9/28: stonehenge_forward_s119/r4 chunk 1 0:0.9785/0.9775 full:0.9785/0.9775
+10/28: stonehenge_forward_s119/r5 chunk 1 0:0.9842/0.9847 full:0.9842/0.9847
+11/28: stonehenge_forward_s119/r4 chunk 11 0:0.4659/0.8553 full:0.8608/0.8779
+12/28: stonehenge_forward_s119/r5 chunk 11 0:0.3982/0.8613 full:0.8678/0.8892
+13/28: stonehenge_forward_s119/r6 chunk 1 0:0.9841/0.984 full:0.9841/0.984
+14/28: stonehenge_forward_s119/r7 chunk 1 0:0.9826/0.9822 full:0.9826/0.9822
+15/28: stonehenge_forward_s119/r6 chunk 11 0:0.4398/0.8815 full:0.9157/0.9152
+16/28: stonehenge_forward_s119/r7 chunk 11 0:0.5534/0.7891 full:0.873/0.911
+17/28: stonehenge_forward_s119/r8 chunk 1 0:0.9778/0.977 full:0.9778/0.977
+18/28: stonehenge_forward_s119/r9 chunk 1 0:0.9793/0.9799 full:0.9793/0.9799
+19/28: stonehenge_forward_s119/r8 chunk 11 0:0.4848/0.7533 full:0.7043/0.8398
+20/28: stonehenge_forward_s119/r9 chunk 11 0:0.7624/0.8981 full:0.9689/0.9649
+21/28: stonehenge_forward_s119/r10 chunk 1 0:0.9788/0.98 full:0.9788/0.98
+22/28: stonehenge_sweep_s120/r4 chunk 1 0:0.9528/0.9353 full:0.9528/0.9353
+23/28: stonehenge_forward_s119/r10 chunk 8 0:0.3157/0.5661 full:0.9483/0.9236
+24/28: stonehenge_sweep_s120/r4 chunk 11 0:0.9287/0.9524 full:0.9561/0.9013
+25/28: stonehenge_sweep_s120/r6 chunk 1 0:0.9524/0.9264 full:0.9524/0.9264
+26/28: stonehenge_sweep_s120/r10 chunk 1 0:0.9278/0.9083 full:0.9278/0.9083
+27/28: stonehenge_sweep_s120/r6 chunk 11 0:0.473/0.9735 full:0.8344/0.9425
+28/28: stonehenge_sweep_s120/r10 chunk 10 0:0.9369/0.9341 full:0.974/0.9674
+G2 {"0": {"base": {"n": 28, "median": 0.9328, "p10": 0.4398, "p90": 0.9841}, "own": {"n": 28, "median": 0.9439, "p10": 0.7891, "p90": 0.9839}, "follow": {"wall": {"n": 28, "median": 0.5844, "p10": 0.4135, "p90": 0.6284}, "floor": {"n": 28, "median": 0.0009, "p10": -0.0725, "p90": 0.3051}, "mirror": {"n": 28, "median": 0.0382, "p10": -0.019, "p90": 0.3576}, "layout": {"n": 28, "median": 0.0042, "p10": -0.0474, "p90": 0.6386}}, "base_on_target": {"wall": {"n": 28, "median": 0.3587, "p10": 0.3363, "p90": 0.4423}, "floor": {"n": 28, "median": 0.2903, "p10": -0.2813, "p90": 0.7485}, "mirror": {"n": 28, "median": 0.8578, "p10": 0.4468, "p90": 0.9083}, "layout": {"n": 28, "median": 0.3785, "p10": 0.1847, "p90": 0.9007}}, "keep_rho": {"n": 28, "median": 0.967, "p10": 0.546, "p90": 0.9996}, "keep_psnr_db": {"n": 28, "median": 16.31, "p10": 9.81, "p90": 26.67}}, "full": {"base": {"n": 28, "median": 0.9625, "p10": 0.8344, "p90": 0.9841}, "own": {"n": 28, "median": 0.9537, "p10": 0.8779, "p90": 0.9839}, "follow": {"wall": {"n": 28, "median": 0.5819, "p10": 0.4272, "p90": 0.6403}, "floor": {"n": 28, "median": 0.0004, "p10": -0.0268, "p90": 0.0334}, "mirror": {"n": 28, "median": 0.026, "p10": -0.0248, "p90": 0.2116}, "layout": {"n": 28, "median": 0.0023, "p10": -0.0361, "p90": 0.4987}}, "base_on_target": {"wall": {"n": 28, "median": 0.3632, "p10": -0.0092, "p90": 0.4827}, "floor": {"n": 28, "median": 0.6682, "p10": -0.2813, "p90": 0.749}, "mirror": {"n": 28, "median": 0.8578, "p10": -0.0749, "p90": 0.9083}, "layout": {"n": 28, "median": 0.3849, "p10": 0.0902, "p90": 0.8583}}, "keep_rho": {"n": 28, "median": 0.9941, "p10": 0.9266, "p90": 0.9996}, "keep_psnr_db": {"n": 28, "median": 23.13, "p10": 17.78, "p90": 26.67}}}

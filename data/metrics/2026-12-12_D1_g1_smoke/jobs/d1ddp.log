@@ -1,0 +1,48 @@
+W1212 08:42:09.409000 74199 torch/distributed/run.py:774] 
+W1212 08:42:09.409000 74199 torch/distributed/run.py:774] *****************************************
+W1212 08:42:09.409000 74199 torch/distributed/run.py:774] Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+W1212 08:42:09.409000 74199 torch/distributed/run.py:774] *****************************************
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+rank 0 of 4: 7 training rollouts per process, 2 held out per process, 24576 trainable parameters
+step 10 loss 0.07128 | 0.52 samples/s per process | peak 25.9 GB
+step 20 loss 0.06727 | 0.55 samples/s per process | peak 25.9 GB
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+done: 20 steps -> /root/d1/runs/smoke_ddp
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+DDP SMOKE exit code 0  (08:42:56)
+adapter_final.npz config.json samples_rank0.csv samples_rank1.csv samples_rank2.csv samples_rank3.csv state.pt train_log_rank0.csv train_log_rank1.csv train_log_rank2.csv train_log_rank3.csv 
+rank 0 log:
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information
+10,0.0712812,0.001,0.516,25.91,,
+20,0.0672686,0.001,0.551,25.91,,
+rank 1 log:
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information
+10,0.0712812,0.001,0.515,26.00,,
+20,0.0672686,0.001,0.551,26.00,,
+rank 2 log:
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information
+10,0.0712812,0.001,0.517,26.00,,
+20,0.0672686,0.001,0.551,26.00,,
+rank 3 log:
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information
+10,0.0712812,0.001,0.521,26.00,,
+20,0.0672686,0.001,0.551,26.00,,
+rank 0 samples: 20 [('wall_forward_s102/r10', '11', '3', '3'), ('wall_forward_s102/r10', '8', '3', '0'), ('wall_forward_s102/r10', '16', '3', '2')]
+rank 1 samples: 20 [('wall_lookback_s118/r9', '4', '3', '2'), ('wall_lookback_s118/r9', '2', '3', '3'), ('wall_lookback_s118/r4', '7', '3', '3')]
+rank 2 samples: 20 [('wall_forward_s102/r8', '20', '1', '1'), ('wall_forward_s102/r8', '7', '0', '3'), ('wall_lookback_s106/r6', '12', '3', '0')]
+rank 3 samples: 20 [('wall_lookback_s106/r8', '14', '2', '3'), ('wall_lookback_s106/r8', '13', '2', '0'), ('wall_forward_s102/r4', '17', '0', '1')]
+sample sets overlap between ranks: [0, 0, 0, 0, 0, 0]

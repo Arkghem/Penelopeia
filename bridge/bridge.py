@@ -31,6 +31,16 @@ through its hooks:
                  (data/metrics/2026-12-08_G1b_vram: 25 to 32 ms, and the card stays under 21 GB)
   throttle       not set in v0, as with the engine's default --surplus rate (B1)
 
+With --depth-adapter, D1's depth-conditioned adapter (train/depth_adapter.py, docs/深度条件训练方案.md)
+replaces pipe.model before anything is traced, and pose_provider sets its condition at every chunk from
+the labels of a recording (train/depth_source.py), until the client has a map to send:
+
+    python ~/bridge.py --port 9000 --keys script --seconds 60 --out ~/d1/g4 \
+        --depth-adapter ~/d1/runs/pilot4/adapter.npy --depth-script ~/d1/recordings/stonehenge_forward_s119
+
+The fast preset compiles the whole DiT, so pipe.model is torch.compile's wrapper: the adapter goes
+around it (OuterDepthAdapter), exchanging the convolution inside before the first trace.
+
 v0 sends frames as the engine produces them: no pacing, no throttle by the client's buffer depth,
 pause is not handled. Frames from before the warm-up are dropped, as the engine's own play loop
 does.
@@ -571,6 +581,8 @@ def build_source(args, out_dir):
     from lingbot.play.control import InputState
     from lingbot.play.live import DryPipe, LiveSource, build_pipe, output_size
     control = InputState(mode=args.input_mode)
+    if args.dry and args.depth_adapter:
+        raise SystemExit("bridge: --depth-adapter needs the real model; the stand-in has no DiT")
     if args.dry:
         # one warm chunk, not none: the stand-in samples its first chunk the moment it starts, before
         # the hooks below are in place, and warm-up chunks get no ACK by design
@@ -588,6 +600,8 @@ def build_source(args, out_dir):
         pipe = build_pipe(os.path.join(cli.REPO, cli.CKPT_DIR), os.path.join(cli.REPO, cli.ASSETS_DIR),
                           preset=args.preset, local_attn_size=args.local_attn_size,
                           sink_size=args.sink_size, decoder_device_id=args.decoder_gpu)
+        if args.depth_adapter:
+            attach_depth_adapter(pipe, args)
     # the queue holds what the engine made and this process has not taken yet; 4 chunks is also the
     # pinned-buffer pool, beyond that the engine drops at the sink
     src = LiveSource(pipe, img, args.action_path or scene_dir, prompt, frame_num=args.frame_num,
@@ -597,12 +611,49 @@ def build_source(args, out_dir):
     return src, control, torch
 
 
+def attach_depth_adapter(pipe, args):
+    """D1's adapter around the engine's model (train/depth_adapter.py), with its weights and the source
+    of its condition (train/depth_source.py). The engine is not touched: pipe.model is replaced, as the
+    recording script's tap replaces it, and that before LiveSource is built and anything is traced.
+    The fast preset compiles the whole DiT, so pipe.model is torch.compile's wrapper: the adapter then
+    goes around it (OuterDepthAdapter: the convolution is exchanged inside, the depth channels are
+    joined to y outside, and the blocks stay compiled). A plain model gets DepthAdapter, as in training.
+    The source is kept on the adapter as depth_source; install_hooks reads it at every chunk."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
+    import numpy as np
+    import torch
+    from depth_adapter import DEPTH_CHANNELS, DepthAdapter, OuterDepthAdapter
+    from depth_source import ScriptDepth
+    if not args.depth_script:
+        raise SystemExit("bridge: --depth-adapter needs --depth-script (where the condition comes from)")
+    source = ScriptDepth(args.depth_script, tag=args.depth_tag, scale=args.depth_scale)
+    adapter = OuterDepthAdapter(pipe.model) if getattr(pipe.model, "_orig_mod", None) is not None \
+        else DepthAdapter(pipe.model)
+    path = Path(args.depth_adapter).expanduser()
+    if not path.is_file():
+        raise SystemExit(f"bridge: no adapter at {path}")
+    if path.suffix == ".npz":
+        adapter.load(path)
+    else:
+        with torch.no_grad():
+            adapter.depth_weight.copy_(torch.from_numpy(np.load(path)).to(adapter.depth_weight.device))
+    adapter.scale = args.alpha
+    adapter.depth_source = source
+    first = torch.from_numpy(source(0))                                   # [F, lat_h, lat_w]
+    adapter.set_condition(torch.zeros(DEPTH_CHANNELS, *first.shape))     # NO_INFORMATION until a chunk asks
+    pipe.model = adapter
+    log.warning("depth adapter %s: %.3f m/u, %d chunks of labels from %s, strength %.2f", path.name, source.a,
+                len(source), source.dir.name, args.alpha)
+    return adapter
+
+
 def install_hooks(args, server: BridgeServer, src, control, torch):
     """Wrap the two hooks LiveSource left on the pipe. Both wrappers run on the engine's generation
     thread and only queue messages, never do I/O."""
     import numpy as np
     pipe = src.pipe
     gate, provider = pipe.chunk_gate, pipe.pose_provider
+    depth = getattr(getattr(pipe, "model", None), "depth_source", None)   # the adapter's condition, when there is one
 
     def chunk_gate(chunk_id):
         # G1b (data/metrics/2026-12-08_G1b_vram): every rollout decodes on a new CUDA stream, so the
@@ -616,6 +667,11 @@ def install_hooks(args, server: BridgeServer, src, control, torch):
 
     def pose_provider(chunk_id, n_latents):
         t_sample = wire.now_ns()
+        if depth is not None:                               # this chunk's labels, before the chunk's forwards
+            # Onto the card here, once: the engine has just synchronised for the late sample. Left on the
+            # host, the adapter would copy it inside every forward, and a copy from pageable memory waits for
+            # the stream, so the host could no longer run ahead of the GPU between two denoising steps.
+            pipe.model.set_depth(torch.from_numpy(depth(chunk_id)).to(pipe.model.depth_weight.device))
         applied = None          # (t_client, poses) when this chunk is made with the poses of a client's CONTROL
         try:
             rel = provider(chunk_id, n_latents)     # the engine samples the input here, or raises RolloutReset
@@ -731,6 +787,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default=None, help="write timing.tsv, bridge_chunks.jsonl and summary.json here")
     p.add_argument("--seconds", type=float, default=0.0, help="stop this long after the warm-up (0: never)")
     p.add_argument("--exit-on-quit", action="store_true", help="stop when the client asks to quit")
+    p.add_argument("--depth-adapter", default=None,
+                   help="D1's adapter around the engine's model: the depth weights (train/depth_adapter.py's "
+                        ".npz, or a .npy of them). Needs --depth-script")
+    p.add_argument("--depth-script", default=None,
+                   help="a recording directory: its labels, on its gauge, are the condition chunk by chunk "
+                        "(train/depth_source.py), until the client has a map to send")
+    p.add_argument("--depth-scale", type=float, default=None,
+                   help="metres per u for --depth-script (default: the recording's gauge)")
+    p.add_argument("--depth-tag", default="_metric", help="the recording's label set (train/pseudo_depth.py --tag)")
+    p.add_argument("--alpha", type=float, default=1.0, help="the condition's strength (train/depth_adapter.py)")
     p.add_argument("--dry", action="store_true", help="CPU stand-in model: checks the wiring, no GPU")
     p.add_argument("--dry-chunk-seconds", type=float, default=1.0,
                    help="with --dry: how long the stand-in takes per chunk (1.0 is about real time)")

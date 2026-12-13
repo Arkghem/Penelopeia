@@ -1,0 +1,46 @@
+{
+  "args": {
+    "data": [
+      "/root/d1/recordings/wall_forward_s102",
+      "/root/d1/recordings/wall_lookback_s106",
+      "/root/d1/recordings/wall_lookback_s118"
+    ],
+    "out": "/root/d1/runs/pilot1",
+    "steps": 1200,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "clip": 0.0,
+    "context_drop": 0.6,
+    "zero_region": 0.3,
+    "depth": "gauge",
+    "depth_tag": "_metric",
+    "gate_score": 0.6,
+    "holdout_every": 6,
+    "eval_every": 400,
+    "eval_samples": 24,
+    "save_every": 400,
+    "log_every": 100,
+    "cache_rollouts": 3,
+    "per_rollout": 6,
+    "no_checkpoint": true,
+    "seed": 0,
+    "resume": null,
+    "init": null,
+    "dump_weight": "/root/d1/runs/pilot1/adapter.npy",
+    "encode_only": false,
+    "prompt": [],
+    "local_attn_size": 18,
+    "sink_size": 6,
+    "tiny": false
+  },
+  "world": 1,
+  "train_rollouts": 27,
+  "held_out_per_process": 6,
+  "trainable_parameters": 24576,
+  "full_context": 3,
+  "latent_grid": [
+    58,
+    104
+  ],
+  "model": "NVIDIA GeForce RTX 5090"
+}

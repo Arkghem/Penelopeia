@@ -1,0 +1,14 @@
+pilot: 1200 steps on 3 recordings, 4 GPUs  (07:18:10)
+pilot training done, exit codes 1 1 1 1  (07:27:27)
+  pilot1: Traceback (most recent call last):
+  pilot1: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 104.00 MiB. GPU 0 has a total capacity of 31.40 GiB of which 6.56 MiB is free. Including non-PyTorch memory, this process has 31.38 GiB memory in use. Of the allocated memory 28.71 GiB is allocated by PyTorch, and 2.04 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+  pilot2: Traceback (most recent call last):
+  pilot2: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 104.00 MiB. GPU 0 has a total capacity of 31.40 GiB of which 6.56 MiB is free. Including non-PyTorch memory, this process has 31.38 GiB memory in use. Of the allocated memory 28.71 GiB is allocated by PyTorch, and 2.04 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+  pilot3: Traceback (most recent call last):
+  pilot3: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 104.00 MiB. GPU 0 has a total capacity of 31.40 GiB of which 6.56 MiB is free. Including non-PyTorch memory, this process has 31.38 GiB memory in use. Of the allocated memory 28.71 GiB is allocated by PyTorch, and 2.04 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+  pilot4: Traceback (most recent call last):
+  pilot4: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 104.00 MiB. GPU 0 has a total capacity of 31.40 GiB of which 6.50 MiB is free. Including non-PyTorch memory, this process has 31.38 GiB memory in use. Of the allocated memory 28.71 GiB is allocated by PyTorch, and 2.04 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+G2 on the held-out wall rollouts and on stonehenge  (07:27:27)
+PILOT done, G2 exit codes   (07:27:27)
+grep: /root/d1/eval/pilot*_heldout.log: No such file or directory
+grep: /root/d1/eval/pilot*_stonehenge.log: No such file or directory

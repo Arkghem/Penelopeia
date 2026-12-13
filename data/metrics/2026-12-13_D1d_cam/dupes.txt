@@ -1,0 +1,7 @@
+bash dupes.sh，12 月 13 日（pod 的时钟，UTC），在 pod 上对着 ~/d1/eval/frames 跑的输出。问的是：第 1 块 chunk 的样本，“上下文 0”和“上下文满”两种目录里的帧（zero、own、wall）是不是逐字节相同；末尾两行是各场景样本的 chunk 编号的计数。
+
+heldout chunk-1 samples: identical 114, different 0
+stonehenge chunk-1 samples: identical 224, different 0
+heldout chunk-11 samples: identical 0, different 114
+    228 c1     228 c11 
+    448 c1 

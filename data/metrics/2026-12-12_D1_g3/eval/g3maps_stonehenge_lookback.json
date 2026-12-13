@@ -1,0 +1,124 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/stonehenge_lookback_s123"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 2,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_stonehenge_lookback.json"
+ },
+ "summary": {
+  "rollouts": 2,
+  "cover": {
+   "n": 8,
+   "median": 0.0962,
+   "p10": 0.0517,
+   "p90": 0.1407
+  },
+  "own_vs_map": {
+   "n": 8,
+   "median": 0.8545,
+   "p10": 0.1517,
+   "p90": 0.9537
+  },
+  "map_vs_oracle": null,
+  "own_vs_oracle": null,
+  "oracle_gap_u": null,
+  "cover_single": {
+   "n": 8,
+   "median": 0.0709,
+   "p10": 0.0249,
+   "p90": 0.1169
+  },
+  "own_vs_map_single": {
+   "n": 4,
+   "median": 0.7423,
+   "p10": 0.7371,
+   "p90": 0.7479
+  },
+  "map_vs_oracle_single": null
+ },
+ "refused": {
+  "stonehenge_lookback_s123/r0": "the map reaches too little of the revisit",
+  "stonehenge_lookback_s123/r2": "the map reaches too little of the revisit",
+  "stonehenge_lookback_s123/r6": "the map reaches too little of the revisit",
+  "stonehenge_lookback_s123/r10": "the map reaches too little of the revisit"
+ },
+ "rows": [
+  {
+   "item": "stonehenge_lookback_s123/r4",
+   "chunk": 15,
+   "seconds_after_visit": 6.25,
+   "cover": 0.1407,
+   "own_vs_map": 0.9537,
+   "cover_single": 0.1169,
+   "own_vs_map_single": 0.7371
+  },
+  {
+   "item": "stonehenge_lookback_s123/r4",
+   "chunk": 17,
+   "seconds_after_visit": 8.25,
+   "cover": 0.1407,
+   "own_vs_map": 0.9511,
+   "cover_single": 0.1169,
+   "own_vs_map_single": 0.7398
+  },
+  {
+   "item": "stonehenge_lookback_s123/r4",
+   "chunk": 19,
+   "seconds_after_visit": 10.25,
+   "cover": 0.1407,
+   "own_vs_map": 0.9534,
+   "cover_single": 0.1169,
+   "own_vs_map_single": 0.7448
+  },
+  {
+   "item": "stonehenge_lookback_s123/r4",
+   "chunk": 21,
+   "seconds_after_visit": 12.25,
+   "cover": 0.1407,
+   "own_vs_map": 0.951,
+   "cover_single": 0.1169,
+   "own_vs_map_single": 0.7479
+  },
+  {
+   "item": "stonehenge_lookback_s123/r8",
+   "chunk": 15,
+   "seconds_after_visit": 6.0,
+   "cover": 0.0517,
+   "own_vs_map": 0.1517,
+   "cover_single": 0.0249,
+   "own_vs_map_single": null
+  },
+  {
+   "item": "stonehenge_lookback_s123/r8",
+   "chunk": 17,
+   "seconds_after_visit": 8.0,
+   "cover": 0.0517,
+   "own_vs_map": 0.4729,
+   "cover_single": 0.0249,
+   "own_vs_map_single": null
+  },
+  {
+   "item": "stonehenge_lookback_s123/r8",
+   "chunk": 19,
+   "seconds_after_visit": 10.0,
+   "cover": 0.0517,
+   "own_vs_map": 0.6295,
+   "cover_single": 0.0249,
+   "own_vs_map_single": null
+  },
+  {
+   "item": "stonehenge_lookback_s123/r8",
+   "chunk": 21,
+   "seconds_after_visit": 12.0,
+   "cover": 0.0517,
+   "own_vs_map": 0.758,
+   "cover_single": 0.0249,
+   "own_vs_map_single": null
+  }
+ ]
+}

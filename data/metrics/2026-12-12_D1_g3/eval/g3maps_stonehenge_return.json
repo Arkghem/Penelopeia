@@ -1,0 +1,101 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/stonehenge_return_s126"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 2,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_stonehenge_return.json"
+ },
+ "summary": {
+  "rollouts": 1,
+  "cover": {
+   "n": 2,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map": {
+   "n": 2,
+   "median": 0.9417,
+   "p10": 0.9285,
+   "p90": 0.9549
+  },
+  "map_vs_oracle": {
+   "n": 2,
+   "median": 0.9754,
+   "p10": 0.9648,
+   "p90": 0.9861
+  },
+  "own_vs_oracle": {
+   "n": 2,
+   "median": 0.9405,
+   "p10": 0.9322,
+   "p90": 0.9489
+  },
+  "oracle_gap_u": {
+   "n": 2,
+   "median": 0.108,
+   "p10": 0.108,
+   "p90": 0.108
+  },
+  "cover_single": {
+   "n": 2,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map_single": {
+   "n": 2,
+   "median": 0.9285,
+   "p10": 0.9159,
+   "p90": 0.9412
+  },
+  "map_vs_oracle_single": {
+   "n": 2,
+   "median": 0.9508,
+   "p10": 0.935,
+   "p90": 0.9666
+  }
+ },
+ "refused": {
+  "stonehenge_return_s126/r2": "the map reaches too little of the revisit",
+  "stonehenge_return_s126/r4": "the map reaches too little of the revisit",
+  "stonehenge_return_s126/r6": "the map reaches too little of the revisit",
+  "stonehenge_return_s126/r8": "the map reaches too little of the revisit",
+  "stonehenge_return_s126/r10": "the map reaches too little of the revisit"
+ },
+ "rows": [
+  {
+   "item": "stonehenge_return_s126/r0",
+   "chunk": 18,
+   "seconds_after_visit": 2.75,
+   "cover": 1.0,
+   "own_vs_map": 0.9285,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.9159,
+   "oracle_latent": 51,
+   "oracle_gap_u": 0.108,
+   "map_vs_oracle": 0.9648,
+   "own_vs_oracle": 0.9489,
+   "map_vs_oracle_single": 0.935
+  },
+  {
+   "item": "stonehenge_return_s126/r0",
+   "chunk": 20,
+   "seconds_after_visit": 4.75,
+   "cover": 1.0,
+   "own_vs_map": 0.9549,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.9412,
+   "oracle_latent": 43,
+   "oracle_gap_u": 0.108,
+   "map_vs_oracle": 0.9861,
+   "own_vs_oracle": 0.9322,
+   "map_vs_oracle_single": 0.9666
+  }
+ ]
+}

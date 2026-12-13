@@ -1,0 +1,44 @@
+{
+ "pilots": {
+  "1": {
+   "lr": 0.001,
+   "context_drop": 0.6,
+   "parameters": 24576,
+   "norm": 10.1665,
+   "abs_mean": 0.04736,
+   "nonzero": 24576
+  },
+  "2": {
+   "lr": 0.0003,
+   "context_drop": 0.6,
+   "parameters": 24576,
+   "norm": 4.6838,
+   "abs_mean": 0.02307,
+   "nonzero": 24576
+  },
+  "3": {
+   "lr": 0.003,
+   "context_drop": 0.6,
+   "parameters": 24576,
+   "norm": 22.8125,
+   "abs_mean": 0.10475,
+   "nonzero": 24576
+  },
+  "4": {
+   "lr": 0.001,
+   "context_drop": 0.9,
+   "parameters": 24576,
+   "norm": 10.539,
+   "abs_mean": 0.05053,
+   "nonzero": 24576
+  }
+ },
+ "cosine": {
+  "pilot1 vs pilot2": 0.816,
+  "pilot1 vs pilot3": 0.7628,
+  "pilot1 vs pilot4": 0.8815,
+  "pilot2 vs pilot3": 0.5383,
+  "pilot2 vs pilot4": 0.8467,
+  "pilot3 vs pilot4": 0.6962
+ }
+}

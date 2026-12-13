@@ -1,0 +1,4 @@
+step,loss,lr,samples_per_s,peak_mem_gb,eval_loss,eval_loss_no_information
+10,0.0402909,0.001,0.583,24.63,,
+20,0.050355,0.001,0.681,26.17,,
+30,0.0409179,0.001,0.694,26.17,,

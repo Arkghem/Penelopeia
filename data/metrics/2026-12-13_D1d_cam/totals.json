@@ -1,0 +1,132 @@
+{
+ "camera": {
+  "heldout": {
+   "强度 1": {
+    "pictures": 96,
+    "covered_two": 6,
+    "periodic": 0,
+    "gone": 91,
+    "rough": 6,
+    "kept_median": 0.0885,
+    "periods": []
+   },
+   "强度 2": {
+    "pictures": 96,
+    "covered_two": 15,
+    "periodic": 0,
+    "gone": 96,
+    "rough": 15,
+    "kept_median": 0.012,
+    "periods": []
+   },
+   "强度 4": {
+    "pictures": 96,
+    "covered_two": 54,
+    "periodic": 49,
+    "gone": 96,
+    "rough": 18,
+    "kept_median": -0.0016,
+    "periods": [
+     16
+    ]
+   },
+   "三个强度合计": {
+    "pictures": 288,
+    "covered_two": 75,
+    "periodic": 49,
+    "gone": 283,
+    "rough": 39,
+    "kept_median": 0.0147,
+    "periods": [
+     16
+    ]
+   }
+  },
+  "stonehenge": {
+   "强度 1": {
+    "pictures": 112,
+    "covered_two": 4,
+    "periodic": 0,
+    "gone": 100,
+    "rough": 4,
+    "kept_median": 0.122,
+    "periods": []
+   },
+   "强度 2": {
+    "pictures": 112,
+    "covered_two": 14,
+    "periodic": 0,
+    "gone": 110,
+    "rough": 14,
+    "kept_median": 0.0119,
+    "periods": []
+   },
+   "强度 4": {
+    "pictures": 112,
+    "covered_two": 40,
+    "periodic": 32,
+    "gone": 110,
+    "rough": 12,
+    "kept_median": -0.0005,
+    "periods": [
+     16
+    ]
+   },
+   "三个强度合计": {
+    "pictures": 336,
+    "covered_two": 58,
+    "periodic": 32,
+    "gone": 320,
+    "rough": 30,
+    "kept_median": 0.0118,
+    "periods": [
+     16
+    ]
+   }
+  }
+ },
+ "patch": {
+  "heldout": {
+   "强度 1": {
+    "pictures": 24,
+    "covered_two": 24,
+    "periodic": 24,
+    "gone": 24,
+    "rough": 4,
+    "kept_median": -0.0315,
+    "periods": [
+     16
+    ]
+   }
+  },
+  "stonehenge": {
+   "强度 1": {
+    "pictures": 28,
+    "covered_two": 16,
+    "periodic": 12,
+    "gone": 28,
+    "rough": 4,
+    "kept_median": 0.0193,
+    "periods": [
+     16
+    ]
+   }
+  }
+ },
+ "reference": {
+  "pairs": 572,
+  "under": 49,
+  "median": 1.0,
+  "minimum": 0.0213,
+  "by_scene": {
+   "heldout: against cam1_a2_heldout": {
+    "pairs": 264,
+    "under": 49
+   },
+   "stonehenge: against cam1_a2_stonehenge": {
+    "pairs": 308,
+    "under": 0
+   }
+  }
+ }
+}

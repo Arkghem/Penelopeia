@@ -1,0 +1,131 @@
+train/stage_a.sh: line 32: EXTRA_TRAIN: unbound variable
+stage A: 9600 steps x 3 processes on GPUs 0,1,2, lr 1e-3, context drop 0.9, data /root/d1/recordings/wall_forward_s102 /root/d1/recordings/wall_lookback_s106 /root/d1/recordings/wall_lookback_s118  (08:43:22)
+W1212 08:43:23.617000 74730 torch/distributed/run.py:774] 
+W1212 08:43:23.617000 74730 torch/distributed/run.py:774] *****************************************
+W1212 08:43:23.617000 74730 torch/distributed/run.py:774] Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+W1212 08:43:23.617000 74730 torch/distributed/run.py:774] *****************************************
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+rank 0 of 3: 9 training rollouts per process, 2 held out per process, 24576 trainable parameters
+/root/Penelopeia/train/depth_adapter.py:198: FutureWarning: Accessing config attribute `sink_size` directly via 'WanModelFast' object attribute is deprecated. Please access 'sink_size' over 'WanModelFast's config object instead, e.g. 'unet.config.sink_size'.
+  return getattr(base, name)
+step 100 loss 0.08515 | 0.67 samples/s per process | peak 26.0 GB
+step 200 loss 0.07421 | 0.68 samples/s per process | peak 26.0 GB
+step 300 loss 0.07745 | 0.69 samples/s per process | peak 26.0 GB
+step 400 loss 0.07657 | 0.68 samples/s per process | peak 26.0 GB
+step 500 loss 0.07009 | 0.67 samples/s per process | peak 26.0 GB
+step 600 loss 0.0688 | 0.65 samples/s per process | peak 26.0 GB
+step 700 loss 0.06745 | 0.69 samples/s per process | peak 26.0 GB
+step 800 loss 0.07564 | 0.69 samples/s per process | peak 26.0 GB | held out, no context: 0.1651 with the condition, 0.2387 without
+step 900 loss 0.0711 | 0.69 samples/s per process | peak 26.0 GB
+step 1000 loss 0.06608 | 0.67 samples/s per process | peak 26.0 GB
+step 1100 loss 0.06907 | 0.70 samples/s per process | peak 26.0 GB
+step 1200 loss 0.06337 | 0.69 samples/s per process | peak 26.0 GB
+step 1300 loss 0.06517 | 0.70 samples/s per process | peak 26.0 GB
+step 1400 loss 0.0701 | 0.69 samples/s per process | peak 26.0 GB
+step 1500 loss 0.06945 | 0.68 samples/s per process | peak 26.0 GB
+step 1600 loss 0.0572 | 0.69 samples/s per process | peak 26.0 GB | held out, no context: 0.159 with the condition, 0.245 without
+step 1700 loss 0.0681 | 0.69 samples/s per process | peak 26.0 GB
+step 1800 loss 0.06375 | 0.69 samples/s per process | peak 26.0 GB
+step 1900 loss 0.05777 | 0.67 samples/s per process | peak 26.0 GB
+step 2000 loss 0.06572 | 0.68 samples/s per process | peak 26.0 GB
+step 2100 loss 0.06689 | 0.69 samples/s per process | peak 26.0 GB
+step 2200 loss 0.07847 | 0.69 samples/s per process | peak 26.0 GB
+step 2300 loss 0.07067 | 0.70 samples/s per process | peak 26.0 GB
+step 2400 loss 0.07214 | 0.67 samples/s per process | peak 26.0 GB | held out, no context: 0.1481 with the condition, 0.2236 without
+step 2500 loss 0.06459 | 0.70 samples/s per process | peak 26.0 GB
+step 2600 loss 0.06938 | 0.70 samples/s per process | peak 26.0 GB
+step 2700 loss 0.06518 | 0.69 samples/s per process | peak 26.0 GB
+step 2800 loss 0.06872 | 0.69 samples/s per process | peak 26.0 GB
+step 2900 loss 0.07018 | 0.70 samples/s per process | peak 26.0 GB
+step 3000 loss 0.06907 | 0.71 samples/s per process | peak 26.0 GB
+step 3100 loss 0.07109 | 0.69 samples/s per process | peak 26.0 GB
+step 3200 loss 0.06596 | 0.68 samples/s per process | peak 26.0 GB | held out, no context: 0.1429 with the condition, 0.2482 without
+step 3300 loss 0.07113 | 0.70 samples/s per process | peak 26.0 GB
+step 3400 loss 0.0658 | 0.66 samples/s per process | peak 26.0 GB
+step 3500 loss 0.05731 | 0.69 samples/s per process | peak 26.0 GB
+step 3600 loss 0.06496 | 0.68 samples/s per process | peak 26.0 GB
+step 3700 loss 0.06261 | 0.69 samples/s per process | peak 26.0 GB
+step 3800 loss 0.06385 | 0.69 samples/s per process | peak 26.0 GB
+step 3900 loss 0.05679 | 0.69 samples/s per process | peak 26.0 GB
+step 4000 loss 0.06075 | 0.67 samples/s per process | peak 26.0 GB | held out, no context: 0.1299 with the condition, 0.2381 without
+step 4100 loss 0.06331 | 0.69 samples/s per process | peak 26.0 GB
+step 4200 loss 0.05976 | 0.68 samples/s per process | peak 26.0 GB
+step 4300 loss 0.06736 | 0.69 samples/s per process | peak 26.0 GB
+step 4400 loss 0.06325 | 0.68 samples/s per process | peak 26.0 GB
+step 4500 loss 0.06033 | 0.71 samples/s per process | peak 26.0 GB
+step 4600 loss 0.06194 | 0.69 samples/s per process | peak 26.0 GB
+step 4700 loss 0.06367 | 0.68 samples/s per process | peak 26.0 GB
+step 4800 loss 0.06197 | 0.70 samples/s per process | peak 26.0 GB | held out, no context: 0.1303 with the condition, 0.2255 without
+step 4900 loss 0.06459 | 0.70 samples/s per process | peak 26.0 GB
+step 5000 loss 0.05942 | 0.68 samples/s per process | peak 26.0 GB
+step 5100 loss 0.06852 | 0.69 samples/s per process | peak 26.0 GB
+step 5200 loss 0.06636 | 0.70 samples/s per process | peak 26.0 GB
+step 5300 loss 0.05907 | 0.68 samples/s per process | peak 26.0 GB
+step 5400 loss 0.06834 | 0.71 samples/s per process | peak 26.0 GB
+step 5500 loss 0.05969 | 0.71 samples/s per process | peak 26.0 GB
+step 5600 loss 0.06224 | 0.67 samples/s per process | peak 26.0 GB | held out, no context: 0.1328 with the condition, 0.226 without
+step 5700 loss 0.06306 | 0.67 samples/s per process | peak 26.0 GB
+step 5800 loss 0.06687 | 0.69 samples/s per process | peak 26.0 GB
+step 5900 loss 0.05898 | 0.67 samples/s per process | peak 26.0 GB
+step 6000 loss 0.0595 | 0.69 samples/s per process | peak 26.0 GB
+step 6100 loss 0.06527 | 0.69 samples/s per process | peak 26.0 GB
+step 6200 loss 0.06178 | 0.68 samples/s per process | peak 26.0 GB
+step 6300 loss 0.06114 | 0.69 samples/s per process | peak 26.0 GB
+step 6400 loss 0.06642 | 0.68 samples/s per process | peak 26.0 GB | held out, no context: 0.1343 with the condition, 0.2197 without
+step 6500 loss 0.06271 | 0.67 samples/s per process | peak 26.0 GB
+step 6600 loss 0.05947 | 0.69 samples/s per process | peak 26.0 GB
+step 6700 loss 0.06117 | 0.71 samples/s per process | peak 26.0 GB
+step 6800 loss 0.06374 | 0.70 samples/s per process | peak 26.0 GB
+step 6900 loss 0.05933 | 0.69 samples/s per process | peak 26.0 GB
+step 7000 loss 0.06505 | 0.68 samples/s per process | peak 26.0 GB
+step 7100 loss 0.06729 | 0.67 samples/s per process | peak 26.0 GB
+step 7200 loss 0.06661 | 0.69 samples/s per process | peak 26.0 GB | held out, no context: 0.1363 with the condition, 0.2312 without
+step 7300 loss 0.06481 | 0.67 samples/s per process | peak 26.0 GB
+step 7400 loss 0.07295 | 0.69 samples/s per process | peak 26.0 GB
+step 7500 loss 0.06151 | 0.67 samples/s per process | peak 26.0 GB
+step 7600 loss 0.06327 | 0.68 samples/s per process | peak 26.0 GB
+step 7700 loss 0.05895 | 0.67 samples/s per process | peak 26.0 GB
+step 7800 loss 0.05298 | 0.68 samples/s per process | peak 26.0 GB
+step 7900 loss 0.06028 | 0.69 samples/s per process | peak 26.0 GB
+step 8000 loss 0.05406 | 0.65 samples/s per process | peak 26.0 GB | held out, no context: 0.1249 with the condition, 0.2207 without
+step 8100 loss 0.06092 | 0.67 samples/s per process | peak 26.0 GB
+step 8200 loss 0.06052 | 0.66 samples/s per process | peak 26.0 GB
+step 8300 loss 0.06327 | 0.67 samples/s per process | peak 26.0 GB
+step 8400 loss 0.06074 | 0.68 samples/s per process | peak 26.0 GB
+step 8500 loss 0.06025 | 0.69 samples/s per process | peak 26.0 GB
+step 8600 loss 0.05662 | 0.67 samples/s per process | peak 26.0 GB
+step 8700 loss 0.06203 | 0.68 samples/s per process | peak 26.0 GB
+step 8800 loss 0.05909 | 0.70 samples/s per process | peak 26.0 GB | held out, no context: 0.134 with the condition, 0.2344 without
+step 8900 loss 0.06554 | 0.68 samples/s per process | peak 26.0 GB
+step 9000 loss 0.06271 | 0.70 samples/s per process | peak 26.0 GB
+step 9100 loss 0.05711 | 0.68 samples/s per process | peak 26.0 GB
+step 9200 loss 0.06351 | 0.70 samples/s per process | peak 26.0 GB
+step 9300 loss 0.05635 | 0.66 samples/s per process | peak 26.0 GB
+step 9400 loss 0.06616 | 0.67 samples/s per process | peak 26.0 GB
+step 9500 loss 0.06072 | 0.68 samples/s per process | peak 26.0 GB
+step 9600 loss 0.06674 | 0.65 samples/s per process | peak 26.0 GB | held out, no context: 0.1375 with the condition, 0.2438 without
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+done: 9600 steps -> /root/d1/runs/stageA
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:4807: UserWarning: No device id is provided via `init_process_group` or `barrier `. Using the current device set by the user. 
+  warnings.warn(  # warn only once
+STAGE A done, exit code 0  (12:40:29)
+  /root/d1/runs/stageA/adapter_000800.npz
+  /root/d1/runs/stageA/adapter_001600.npz
+  /root/d1/runs/stageA/adapter_002400.npz
+  /root/d1/runs/stageA/adapter_003200.npz
+  /root/d1/runs/stageA/adapter_004000.npz
+  /root/d1/runs/stageA/adapter_004800.npz
+  /root/d1/runs/stageA/adapter_005600.npz
+  /root/d1/runs/stageA/adapter_006400.npz
+  /root/d1/runs/stageA/adapter_007200.npz
+  /root/d1/runs/stageA/adapter_008000.npz
+  /root/d1/runs/stageA/adapter_008800.npz
+  /root/d1/runs/stageA/adapter_009600.npz
+  /root/d1/runs/stageA/adapter_final.npz

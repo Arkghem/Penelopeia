@@ -1,0 +1,182 @@
+{
+ "args": {
+  "recording": [
+   "/root/d1/recordings/stonehenge_lookaway_s128"
+  ],
+  "tag": "_metric",
+  "gate_score": 0.6,
+  "holdout_every": 2,
+  "every": 2,
+  "max_chunks": 4,
+  "out": "/root/d1/eval/g3maps_stonehenge_lookaway.json"
+ },
+ "summary": {
+  "rollouts": 4,
+  "cover": {
+   "n": 8,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map": {
+   "n": 8,
+   "median": 0.6946,
+   "p10": 0.3961,
+   "p90": 0.8468
+  },
+  "map_vs_oracle": {
+   "n": 8,
+   "median": 0.697,
+   "p10": 0.5307,
+   "p90": 0.7339
+  },
+  "own_vs_oracle": {
+   "n": 8,
+   "median": 0.5482,
+   "p10": -0.1774,
+   "p90": 0.7511
+  },
+  "oracle_gap_u": {
+   "n": 8,
+   "median": 0.267,
+   "p10": 0.118,
+   "p90": 0.313
+  },
+  "cover_single": {
+   "n": 8,
+   "median": 1.0,
+   "p10": 1.0,
+   "p90": 1.0
+  },
+  "own_vs_map_single": {
+   "n": 8,
+   "median": 0.0651,
+   "p10": -0.1091,
+   "p90": 0.2106
+  },
+  "map_vs_oracle_single": {
+   "n": 8,
+   "median": 0.5009,
+   "p10": 0.0427,
+   "p90": 0.7382
+  }
+ },
+ "refused": {
+  "stonehenge_lookaway_s128/r0": "the map reaches too little of the revisit",
+  "stonehenge_lookaway_s128/r10": "the map reaches too little of the revisit"
+ },
+ "rows": [
+  {
+   "item": "stonehenge_lookaway_s128/r2",
+   "chunk": 18,
+   "seconds_after_visit": 9.25,
+   "cover": 1.0,
+   "own_vs_map": 0.3961,
+   "cover_single": 1.0,
+   "own_vs_map_single": -0.1091,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.313,
+   "map_vs_oracle": 0.5307,
+   "own_vs_oracle": -0.1774,
+   "map_vs_oracle_single": 0.7382
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r2",
+   "chunk": 20,
+   "seconds_after_visit": 11.25,
+   "cover": 1.0,
+   "own_vs_map": 0.4038,
+   "cover_single": 1.0,
+   "own_vs_map_single": -0.0923,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.313,
+   "map_vs_oracle": 0.5307,
+   "own_vs_oracle": -0.1571,
+   "map_vs_oracle_single": 0.7382
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r4",
+   "chunk": 18,
+   "seconds_after_visit": 9.25,
+   "cover": 1.0,
+   "own_vs_map": 0.8468,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.0975,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.311,
+   "map_vs_oracle": 0.7339,
+   "own_vs_oracle": 0.7451,
+   "map_vs_oracle_single": 0.0427
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r4",
+   "chunk": 20,
+   "seconds_after_visit": 11.25,
+   "cover": 1.0,
+   "own_vs_map": 0.8455,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.0945,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.311,
+   "map_vs_oracle": 0.7339,
+   "own_vs_oracle": 0.7511,
+   "map_vs_oracle_single": 0.0427
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r6",
+   "chunk": 18,
+   "seconds_after_visit": 9.25,
+   "cover": 1.0,
+   "own_vs_map": 0.7094,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.2095,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.223,
+   "map_vs_oracle": 0.7115,
+   "own_vs_oracle": 0.6491,
+   "map_vs_oracle_single": 0.5291
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r6",
+   "chunk": 20,
+   "seconds_after_visit": 11.25,
+   "cover": 1.0,
+   "own_vs_map": 0.7059,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.2106,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.223,
+   "map_vs_oracle": 0.7115,
+   "own_vs_oracle": 0.6505,
+   "map_vs_oracle_single": 0.5291
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r8",
+   "chunk": 18,
+   "seconds_after_visit": 9.25,
+   "cover": 1.0,
+   "own_vs_map": 0.6832,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.0351,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.118,
+   "map_vs_oracle": 0.6826,
+   "own_vs_oracle": 0.4472,
+   "map_vs_oracle_single": 0.4726
+  },
+  {
+   "item": "stonehenge_lookaway_s128/r8",
+   "chunk": 20,
+   "seconds_after_visit": 11.25,
+   "cover": 1.0,
+   "own_vs_map": 0.68,
+   "cover_single": 1.0,
+   "own_vs_map_single": 0.0357,
+   "oracle_latent": 36,
+   "oracle_gap_u": 0.118,
+   "map_vs_oracle": 0.6826,
+   "own_vs_oracle": 0.4472,
+   "map_vs_oracle_single": 0.4726
+  }
+ ]
+}
