@@ -19,9 +19,61 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/imgui imgui SYSTEM)
 # GLFW：o5m_core 私有地链接它。渲染器要用窗口的原生句柄（判断窗口有没有被挡住），
 # 所以自己也要找到它。
 # glm：o5m_core 公开地带着它，但下面的相机库不链 o5m_core，所以渲染器自己也要找到它。
+# 一个解释器办得到 camera_cpp 要办的事吗（import numpy，引擎源码在的话再从它的目录 import control.py）：
+# 结果写进 <out>（ON 或 OFF）。引擎源码不在时只查 numpy，注册不注册另外由引擎源码在不在决定。
+function(penelopeia_python_runs_camera out interpreter)
+    set(_probe "import numpy")
+    if(EXISTS "${PENELOPEIA_ENGINE_CONTROL}")
+        set(_probe "import numpy, sys; sys.path.insert(0, '${PENELOPEIA_ENGINE_DIR}'); import lingbot.play.control")
+    endif()
+    set(_result OFF)
+    if(EXISTS "${interpreter}")
+        execute_process(COMMAND "${interpreter}" -c "${_probe}"
+                        RESULT_VARIABLE _penelopeia_import OUTPUT_QUIET ERROR_QUIET)
+        if(_penelopeia_import EQUAL 0)
+            set(_result ON)
+        endif()
+    endif()
+    set(${out} "${_result}" PARENT_SCOPE)
+endfunction()
+
 find_package(glfw3 REQUIRED)
 find_package(glm REQUIRED)
+# Python：跑 mock/ 里的测试。相机对拍（camera_cpp）要 numpy 和引擎源码（拿引擎自己的规划器当标准答案）。
+# CMake 找解释器默认挑版本最高的：这台 Mac 上是 Homebrew 的 3.15，没有 numpy，那条测试按设计“缺依赖就跳过”，
+# ctest 把跳过显示成通过，一直没人发现（12 月 13 日）。所以没有人为指定 Python3_EXECUTABLE 时，先在 PATH 上从前往后
+# 找一个办得到 camera_cpp 要办的事的 python3（下面这句 _penelopeia_probe），定在它上面。
+set(PENELOPEIA_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/lingbot-world-v2-realtime")
+set(PENELOPEIA_ENGINE_CONTROL "${PENELOPEIA_ENGINE_DIR}/lingbot/play/control.py")
+if(NOT Python3_EXECUTABLE)
+    set(_penelopeia_python "")
+    string(REPLACE ":" ";" _penelopeia_path "$ENV{PATH}")
+    foreach(_dir IN LISTS _penelopeia_path)
+        if(_penelopeia_python)
+            break()
+        endif()
+        foreach(_name python3 python)
+            set(_candidate "${_dir}/${_name}")
+            if(NOT _penelopeia_python AND EXISTS "${_candidate}")
+                penelopeia_python_runs_camera(_penelopeia_candidate_ok "${_candidate}")
+                if(_penelopeia_candidate_ok)
+                    set(_penelopeia_python "${_candidate}")
+                endif()
+            endif()
+        endforeach()
+    endforeach()
+    if(_penelopeia_python)
+        set(Python3_EXECUTABLE "${_penelopeia_python}" CACHE FILEPATH
+            "跑测试的 Python：PATH 上第一个办得到 camera_cpp 要办的事的")
+    endif()
+    unset(_penelopeia_python)
+    unset(_penelopeia_path)
+endif()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+message(STATUS "跑测试的 Python：${Python3_EXECUTABLE}")
+# 选定的解释器办得到 camera_cpp 要办的事吗：决定它注册不注册
+penelopeia_python_runs_camera(PENELOPEIA_PYTHON_RUNS_CAMERA "${Python3_EXECUTABLE}")
+
 
 # 渲染器的版本号写进 client_session.csv 的 client_build：配置时的 git 短哈希，
 # 工作区有没提交的改动时带 -dirty。
@@ -158,11 +210,21 @@ target_link_libraries(penelopeia_gpu_timer_test PRIVATE o5m_core stb penelopeia_
 target_compile_options(penelopeia_gpu_timer_test PRIVATE -Wall -Wextra)
 
 enable_testing()
-# 相机那条对拍要引擎源码和 numpy（拿引擎自己的规划器当标准答案），没有就跳过
-foreach(name wire net camera)
+# 相机那条对拍要引擎源码和 numpy（拿引擎自己的规划器当标准答案），没有就跳过。跳过在 ctest 里显示成通过，
+# 所以解释器办不到、或者引擎源码不在时不注册它，配置时警告。其余两条只用标准库。
+foreach(name wire net)
     add_test(NAME ${name}_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_${name}_cpp.py)
     set_tests_properties(${name}_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
 endforeach()
+if(PENELOPEIA_PYTHON_RUNS_CAMERA AND EXISTS "${PENELOPEIA_ENGINE_CONTROL}")
+    add_test(NAME camera_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_camera_cpp.py)
+    set_tests_properties(camera_cpp PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1")
+else()
+    message(WARNING
+        "camera_cpp 没有注册：${Python3_EXECUTABLE} import 不了 numpy（或者引擎的 control.py），或者引擎源码不在"
+        "（${PENELOPEIA_ENGINE_CONTROL}）。前者换一个装了 numpy 的解释器："
+        "-DPython3_EXECUTABLE=<路径>；后者先 bridge/fetch_engine.py")
+endif()
 add_test(NAME pacer COMMAND penelopeia_pacer_test)
 add_test(NAME camera COMMAND penelopeia_camera_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)

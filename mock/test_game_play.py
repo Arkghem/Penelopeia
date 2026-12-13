@@ -106,7 +106,9 @@ class GamePlayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("游戏：最后的一局输，时间到了", out)
         self.assert_started(rows, 1)
         self.assertEqual(int(rows[-1]["phase"]), LOST)
-        self.assertGreater(float(rows[-1]["elapsed_s"]), 8.0)
+        # The game is lost on the first tick past the limit. The CSV has three decimals, so 8.000 means
+        # "just past 8.0" on some runs and 8.018 on others: don't ask for strictly greater than 8.0
+        self.assertGreaterEqual(float(rows[-1]["elapsed_s"]), 8.0)
         self.assertLess(float(rows[-1]["elapsed_s"]), 8.4)          # rows come every 0.1 s
         self.assertLess(int(rows[-1]["fixed"]), 3)
         self.assertEqual(float(rows[-1]["remaining_s"]), 0.0)
