@@ -181,6 +181,10 @@ Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
         VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR;
     vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
     vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &colorFormat;
+    // 动态渲染下，同一个 rendering 里的管线都要按它的附件格式建：合成通道带深度附件时（前景，C1）
+    // 这里也要带，init.depthFormat 由调用方按合成通道的配置给
+    vkInfo.PipelineInfoMain.PipelineRenderingCreateInfo.depthAttachmentFormat =
+        static_cast<VkFormat>(init.depthFormat);
     vkInfo.CheckVkResultFn = checkVkResult;
 
     if (!ImGui_ImplVulkan_Init(&vkInfo)) {

@@ -960,6 +960,29 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- 7. 前景的相机：背景此刻对应的是哪一台 ----
+    {
+        const glm::dmat4 eye(1.0);
+        const glm::dvec3 where(3.0, -1.0, 7.0);
+        const cam::ReprojectConfig free{ .maxDeg = 180.0 };
+        // 没重投影：背景是帧的朝向，位置是玩家此刻的
+        const glm::dmat4 plain = cam::foregroundCamera(eye, std::nullopt, where);
+        EXPECT_SAME(glm::dmat4(glm::dmat3(plain)), eye, 1e-12, "没重投影：前景按帧的朝向投影");
+        CHECK(near(plain[3].x, where.x, 1e-12) && near(plain[3].y, where.y, 1e-12) && near(plain[3].z, where.z, 1e-12),
+              "前景的相机在玩家此刻的位置");
+        // 重投影了（没钳制）：帧的朝向右乘转过去的旋转，就是玩家此刻的朝向
+        const glm::dmat4 frame = mat4Of(level(20.0, -3.0));
+        const glm::dmat4 player = mat4Of(level(-12.5, 7.0));
+        const cam::Warp w = *cam::reproject(frame, player, free);
+        EXPECT_SAME(glm::dmat4(glm::dmat3(cam::foregroundCamera(frame, w, where))), player, 1e-12,
+                    "重投影了：背景的朝向就是玩家此刻的朝向");
+        // 钳制了：要转 40°，只转了 15°，背景停在转到 15° 的地方
+        const cam::Warp clamped = *cam::reproject(eye, mat4Of(level(40.0, 0.0)));
+        const cam::Look stopped = cam::lookOf(cam::foregroundCamera(eye, clamped, where));
+        CHECK(clamped.clamped && near(stopped.yawDeg, 15.0, 1e-9) && near(stopped.pitchDeg, 0.0, 1e-9),
+              "钳制了：背景停在转过 15° 的朝向，前景也按它投影");
+    }
+
     if (g_failures == 0) {
         std::printf("[PASS] camera: %d checks\n", g_checks);
     } else {

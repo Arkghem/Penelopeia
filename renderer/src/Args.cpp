@@ -44,6 +44,8 @@ const char* kUsage =
     "                      的 chunk 里转，就把它调大\n"
     "  --intrinsics fx,fy,cx,cy\n"
     "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
+    "  --beacon x,y,z       在客户端坐标里放一个信标，画成前景的柱子（u，x 右、y 下、z 前，开局站的地方是\n"
+    "                      原点）。可以给多次\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n";
@@ -195,6 +197,19 @@ Args parseArgs(int argc, char** argv) {
             args.cx = k[2];
             args.cy = k[3];
             args.hasIntrinsics = true;
+        } else if (const auto v = valueOf(arg, "beacon", i, argc, argv)) {
+            std::array<double, 3> xyz{};
+            size_t begin = 0;
+            for (size_t part = 0; part < 3; ++part) {
+                const size_t comma = v->find(',', begin);
+                if ((part < 2) != (comma != std::string_view::npos)) {
+                    bad("beacon", "要写成三个数，用逗号隔开，例如 -8,0,25");
+                }
+                xyz[part] = real(v->substr(begin, comma == std::string_view::npos
+                    ? std::string_view::npos : comma - begin), "beacon", -100000.0, 100000.0);
+                begin = comma == std::string_view::npos ? v->size() : comma + 1;
+            }
+            args.beacons.push_back(xyz);
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }

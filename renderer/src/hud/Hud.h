@@ -111,6 +111,9 @@ public:
         uint32_t queueFamily = 0;
         vk::Queue queue = nullptr;
         vk::Format colorFormat = vk::Format::eUndefined;
+        // 合成通道带深度附件时（前景，C1）给它的格式：HUD 画在同一个 rendering 里，管线要按同样的附件格式建。
+        // 不带深度附件时留 eUndefined。
+        vk::Format depthFormat = vk::Format::eUndefined;
         uint32_t minImageCount = 2;
         uint32_t imageCount = 2;
         std::string monoFontPath;      // 空：按平台找等宽的字体，都找不到时用 ImGui 的内置字体

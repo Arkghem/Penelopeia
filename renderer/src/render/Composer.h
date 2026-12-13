@@ -2,7 +2,7 @@
 
 // 每一拍的渲染图：换了神经帧时先录上传通道；这一拍做重投影（B4）时再录 warp 通道，把神经纹理按旋转
 // 重新采样画进一张中间图；然后是合成通道，把要显示的那张图画到保持宽高比的矩形里，同一个 rendering
-// 里紧接着画叠层（HUD）。离屏截图时在后面再接一个读回通道。
+// 里紧接着画前景（三维的信标，C1，对着深度附件），再画叠层（HUD）。离屏截图时在后面再接一个读回通道。
 //
 // 不重投影的拍和以前一样：合成通道直接画神经纹理。
 
@@ -23,7 +23,12 @@
 
 class Composer {
 public:
-    Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout);
+    // withDepth：合成通道带深度附件（画前景的三维物体，C1）。动态渲染下一个 rendering 里的管线都得按
+    // 它的附件格式建，所以这是一开工就定下的事：给了 withDepth，全屏的管线按带深度附件建，每一拍都要
+    // 给 depth；没给，就永远不带。HUD 给 Dear ImGui 建的管线也要跟着选对（render/Foreground.h 的
+    // fg::kDepthFormat）。
+    Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
+             bool withDepth = false);
 
     Composer(const Composer&) = delete;
     Composer& operator=(const Composer&) = delete;
@@ -65,22 +70,37 @@ public:
         vk::DeviceSize size = 0;
     };
 
+    // 前景的深度附件（C1，render/Foreground.h）：每个帧槽一张，和目标图一样大（render/DepthTarget.h）。
+    // 构造时给了 withDepth 才有；那时每一拍都要给，合成通道把它带进同一个 rendering，清成 1。
+    struct Depth {
+        vk::Image image = nullptr;
+        vk::ImageView view = nullptr;
+        vk::Extent2D extent{};
+    };
+
+    // 在同一个 dynamic rendering 里、背景之后、叠层之前调用的回调，用来画前景的三维物体。
+    // 调用它的时候视口和裁剪是保持宽高比的绘制矩形（画信标要的内参按它缩放）。
+    using ForegroundLayer = std::function<void(vk::raii::CommandBuffer&)>;
+
     // 在同一个 dynamic rendering 里画到目标图像上的回调，用来画 HUD。
     using Overlay = std::function<void(vk::raii::CommandBuffer&)>;
 
-    // timing 非空时在通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
+    // 通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
     //   kFrameStart 打在这一拍第一个通道的开头（upload，没有就是 warp，再没有就是 composite）；
     //   upload 通道的最后是 kUploadEnd，warp 通道的最后是 kWarpEnd，composite 通道的最后是 kFrameEnd。
-    // 所以“合成”是重投影之后（没有就是上传之后）到这一拍结束，包括叠层。带读回通道的那一帧不要量，
+    // 所以“合成”是重投影之后（没有就是上传之后）到这一拍结束，包括前景和叠层。带读回通道的那一帧不要量，
     // 那一帧多一个截图用的通道，不代表常规帧。
     // warp 非空但这一拍没有画面时不重投影；中间图和目标图不一样大是调用方的错，抛异常。
+    // depth：合成通道的深度附件，只在构造时给了 withDepth 的前提下才能给，而且每一拍都要给（那时的
+    // 三条管线都是按带深度附件建的）。foreground：背景之后、叠层之前调，空的就不调。
     void draw(const TextureRing& ring, std::optional<size_t> slot, bool upload,
               const Target& target, const Overlay& overlay,
               vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
               vk::raii::Semaphore* waitSemaphore = nullptr,
               vk::raii::Semaphore* signalSemaphore = nullptr,
               const Readback* readback = nullptr, const Timing* timing = nullptr,
-              const Warp* warp = nullptr);
+              const Warp* warp = nullptr, const Depth* depth = nullptr,
+              const ForegroundLayer& foreground = ForegroundLayer{});
 
     // 保持宽高比的绘制区域，放在目标图像正中，多余部分留黑边。
     static vk::Rect2D fitRect(vk::Extent2D source, vk::Extent2D target);
@@ -90,6 +110,7 @@ public:
 private:
     O5MDevice& m_device;
     vk::Format m_targetFormat;
+    const bool m_withDepth;
     O5MShaderResource m_vs;
     O5MShaderResource m_fs;
     O5MShaderResource m_warpFs;

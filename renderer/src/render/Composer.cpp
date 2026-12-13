@@ -8,6 +8,7 @@
 #include <string>
 
 #include "RenderGraph/O5MRendergraph.h"
+#include "render/Foreground.h"
 #include "render/WarpTarget.h"
 
 namespace {
@@ -76,12 +77,17 @@ struct WarpPush {
 static_assert(sizeof(WarpPush) == 80);
 
 O5MPipelineSpec makePipelineSpec(vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
-                                 const std::vector<vk::PushConstantRange>& pushConstants) {
+                                 const std::vector<vk::PushConstantRange>& pushConstants, bool withDepth) {
     O5MPipelineSpec spec;
     spec.colorFormats = { targetFormat };
     spec.colorBlends = { ColorBlend::Off };
     spec.setLayouts = { textureLayout };
     spec.pushConstants = pushConstants;
+    // 合成通道带深度附件时，全屏的管线也要按带深度附件建（不测不写），动态渲染下同一个 rendering 里的
+    // 管线都得和附件的格式对得上
+    if (withDepth) {
+        spec.depthStencilFormat = fg::kDepthFormat;
+    }
     return spec;
 }
 
@@ -96,15 +102,17 @@ void setRect(vk::raii::CommandBuffer& cmd, const vk::Rect2D& rect) {
 
 } // namespace
 
-Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout)
+Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
+                   bool withDepth)
     : m_device(device),
       m_targetFormat(targetFormat),
+      m_withDepth(withDepth),
       m_vs("penelopeia_fullscreen.vert", vk::ShaderStageFlagBits::eVertex, device),
       m_fs("penelopeia_fullscreen.frag", vk::ShaderStageFlagBits::eFragment, device),
       m_warpFs("penelopeia_warp.frag", vk::ShaderStageFlagBits::eFragment, device),
-      m_pipeline(device, makePipelineSpec(targetFormat, textureLayout, {})),
+      m_pipeline(device, makePipelineSpec(targetFormat, textureLayout, {}, withDepth)),
       m_warpPipeline(device, makePipelineSpec(WarpTarget::kFormat, textureLayout,
-          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) })) {
+          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) }, false)) {
     m_vs.setData(const_cast<char*>(kFullscreenVert), std::strlen(kFullscreenVert) + 1);
     m_fs.setData(const_cast<char*>(kFullscreenFrag), std::strlen(kFullscreenFrag) + 1);
     m_warpFs.setData(const_cast<char*>(kWarpFrag), std::strlen(kWarpFrag) + 1);
@@ -142,7 +150,8 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     const Target& target, const Overlay& overlay,
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
-                    const Readback* readback, const Timing* timing, const Warp* warp) {
+                    const Readback* readback, const Timing* timing, const Warp* warp,
+                    const Depth* depth, const ForegroundLayer& foreground) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
     }
@@ -153,6 +162,17 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     const bool warping = warp != nullptr && slot.has_value();
     if (warping && (warp->extent.width != target.extent.width || warp->extent.height != target.extent.height)) {
         throw std::runtime_error("Composer::draw：重投影的中间图要和目标图一样大");
+    }
+    // 深度附件的有无要和构造时一致：管线是按它建的，对不上就是调用方的错
+    if (m_withDepth && depth == nullptr) {
+        throw std::runtime_error("Composer::draw：这个 Composer 带深度附件，每一拍都要给 depth");
+    }
+    if (!m_withDepth && (depth != nullptr || foreground)) {
+        throw std::runtime_error("Composer::draw：这个 Composer 不带深度附件，不能给 depth 或画前景");
+    }
+    if (depth != nullptr &&
+        (depth->extent.width != target.extent.width || depth->extent.height != target.extent.height)) {
+        throw std::runtime_error("Composer::draw：深度图要和目标图一样大");
     }
 
     // 通道边界上的 GPU 时间戳。O5MRendergraph::execute 自己开始录命令缓冲，
@@ -268,34 +288,57 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     // 合成：重投影的拍画中间图，按 1:1 铺满整张目标图（黑边已经在中间图里）；其余的拍画神经纹理
     const vk::DescriptorSet drawSet = warping ? warp->set : textureSet;
     const vk::Rect2D blitRect = warping ? vk::Rect2D({ 0, 0 }, target.extent) : drawRect;
+    // 深度附件：每拍清成 1，只在信标之间起作用；画完没有谁再读它，不留
+    const bool hasDepth = depth != nullptr;
+    std::string depthName = "depth";
+    ResourceInfo depthInfo(depthName, hasDepth ? depth->extent : vk::Extent2D{}, fg::kDepthFormat,
+                           ResourceSource::Imported);
+    if (hasDepth) {
+        graph.importTexture(depthName, depth->image, depth->view, fg::kDepthFormat, depth->extent,
+                            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageLayout::eUndefined);
+    }
     graph.addGraphicPass("composite",
-        [&targetInfo, &frameInfo, &warpedInfo, hasFrame = slot.has_value(), warping,
+        [&targetInfo, &frameInfo, &warpedInfo, &depthInfo, hasFrame = slot.has_value(), warping, hasDepth,
          present = target.present](O5MPassBuilder& b) {
             if (warping) {
                 b.read(warpedInfo, TexRead::Sampled);
             } else if (hasFrame) {
                 b.read(frameInfo, TexRead::Sampled);
             }
+            if (hasDepth) {
+                b.write(depthInfo, TexWrite::Depth);
+            }
             b.write(targetInfo, present ? TexWrite::Present : TexWrite::ColorStore);
         },
-        [this, &targetInfo, targetExtent = target.extent, blitRect, clear, drawSet, &overlay,
-         uploading, warping, beginFrame, mark]
+        [this, &targetInfo, &depthInfo, targetExtent = target.extent, blitRect, drawRect, clear, drawSet, &overlay,
+         &foreground, hasDepth, uploading, warping, beginFrame, mark]
         (O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
             if (!uploading && !warping) {
                 // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
                 beginFrame(cmd);
             }
+            vk::ImageView depthView = nullptr;
+            if (hasDepth) {
+                depthView = ctx.getImageView(depthInfo.handle);
+            }
             O5MPipeline::begin(cmd, O5MBeginInfo{
                 .colorViews = { ctx.getImageView(targetInfo.handle) },
+                .depthView = depthView,
                 .extent = targetExtent,
                 .colorClear = clear,
+                .depthStoreOp = vk::AttachmentStoreOp::eDontCare,
             });
             if (drawSet != vk::DescriptorSet(nullptr)) {
                 setRect(cmd, blitRect);
                 m_pipeline.bindPipeline(cmd);
                 m_pipeline.bindDescriptorSet(cmd, drawSet);
                 cmd.draw(3, 1, 0, 0);
-                // 叠层（HUD）画在整张目标图上，把视口和裁剪还回去
+                // 前景画在背景上面、绘制矩形里（信标的内参按它缩放）；叠层（HUD）画在整张目标图上，
+                // 把视口和裁剪还回去
+                setRect(cmd, drawRect);
+                if (foreground) {
+                    foreground(cmd);
+                }
                 setRect(cmd, vk::Rect2D({ 0, 0 }, targetExtent));
             }
             if (overlay) {

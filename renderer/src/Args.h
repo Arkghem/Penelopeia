@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 struct Args {
     std::string host = "127.0.0.1";
@@ -34,6 +36,9 @@ struct Args {
     uint64_t untilFrame = 0;         // 上屏到这个神经帧（从 0 数）就退出；0 是不设
     double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
     double scriptPitchDeg = 0.0;
+    // 前景（C1）：客户端坐标里的信标（u，x 右、y 下、z 前，开局站的地方是原点）。给了几个画几个，
+    // 游戏状态接上以前先拿它调试。
+    std::vector<std::array<double, 3>> beacons;
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

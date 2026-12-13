@@ -92,6 +92,8 @@ add_executable(penelopeia_renderer
     src/net/Bridge.cpp
     src/video/TextureRing.cpp
     src/render/Composer.cpp
+    src/render/DepthTarget.cpp
+    src/render/Foreground.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -170,6 +172,22 @@ target_include_directories(penelopeia_warp_test PRIVATE src)
 target_link_libraries(penelopeia_warp_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_warp_test PRIVATE -Wall -Wextra)
 add_test(NAME warp COMMAND penelopeia_warp_test)
+
+# 前景的信标（C1）：轮廓对解析的投影逐像素比，前后关系，半透明，和重投影后的背景对齐。离屏，要显卡。
+add_executable(penelopeia_foreground_test
+    test/foreground_test.cpp
+    src/render/Composer.cpp
+    src/render/DepthTarget.cpp
+    src/render/Foreground.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_foreground_test PRIVATE src)
+target_link_libraries(penelopeia_foreground_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
+target_compile_options(penelopeia_foreground_test PRIVATE -Wall -Wextra)
+add_test(NAME foreground COMMAND penelopeia_foreground_test)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)

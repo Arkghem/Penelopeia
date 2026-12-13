@@ -45,6 +45,8 @@
 #include "net/NetClient.h"
 #include "platform/WindowVisibility.h"
 #include "render/Composer.h"
+#include "render/DepthTarget.h"
+#include "render/Foreground.h"
 #include "render/GpuTimer.h"
 #include "render/Screenshot.h"
 #include "render/WarpTarget.h"
@@ -492,7 +494,15 @@ int run(const Args& args) {
     ensureRenderFinished();
 
     TextureRing ring(device, hello.width, hello.height);
-    Composer composer(device, targetFormat, ring.setLayout());
+    // 前景的信标（C1，render/Foreground.h）：--beacon 给了才有。给了，合成通道就带一张深度附件，信标对着它
+    // 画在背景上面；没给，合成和加前景以前是同一条路（不多深度附件，也不多清一次深度）
+    std::vector<fg::Beacon> beacons;
+    for (const std::array<double, 3>& xyz : args.beacons) {
+        beacons.push_back(fg::Beacon{ .position = glm::dvec3(xyz[0], xyz[1], xyz[2]) });
+    }
+    const bool withForeground = !beacons.empty();
+    Composer composer(device, targetFormat, ring.setLayout(), withForeground);
+    Foreground foreground(device, targetFormat);
     Hud hud(Hud::Init{
         .instance = *instance.getInstance(),
         .physicalDevice = *device.getPhysicalDevice(),
@@ -500,6 +510,7 @@ int run(const Args& args) {
         .queueFamily = device.getQueueFamilyIndex(),
         .queue = *device.getQueue(),
         .colorFormat = targetFormat,
+        .depthFormat = withForeground ? fg::kDepthFormat : vk::Format::eUndefined,
         .minImageCount = std::max(2u, kFramesInFlight),
         .imageCount = std::max(2u, targetImageCount),
         .monoFontPath = args.fontMonoPath,
@@ -510,6 +521,15 @@ int run(const Args& args) {
     // 重投影的中间图（B4）：每个帧槽一张，大小和目标图一样。有窗口时交换链重建要跟着重建。
     std::unique_ptr<WarpTarget> warpTargets = std::make_unique<WarpTarget>(
         device, swapchain ? swapchain->getExtent() : offscreen->extent(), ring.sampler(), kFramesInFlight);
+    // 前景的深度图（C1）：也是每个帧槽一张，大小和目标图一样，跟着中间图一起重建。没有信标时不建。
+    const auto makeDepthTargets = [&]() -> std::unique_ptr<DepthTarget> {
+        if (!withForeground) {
+            return nullptr;
+        }
+        return std::make_unique<DepthTarget>(
+            device, swapchain ? swapchain->getExtent() : offscreen->extent(), kFramesInFlight);
+    };
+    std::unique_ptr<DepthTarget> depthTargets = makeDepthTargets();
     // 交换链按窗口现在的尺寸重建。窗口最小化时尺寸是 0，这时不重建，返回假。
     const auto rebuildSwapchain = [&]() {
         const auto [width, height] = window->getFramebufferSize();
@@ -519,9 +539,10 @@ int run(const Args& args) {
         swapchain->rebuild(vk::Extent2D{ width, height });
         ensureRenderFinished();
         hud.setMinImageCount(swapchain->getImageCount());
-        // 中间图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
+        // 中间图和深度图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
         warpTargets = std::make_unique<WarpTarget>(
             device, swapchain->getExtent(), ring.sampler(), kFramesInFlight);
+        depthTargets = makeDepthTargets();
         return true;
     };
 
@@ -649,6 +670,36 @@ int run(const Args& args) {
         composerWarp.cx = static_cast<float>(intrinsics.cx);
         composerWarp.cy = static_cast<float>(intrinsics.cy);
         return &composerWarp;
+    };
+    // 前景的深度附件：这一拍的帧槽那一张。没有信标时合成通道不带深度附件，给空
+    Composer::Depth composerDepth;
+    const auto composerDepthOf = [&](size_t frameSlot) -> const Composer::Depth* {
+        if (!withForeground) {
+            return nullptr;
+        }
+        const DepthTarget::Slot slot = depthTargets->slot(frameSlot);
+        composerDepth.image = slot.image;
+        composerDepth.view = slot.view;
+        composerDepth.extent = slot.extent;
+        return &composerDepth;
+    };
+    // 前景按“背景此刻对应的相机”投影（render/Foreground.h）。上屏的帧位姿未知（连上以后的第一个 chunk）、
+    // 或者它属于上一轮（按 R 以后约一秒里上屏的还是旧画面，信标已经是新一局的）时不画。
+    const auto composerForegroundOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
+                                          const std::optional<uint32_t>& frameRollout,
+                                          const vk::Extent2D& targetExtent) -> Composer::ForegroundLayer {
+        if (beacons.empty() || !pose.frameC2w.has_value() || !pose.cameraInBase.has_value() ||
+            !frameRollout.has_value() || *frameRollout != camera.rollout()) {
+            return Composer::ForegroundLayer{};
+        }
+        const fg::Camera fgCamera{
+            cam::foregroundCamera(*pose.frameC2w, warp, glm::dvec3((*pose.cameraInBase)[3])),
+            intrinsics,
+        };
+        const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
+        return [&foreground, fgCamera, rect, &beacons](vk::raii::CommandBuffer& cmd) {
+            foreground.record(cmd, fgCamera, rect, beacons);
+        };
     };
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
@@ -943,7 +994,10 @@ int run(const Args& args) {
         const Composer::Timing timing{ gpuTimer.get(), static_cast<uint32_t>(frameSlot) };
         composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, nullptr,
-                      gpuTimer ? &timing : nullptr, composerWarpOf(warp, frameSlot));
+                      gpuTimer ? &timing : nullptr, composerWarpOf(warp, frameSlot),
+                      composerDepthOf(frameSlot),
+                      composerForegroundOf(pose, warp,
+                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, target.extent));
 
         if (swapchain) {
             if (!swapchain->present(*device.getQueue(), imageIndex, renderFinished[imageIndex])) {
@@ -999,7 +1053,9 @@ int run(const Args& args) {
         const Composer::Readback readback = offscreen->readback();
         composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
                       frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
-                      composerWarpOf(warp, frameSlot));
+                      composerWarpOf(warp, frameSlot), composerDepthOf(frameSlot),
+                      composerForegroundOf(pose, warp,
+                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, offscreen->extent()));
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }
