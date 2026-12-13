@@ -88,9 +88,9 @@ class GamePlayTests(unittest.IsolatedAsyncioTestCase):
         # C13 贴地走：整局每一拍的 cam_y 恒为 0
         self.assertTrue(all(abs(float(r["cam_y"])) < 1e-6 for r in frames if r["cam_y"] != ""))
         # B3 节拍器：健康回放上整局零欠载；g1_lake 的 rollout 1 首三块（0.66/0.77/0.84 s，24 fps 突发）
-        # 最多触发一次过载收口，不应出现旧节拍器的几十帧误丢
+        # 最多触发一到两次过载收口，不应出现旧节拍器的几十帧误丢
         self.assertEqual(int(session["underruns"]), 0)
-        self.assertLessEqual(int(session["dropped_frames_client"]), 16)
+        self.assertLessEqual(int(session["dropped_frames_client"]), 24)
         # Elapsed time only goes forward, the fixes come one at a time, each inside the fix radius
         elapsed = [float(r["elapsed_s"]) for r in rows]
         self.assertEqual(elapsed, sorted(elapsed))

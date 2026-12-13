@@ -1,0 +1,4 @@
+build: 20173f1-dirty
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	35%; discharging; 0:56 remaining present: true
+6:22  up 53 days,  9:41, 4 users, load averages: 5.14 4.77 4.16
