@@ -64,6 +64,8 @@ std::optional<O5MKeyboardEvent::E_KeyboardKey> mapKey(int key) {
         case GLFW_KEY_RIGHT_CONTROL: return O5MKeyboardEvent::Key_RightControl;
         case GLFW_KEY_LEFT_ALT: return O5MKeyboardEvent::Key_LeftAlt;
         case GLFW_KEY_RIGHT_ALT: return O5MKeyboardEvent::Key_RightAlt;
+        case GLFW_KEY_LEFT_BRACKET: return O5MKeyboardEvent::Key_LeftBracket;
+        case GLFW_KEY_RIGHT_BRACKET: return O5MKeyboardEvent::Key_RightBracket;
         default: return std::nullopt;
     }
 }

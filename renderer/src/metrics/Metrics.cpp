@@ -383,7 +383,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "gen_ms_p50,encode_ms_p50,net_ms_p50,buffer_ms_p50,display_ms_p50,"
                "gpu_upload_ms_p50,gpu_composite_ms_p50,gpu_frame_ms_p50,gpu_frame_ms_p95,gpu_frame_ms_p99,"
                "warped_frames,gpu_warp_ms_p50,"
-               "client_machine,client_build\n";
+               "client_machine,client_build,warp_max_deg,intrinsics_from,fx,fy,cx,cy\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -444,7 +444,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << m_measuredWarpedFrames << ','
             << (m_gpuWarpMs.empty() ? "" : formatFixed(percentileCopy(m_gpuWarpMs, 50.0), 4)) << ','
             << csvEscape(detectClientMachine()) << ','
-            << csvEscape(m_config.clientBuild) << '\n';
+            << csvEscape(m_config.clientBuild) << ','
+            << formatFixed(m_config.warpMaxDeg, 1) << ','
+            << csvEscape(m_config.intrinsicsFrom) << ','
+            << formatFixed(m_config.fx, 3) << ',' << formatFixed(m_config.fy, 3) << ','
+            << formatFixed(m_config.cx, 3) << ',' << formatFixed(m_config.cy, 3) << '\n';
     }
 
     // 3. engine_chunks.csv

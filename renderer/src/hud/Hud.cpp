@@ -479,11 +479,12 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
                 std::snprintf(line, sizeof(line), "%s",
                               m_hasCjkFont ? "重投影 关（--no-warp）" : "warp off (--no-warp)");
             } else if (data.warped) {
-                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 转了 %.1f%s%s" : "warp %.1f%s%s",
+                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 转了 %.1f%s%s  上限 %.0f%s [ ]" : "warp %.1f%s%s  max %.0f%s [ ]",
                               data.warpAppliedDeg, deg,
-                              data.warpClamped ? (m_hasCjkFont ? "  到上限" : "  capped") : "");
+                              data.warpClamped ? (m_hasCjkFont ? "  到上限" : "  capped") : "", data.warpMaxDeg, deg);
             } else {
-                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 不转" : "warp idle");
+                std::snprintf(line, sizeof(line), m_hasCjkFont ? "重投影 不转  上限 %.0f%s [ ]" : "warp idle  max %.0f%s [ ]",
+                              data.warpMaxDeg, deg);
             }
             ImGui::Text("%s", line);
         }
@@ -493,8 +494,8 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
                        data.game == nullptr
-                           ? (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  Esc 退出"
-                                           : "H HUD  Space Pause  R Reset  Esc Quit")
+                           ? (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  [ ] 重投影的上限  Esc 退出"
+                                           : "H HUD  Space Pause  R Reset  [ ] warp max  Esc Quit")
                            : (m_hasCjkFont ? "H HUD  Space 暂停  R 重开  F 定位  Esc 退出"
                                            : "H HUD  Space Pause  R Reset  F Fix  Esc Quit"));
 

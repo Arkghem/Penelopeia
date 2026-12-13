@@ -63,6 +63,8 @@ public:
         Key_RightControl,
         Key_LeftAlt,
         Key_RightAlt,
+        Key_LeftBracket,
+        Key_RightBracket,
         Key_None,
         Key_Count = Key_None
     };

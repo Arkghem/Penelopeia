@@ -66,6 +66,8 @@ C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这
 | `warped_frames` | 预热之后重投影的拍数。B4 起有 |
 | `gpu_warp_ms_p50` | 重投影通道在 GPU 上的时间的中位数，只在重投影的拍上算。一拍都没重投影、或者运行时不支持时间戳查询时留空。B4 起有 |
 | `client_machine`、`client_build` | 客户端机器和渲染器的版本。Mac 上是机型加 CPU，比如 `Mac17,3 (Apple M5)`；Linux 上是发行版加 CPU，比如 `Ubuntu 22.04.5 LTS (AMD Ryzen 9 7950X)` |
+| `warp_max_deg` | 重投影一拍最多转的度数，起步时的值（`--warp-max-deg`，C16 起默认 10）。有窗口时按 `[` `]` 现场调的不记。2026-12-14 起有 |
+| `intrinsics_from`、`fx`、`fy`、`cx`、`cy` | 重投影和前景用的针孔内参，按流的像素（帧不是 832x464 时已经按引擎的规则缩放）。来源三选一：`来自 HELLO（场景自己的）`（桥接按引擎的规则从场景的 `intrinsics.npy` 换算，六个场景不一样，12 月 14 日起桥接都带）、`来自 --intrinsics`、`取自引擎的 lake 场景（桥接的 HELLO 没带）`（老版本的桥接）。2026-12-14 起有 |
 
 ## 3. `engine_chunks.csv`：引擎逐 chunk
 

@@ -28,6 +28,8 @@ CODEC_JPEG = 1      # payload = one complete JFIF image
 
 FRAME_FIRST_OF_CHUNK = 1 << 0
 
+HELLO_INTRINSICS = 1 << 0   # HELLO 的 flags：场景和提示词后面还带着 4 个 float32 的内参
+
 CTRL_RESET = 1 << 0
 CTRL_QUIT = 1 << 1
 CTRL_POSES = 1 << 2   # CONTROL carries n_poses matrices after the fixed part
@@ -94,6 +96,7 @@ def bits_to_keys(bits: int) -> set[str]:
 _LEN = struct.Struct("<I")
 _HEAD = struct.Struct("<BBH")
 _HELLO = struct.Struct("<HHHfHBBqqHH")   # fps is a float: the stream may play at a fractional rate
+_K = struct.Struct("<4f")               # HELLO 末尾的内参：fx, fy, cx, cy，按 width x height 的像素
 _FRAME = struct.Struct("<IHHHHBBqqqI")
 _STATS = struct.Struct("<IqqqqfIIIII")
 _ACK = struct.Struct("<IIBBBBBqf6ff")
@@ -129,12 +132,21 @@ def frame_message(payload: bytes) -> bytes:
 
 def encode_hello(width: int, height: int, fps: int, frames_per_chunk: int, codec: int = CODEC_RAW,
                  scene: str = "", prompt: str = "", flags: int = 0, t_send: int | None = None,
-                 unix_ms: int | None = None) -> bytes:
+                 unix_ms: int | None = None, intrinsics=None) -> bytes:
+    """intrinsics: (fx, fy, cx, cy)，按 width x height 的像素。给了就在末尾带上、flags 的第 0 位置 1；
+    渲染器的重投影和前景用它。引擎的六个示例场景内参不一样，所以由桥接按场景给，不让客户端猜。"""
     scene_b, prompt_b = scene.encode("utf-8"), prompt.encode("utf-8")
+    k_b = b""
+    if intrinsics is not None:
+        k = [float(v) for v in intrinsics]
+        if len(k) != 4 or not all(math.isfinite(v) for v in k) or k[0] <= 0.0 or k[1] <= 0.0:
+            raise ValueError(f"intrinsics must be four finite floats with fx, fy > 0, got {intrinsics!r}")
+        flags |= HELLO_INTRINSICS
+        k_b = _K.pack(*k)
     body = _HELLO.pack(VERSION, width, height, fps, frames_per_chunk, codec, flags,
                        now_ns() if t_send is None else t_send,
                        int(time.time() * 1000) if unix_ms is None else unix_ms,
-                       len(scene_b), len(prompt_b)) + scene_b + prompt_b
+                       len(scene_b), len(prompt_b)) + scene_b + prompt_b + k_b
     return _msg(T_HELLO, body)
 
 
@@ -264,6 +276,12 @@ def decode(payload: bytes) -> dict:
         m["scene"] = bytes(body[o:o + m["scene_len"]]).decode("utf-8")
         o += m["scene_len"]
         m["prompt"] = bytes(body[o:o + m["prompt_len"]]).decode("utf-8")
+        o += m["prompt_len"]
+        m["intrinsics"] = None
+        if m["flags"] & HELLO_INTRINSICS:
+            if len(body) - o < _K.size:
+                raise ProtocolError("HELLO 的 flags 说带着内参，消息到这里就完了")
+            m["intrinsics"] = list(_K.unpack_from(body, o))
     elif mtype == T_FRAME:
         m.update(zip(_FRAME_F, _FRAME.unpack_from(body, 0)))
         o = _FRAME.size

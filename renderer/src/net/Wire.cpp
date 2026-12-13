@@ -121,6 +121,13 @@ Message decode(const uint8_t* payload, size_t size) {
             const std::vector<uint8_t> prompt = c.takeBytes(promptLen);
             m.scene.assign(scene.begin(), scene.end());
             m.prompt.assign(prompt.begin(), prompt.end());
+            if (m.flags & hello::kIntrinsics) {
+                std::array<float, 4> k{};
+                for (float& v : k) {
+                    v = c.take<float>();
+                }
+                m.intrinsics = k;
+            }
             return m;
         }
         case kFrame: {

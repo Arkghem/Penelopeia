@@ -55,7 +55,8 @@ constexpr Intrinsics scaledTo(const Intrinsics& k, uint32_t width, uint32_t heig
 }
 
 struct ReprojectConfig {
-    double maxDeg = 15.0;        // 位姿差的钳制：要转的角度超过它就只转这么多。占位，G3 用 pose_delta_deg 的分布定
+    double maxDeg = 10.0;        // 位姿差的钳制：要转的角度超过它就只转这么多。C16（2026-12-14）从占位的 15 压到 10：
+                                // 重投影只有旋转没有补全，转 10 度时偏航右边一条占宽的 16%、俯仰下面一条占高的 20%
     double epsilonDeg = 0.01;    // 比这小的差角不做重投影，免得白白重采样一次
 };
 

@@ -1085,26 +1085,28 @@ int main(int argc, char** argv) {
               "转了 60°：左边 45° 处的像素取自帧里离中心 15° 的地方");
         CHECK(!cam::sourcePixel(tight, k, glm::dvec2(k.cx + k.fx, k.cy)).has_value(), "转了 60°：右边 45° 处的射线在背后");
 
-        // 钳制：默认最多转 15°，绕的是同一个轴
+        // 钳制：默认最多转 10°（C16，从 15 压下来的），绕的是同一个轴
         {
+            const double cap = cam::ReprojectConfig{}.maxDeg;
+            CHECK(near(cap, 10.0, 0.0), "钳制的默认上限是 10°");
             const cam::Warp w = *cam::reproject(eye, mat4Of(level(40.0, 0.0)));
             const glm::dvec2 src = *cam::sourcePixel(w, k, centre);
-            CHECK(near(w.askedDeg, 40.0, 1e-9) && near(w.appliedDeg, 15.0, 1e-9) && w.clamped, "要转 40°：只转了 15°，记下钳制");
-            CHECK(near(src.x, k.cx + k.fx * std::tan(glm::radians(15.0)), 1e-9) && near(src.y, k.cy, 1e-9),
-                  "钳制以后还是绕竖直轴：画面中心取自 cx + fx·tan 15°");
+            CHECK(near(w.askedDeg, 40.0, 1e-9) && near(w.appliedDeg, cap, 1e-9) && w.clamped, "要转 40°：只转了 10°，记下钳制");
+            CHECK(near(src.x, k.cx + k.fx * std::tan(glm::radians(cap)), 1e-9) && near(src.y, k.cy, 1e-9),
+                  "钳制以后还是绕竖直轴：画面中心取自 cx + fx·tan 10°");
             const glm::dvec2 leftSrc = *cam::sourcePixel(*cam::reproject(eye, mat4Of(level(-40.0, 0.0))), k, centre);
-            CHECK(near(leftSrc.x, k.cx - k.fx * std::tan(glm::radians(15.0)), 1e-9), "向左也一样，方向不变");
+            CHECK(near(leftSrc.x, k.cx - k.fx * std::tan(glm::radians(cap)), 1e-9), "向左也一样，方向不变");
             const glm::dvec2 downSrc = *cam::sourcePixel(*cam::reproject(eye, mat4Of(level(0.0, 40.0))), k, centre);
-            CHECK(near(downSrc.x, k.cx, 1e-9) && near(downSrc.y, k.cy + k.fy * std::tan(glm::radians(15.0)), 1e-9),
-                  "俯仰超限：只转 15°，还是绕相机的横轴");
-            // 斜着转：绕原来的轴只转 15°。用四元数独立算一遍
+            CHECK(near(downSrc.x, k.cx, 1e-9) && near(downSrc.y, k.cy + k.fy * std::tan(glm::radians(cap)), 1e-9),
+                  "俯仰超限：只转 10°，还是绕相机的横轴");
+            // 斜着转：绕原来的轴只转 10°。用四元数独立算一遍
             const glm::dmat4 diagPlayer = mat4Of(level(30.0, 30.0));
             const cam::Warp diag = *cam::reproject(eye, diagPlayer);
-            CHECK(diag.clamped && near(diag.appliedDeg, 15.0, 1e-9), "斜着转 40° 多：钳到 15°");
+            CHECK(diag.clamped && near(diag.appliedDeg, cap, 1e-9), "斜着转 40° 多：钳到 10°");
             const glm::dquat full(glm::inverse(glm::dmat3(eye)) * glm::dmat3(diagPlayer));
-            const glm::dmat3 want(glm::angleAxis(glm::radians(15.0), glm::axis(full)));
-            EXPECT_SAME(glm::dmat4(diag.rotation), glm::dmat4(want), 1e-12, "钳制是绕原来的那个轴转 15°");
-            CHECK(cam::reproject(eye, mat4Of(level(14.0, 0.0)))->clamped == false, "没到上限就不钳");
+            const glm::dmat3 want(glm::angleAxis(glm::radians(cap), glm::axis(full)));
+            EXPECT_SAME(glm::dmat4(diag.rotation), glm::dmat4(want), 1e-12, "钳制是绕原来的那个轴转 10°");
+            CHECK(cam::reproject(eye, mat4Of(level(9.0, 0.0)))->clamped == false, "没到上限就不钳");
         }
     }
 
@@ -1124,11 +1126,11 @@ int main(int argc, char** argv) {
         const cam::Warp w = *cam::reproject(frame, player, free);
         EXPECT_SAME(glm::dmat4(glm::dmat3(cam::foregroundCamera(frame, w, where))), player, 1e-12,
                     "重投影了：背景的朝向就是玩家此刻的朝向");
-        // 钳制了：要转 40°，只转了 15°，背景停在转到 15° 的地方
+        // 钳制了：要转 40°，只转了 10°，背景停在转到 10° 的地方
         const cam::Warp clamped = *cam::reproject(eye, mat4Of(level(40.0, 0.0)));
         const cam::Look stopped = cam::lookOf(cam::foregroundCamera(eye, clamped, where));
-        CHECK(clamped.clamped && near(stopped.yawDeg, 15.0, 1e-9) && near(stopped.pitchDeg, 0.0, 1e-9),
-              "钳制了：背景停在转过 15° 的朝向，前景也按它投影");
+        CHECK(clamped.clamped && near(stopped.yawDeg, cam::ReprojectConfig{}.maxDeg, 1e-9) && near(stopped.pitchDeg, 0.0, 1e-9),
+              "钳制了：背景停在转过 10° 的朝向，前景也按它投影");
     }
 
     if (g_failures == 0) {

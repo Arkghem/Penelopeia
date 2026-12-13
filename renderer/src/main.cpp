@@ -325,7 +325,7 @@ struct LiveTelemetry {
                          double streamFps, bool paused, const Pacer& pacer, size_t bufferDepth,
                          const Bridge::Snapshot& snap, uint16_t heldKeys, float dx, float dy,
                          const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
-                         bool gpuSupported) {
+                         bool gpuSupported, double warpMaxDeg) {
         HudData d;
         d.source = args.source;
         d.scene = hello.scene;
@@ -425,6 +425,7 @@ struct LiveTelemetry {
             d.poseDeltaDeg = pose.deltaDeg;
         }
         d.warpEnabled = args.poses && !args.noWarp;
+        d.warpMaxDeg = warpMaxDeg;
         d.warped = warp.has_value();
         if (warp.has_value()) {
             d.warpAppliedDeg = warp->appliedDeg;
@@ -495,19 +496,31 @@ int run(const Args& args) {
            args.host.c_str(), args.port, hello.scene.c_str(),
            hello.width, hello.height, codecName(hello.codec), streamFps, targetFrames, args.bufferMs);
 
-    // 重投影（B4）。内参是 --intrinsics 给的，不给就是引擎 lake 场景的（camera/Reproject.h）；两者都按
+    // 重投影（B4）和前景（C1）的内参。--intrinsics 给的优先；不给就用 HELLO 带来的，那是桥接按引擎的规则
+    // 从场景自己的 intrinsics.npy 换算的（引擎的六个示例场景内参不一样：湖和长城 fx 415.5，城堡、小巷、龙
+    // 502.9，巨石阵 476.9）；桥接没带（老版本的桥接）才用引擎 lake 场景的（camera/Reproject.h）。都按
     // 832x464 给，帧不是这个尺寸时照引擎的规则缩放。
-    const cam::Intrinsics intrinsics = cam::scaledTo(
-        args.hasIntrinsics ? cam::Intrinsics{ args.fx, args.fy, args.cx, args.cy } : cam::kLakeIntrinsics,
-        hello.width, hello.height);
-    const cam::ReprojectConfig reprojectConfig{ .maxDeg = args.warpMaxDeg };
+    cam::Intrinsics sourceIntrinsics = cam::kLakeIntrinsics;
+    const char* intrinsicsFrom = "取自引擎的 lake 场景（桥接的 HELLO 没带）";
+    if (hello.intrinsics.has_value()) {
+        const std::array<float, 4>& k = *hello.intrinsics;
+        if (k[0] > 0.0f && k[1] > 0.0f) {
+            sourceIntrinsics = cam::Intrinsics{ k[0], k[1], k[2], k[3] };
+            intrinsicsFrom = "来自 HELLO（场景自己的）";
+        }
+    }
+    if (args.hasIntrinsics) {
+        sourceIntrinsics = cam::Intrinsics{ args.fx, args.fy, args.cx, args.cy };
+        intrinsicsFrom = "来自 --intrinsics";
+    }
+    const cam::Intrinsics intrinsics = cam::scaledTo(sourceIntrinsics, hello.width, hello.height);
+    cam::ReprojectConfig reprojectConfig{ .maxDeg = args.warpMaxDeg };     // 有窗口时 [ 和 ] 现场调上限
     printf("重投影：%s，一拍最多转 %.1f 度；帧的位姿%s；内参（%u x %u 的像素）fx %.3f fy %.3f cx %.3f cy %.3f，%s\n",
            !args.poses ? "关（帧的位姿要开 --poses 才有）" : (args.noWarp ? "关（--no-warp）" : "开"),
            args.warpMaxDeg,
            args.noPoseLerp ? "按隐帧记（--no-pose-lerp）" : "按视频帧插值（第 j 张在 (j+1)/4 处）",
            hello.width, hello.height,
-           intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy,
-           args.hasIntrinsics ? "来自 --intrinsics" : "取自引擎的 lake 场景");
+           intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy, intrinsicsFrom);
 
     frameBuffer = std::make_unique<FrameBuffer>(bufferCapacity);
     decodeLoop = std::make_unique<DecodeLoop>(
@@ -730,6 +743,12 @@ int run(const Args& args) {
                 case O5MKeyboardEvent::Key_Escape:
                     quitRequested = true;
                     break;
+                case O5MKeyboardEvent::Key_LeftBracket:      // 重投影的钳制：现场减、加 1 度，比较条纹和欠转
+                case O5MKeyboardEvent::Key_RightBracket: {
+                    const double step = e.getKey() == O5MKeyboardEvent::Key_RightBracket ? 1.0 : -1.0;
+                    reprojectConfig.maxDeg = std::clamp(reprojectConfig.maxDeg + step, 1.0, 90.0);
+                    break;
+                }
                 default:
                     break;
             }
@@ -775,6 +794,12 @@ int run(const Args& args) {
         .bufferDepthTarget = targetFrames,
         .warmupNs = 2 * kNsPerSecond,
         .clientBuild = PENELOPEIA_BUILD,
+        .warpMaxDeg = args.warpMaxDeg,
+        .intrinsicsFrom = intrinsicsFrom,
+        .fx = intrinsics.fx,
+        .fy = intrinsics.fy,
+        .cx = intrinsics.cx,
+        .cy = intrinsics.cy,
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -1282,7 +1307,7 @@ int run(const Args& args) {
         if (hudVisible) {
             HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
-                heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
+                heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported, reprojectConfig.maxDeg);
             attachGame(hudData);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, debugVisible, debugVisible);
@@ -1373,7 +1398,8 @@ int run(const Args& args) {
             const size_t depth = frameBuffer->look(FrameBuffer::kNoFrame).count;
             HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
-                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported);
+                lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported,
+                reprojectConfig.maxDeg);
             attachGame(hudData);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, debugVisible, debugVisible);
@@ -1480,6 +1506,8 @@ int run(const Args& args) {
         printf("重投影：0 拍（上屏的帧和玩家相机没有差角，或者帧的位姿未知）\n");
     } else {
         std::sort(warpApplied.begin(), warpApplied.end());
+        printf("钳制：一拍最多转 %.1f 度%s\n", reprojectConfig.maxDeg,
+               reprojectConfig.maxDeg == args.warpMaxDeg ? "" : "（起步 %.1f 度，中途按 [ ] 调过）");
         printf("重投影：%zu 拍，钳到上限 %llu 拍；转过的角度 p50 %.2f 度，最大 %.2f 度",
                warpApplied.size(), static_cast<unsigned long long>(clampedTicks),
                percentile(warpApplied, 50), warpApplied.back());

@@ -55,6 +55,11 @@ WALK_SCALE = 0.5
 SUBSAMPLING = {"4:2:0": 2, "4:2:2": 1, "4:4:4": 0}   # the names libjpeg and Pillow use for these values
 
 
+# 引擎 lake 场景的内参，按 832x464 的像素（上游 examples/03/intrinsics.npy 的第一行，原图 832x480：x 不变，y 乘 464/480）。
+# 和渲染器 camera/Reproject.h 的 kLakeIntrinsics 是同一组数。
+LAKE_INTRINSICS = (415.529785, 415.6922 * 464.0 / 480.0, 415.777863, 239.777786 * 464.0 / 480.0)
+
+
 @dataclass
 class Config:
     host: str = "127.0.0.1"
@@ -80,6 +85,9 @@ class Config:
     include_warm: bool = False        # replay warm-up chunks too
     scene: str = "mock"
     prompt: str = ""
+    # HELLO 里带的内参，按 832x464 的像素：默认是引擎 lake 场景的（上游 examples/03 的 intrinsics.npy 第一行，
+    # fy、cy 乘 464/480），长城是同一组；回放的录制也来自这两个场景
+    intrinsics: tuple | None = None
     rollout_frames: int = 0          # end a rollout after this many frames and start a new one, as the
                                      # engine does after --frame_num (361: about 22 s). 0: never
     seed: int = 1
@@ -402,7 +410,8 @@ class MockServer:
     def _hello(self) -> bytes:
         c = self.cfg
         return wire.encode_hello(c.width, c.height, c.fps, c.frames_per_chunk, c.codec_id,
-                                 scene=c.scene, prompt=c.prompt)
+                                 scene=c.scene, prompt=c.prompt,
+                                 intrinsics=getattr(c, "intrinsics", None) or LAKE_INTRINSICS)
 
     def _encode(self, rgb: bytes) -> bytes:
         if self.cfg.codec_id == wire.CODEC_RAW:

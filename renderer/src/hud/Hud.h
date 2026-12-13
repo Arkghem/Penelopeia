@@ -101,6 +101,7 @@ struct HudData {
     bool warped = false;
     double warpAppliedDeg = 0.0;
     bool warpClamped = false;
+    double warpMaxDeg = 0.0;        // 钳制的上限（--warp-max-deg，窗口里 [ ] 能调），HUD 印出来
 
     // 8. 游戏（--game）：主循环给指针，为空是没有开，仪器面板不画。面板只读这些（精确的那一层）
     const game::Observation* game = nullptr;

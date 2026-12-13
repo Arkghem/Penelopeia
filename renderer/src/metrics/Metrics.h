@@ -29,6 +29,12 @@ public:
         uint32_t bufferDepthTarget = 8;
         int64_t warmupNs = 2 * kNsPerSecond;
         std::string clientBuild = "unknown";
+        double warpMaxDeg = 0.0;         // 重投影一拍最多转的度数，起步时的值（窗口里按 [ ] 调的不记）
+        std::string intrinsicsFrom;      // 内参从哪来：HELLO 带的、--intrinsics 给的、引擎 lake 场景的
+        double fx = 0.0;                 // 内参，按流的像素（缩放以后的）
+        double fy = 0.0;
+        double cx = 0.0;
+        double cy = 0.0;
     };
 
     // 玩家此刻的相机，和记在上屏的这一帧上的相机（见 SCHEMA.md 的 client_frames.csv）。帧的那一组是按视频帧

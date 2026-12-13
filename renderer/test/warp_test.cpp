@@ -9,7 +9,7 @@
 //   2. 向右转 5°、向下看 3°、两者合成：读回的目标图和解析期望逐像素比，误差在双线性插值和 8 位
 //      量化以内，三个通道都没有系统性的偏差；转出神经帧的一侧夹到边缘。
 //      画面中心那一个像素另外用手算的公式核一次（向右转 θ 时取自 cx + fx·tan θ）
-//   3. 钳制：要转 40° 时只转 15°，和 15° 的解析期望对得上
+//   3. 钳制：要转 40° 时只转默认的上限（10°），和 10° 的解析期望对得上
 //   4. 宽高比不同（1200x928）：黑边是黑的，黑边里的画面照样对得上
 //   5. 时间戳（运行时支持时）：重投影的拍多了 kWarpEnd，重投影和合成各有时间
 //
@@ -339,11 +339,13 @@ int main() {
             CHECK(std::abs(static_cast<int>(centreWant[0]) - static_cast<int>(wrongWant[0])) > 20,
                   "这个图案下方向反了会差 20 个灰阶以上，上面那条核对才有意义");
 
-            // ---- 3. 钳制：默认最多 15° ----
+            // ---- 3. 钳制：默认最多 10°（C16；上限取自 ReprojectConfig 的默认值） ----
+            const double cap = cam::ReprojectConfig{}.maxDeg;
+            CHECK(std::abs(cap - 10.0) < 1e-9, "钳制的默认上限是 10°");
             const cam::Warp clamped = *cam::reproject(eye, cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 40.0 / 45.0));
-            CHECK(clamped.clamped && std::abs(clamped.appliedDeg - 15.0) < 1e-9, "要转 40°：只转了 15°");
-            expectMatch("要转 40°、钳到 15°", compare(draw(target, &warpedTarget, &clamped, false).pixels,
-                                                      clamped.rotation, kTarget, k));
+            CHECK(clamped.clamped && std::abs(clamped.appliedDeg - cap) < 1e-9, "要转 40°：只转了默认的上限");
+            expectMatch("要转 40°、钳到默认的上限", compare(draw(target, &warpedTarget, &clamped, false).pixels,
+                                                               clamped.rotation, kTarget, k));
 
             // ---- 5. 时间戳 ----
             if (timer) {

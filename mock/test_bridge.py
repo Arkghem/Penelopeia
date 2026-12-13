@@ -474,6 +474,28 @@ class StandInTests(unittest.TestCase):
             self.assertEqual(applied[1], [wire.IDENTITY_POSE] * 4 if is_first else poses)
         self.assertTrue(any(is_first for _, is_first, _ in used) and any(not is_first for _, is_first, _ in used))
 
+    def test_scene_intrinsics_follow_the_engine(self):
+        """scene_intrinsics is the engine's rule (lingbot_world.py: the first row of the scene's intrinsics.npy,
+        given for 832x480, scaled to the stream with get_Ks_transformed and no crop), not an import of it:
+        importing wan asks for a CUDA device on import. Checked on a file of two rows and on the engine's own
+        lake scene, whose values the renderer has always assumed."""
+        if importlib.util.find_spec("numpy") is None:
+            self.skipTest("needs numpy")
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            rows = np.asarray([[500.0, 480.0, 416.0, 240.0], [900.0, 900.0, 1.0, 1.0]], dtype=np.float64)
+            np.save(os.path.join(d, "intrinsics.npy"), rows)
+            self.assertEqual(bridge.scene_intrinsics(d, 832, 480), (500.0, 480.0, 416.0, 240.0))   # the originals, first row
+            np.testing.assert_allclose(bridge.scene_intrinsics(d, 832, 464), [500.0, 464.0, 416.0, 232.0], rtol=0, atol=1e-3)
+            np.testing.assert_allclose(bridge.scene_intrinsics(d, 416, 232), [250.0, 232.0, 208.0, 116.0], rtol=0, atol=1e-4)
+        if not (ENGINE / "examples" / "03" / "intrinsics.npy").exists():
+            return
+        lake = bridge.scene_intrinsics(ENGINE / "examples" / "03", 832, 464)
+        fx, fy, cx, cy = np.load(ENGINE / "examples" / "03" / "intrinsics.npy")[0]     # what the engine does, in double
+        np.testing.assert_allclose(lake, [fx, fy * 464 / 480, cx, cy * 464 / 480], rtol=0, atol=2e-4)
+        self.assertAlmostEqual(lake[0], 415.53, places=2)
+        self.assertAlmostEqual(lake[1], 401.84, places=2)
+
 
 class DryRunTests(unittest.TestCase):
     def test_end_to_end_on_the_cpu_stand_in(self):
@@ -542,6 +564,12 @@ class DryRunTests(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             c = connect_when_up(port)
+            c.until(lambda: c.of(wire.T_HELLO))
+            hello = c.of(wire.T_HELLO)[0]                            # HELLO names the scene's camera
+            self.assertEqual(hello["flags"] & wire.HELLO_INTRINSICS, wire.HELLO_INTRINSICS)
+            self.assertEqual(len(hello["intrinsics"]), 4)
+            for got, want in zip(hello["intrinsics"], (415.53, 401.84, 415.78, 231.79)):   # the lake, on 832x464
+                self.assertAlmostEqual(got, want, places=2)
             scripted, steered, posed, sent, back = drive(p, c)
             c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
             stdout, stderr = p.communicate(timeout=30)

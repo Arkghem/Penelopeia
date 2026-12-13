@@ -54,6 +54,8 @@ def as_cpp(m: dict) -> dict:
         out["poses"] = [f32(v) for pose in out["poses"] for v in pose]     # the echo's poses, flat like CONTROL's
     elif m["type"] == wire.T_CONTROL:
         out["poses"] = [f32(v) for pose in out["poses"] for v in pose]     # the C++ stores them flat
+    elif m["type"] == wire.T_HELLO and out["intrinsics"] is not None:
+        out["intrinsics"] = [f32(v) for v in out["intrinsics"]]
     elif "raw" in out:
         out["raw_hex"] = out.pop("raw").hex()
     return out
@@ -116,6 +118,8 @@ class CppWireTests(unittest.TestCase):
             wire.encode_hello(832, 464, 16, 16, wire.CODEC_JPEG, scene="lake 湖",
                               prompt='a "serene" lakeside\nscene', t_send=1_000_000_007,
                               unix_ms=1796642115108),
+            wire.encode_hello(832, 464, 16, 16, wire.CODEC_JPEG, scene="castle", prompt="", flags=2,
+                              intrinsics=(502.912, 486.338, 415.778, 231.785)),
             wire.encode_frame(0, 0, 16, 832, 464, wire.CODEC_RAW, raw, t_gen_start=5, t_ready=6, t_send=7),
             wire.encode_frame(7, 5, 16, 832, 464, wire.CODEC_JPEG, jpeg, t_gen_start=-9,
                               t_ready=10 ** 18, t_send=11),

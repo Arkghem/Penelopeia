@@ -37,6 +37,9 @@ enum Codec : uint8_t { kRaw = 0, kJpeg = 1 };
 namespace frame {
 constexpr uint8_t kFirstOfChunk = 1 << 0;
 }
+namespace hello {
+constexpr uint8_t kIntrinsics = 1 << 0;   // 场景和提示词后面还带着 4 个 float32 的内参
+}
 namespace ctrl {
 constexpr uint8_t kReset = 1 << 0;
 constexpr uint8_t kQuit = 1 << 1;
@@ -81,6 +84,10 @@ struct Hello {
     int64_t unixMs = 0;
     std::string scene;
     std::string prompt;
+    // 场景的内参 fx, fy, cx, cy，按 width x height 的像素。引擎的六个示例场景内参不一样（湖和长城 fx 415.5，
+    // 城堡、小巷、龙 502.9，巨石阵 476.9），桥接按引擎的规则从场景的 intrinsics.npy 换算了带来；flags 的
+    // 第 0 位是 1 时有。重投影和前景都用它。
+    std::optional<std::array<float, 4>> intrinsics;
 };
 
 struct Frame {

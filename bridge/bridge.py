@@ -361,7 +361,8 @@ class BridgeServer:
         h = self.hello
         try:
             self._send(sock, wire.encode_hello(h["width"], h["height"], h["fps"], h["frames_per_chunk"],
-                                               self.encoder.codec, scene=h["scene"], prompt=h["prompt"]))
+                                               self.encoder.codec, scene=h["scene"], prompt=h["prompt"],
+                                               intrinsics=h.get("intrinsics")))
             while not sess.end.is_set() and not self._stop.is_set():
                 msg = self._next_message()
                 if msg is None:
@@ -608,7 +609,23 @@ def build_source(args, out_dir):
                      chunk_size=args.chunk_size, seed=args.seed,
                      timing_tsv=str(out_dir / "timing.tsv") if out_dir else None, width=width, height=height,
                      loop=True, control=control, max_chunks_queued=4)
+    # The scene's intrinsics go out in HELLO: the six example scenes do not share one camera (lake and wall
+    # fx 415.5, castle/alley/dragon 502.9, stonehenge 476.9), and the renderer's reprojection and foreground
+    # must use the one the model sees
+    src.intrinsics = scene_intrinsics(args.action_path or scene_dir, width, height)
     return src, control, torch
+
+
+def scene_intrinsics(action_path, width, height):
+    """The scene's intrinsics on the stream, the way the engine uses them (pipelines/lingbot_world.py): the
+    first row of intrinsics.npy, given for the 832x480 originals, scaled to width x height and not cropped
+    (reference/wan/utils/cam_utils.py, get_Ks_transformed), in float32 like the engine's tensors. The formula
+    is copied rather than imported: importing wan runs reference/wan/modules/t5.py, which wants a CUDA device
+    the moment it is imported, and the tests run on the Mac."""
+    import numpy as np
+    scale = np.asarray([width / 832.0, height / 480.0, width / 832.0, height / 480.0], dtype=np.float32)
+    ks = np.load(os.path.join(action_path, "intrinsics.npy"))          # .npy: read whole, nothing left open
+    return tuple(float(v) for v in np.asarray(ks[0], dtype=np.float32) * scale)
 
 
 def attach_depth_adapter(pipe, args):
@@ -819,7 +836,7 @@ def main(argv=None) -> int:
         return 2
     build_s = time.monotonic() - t_build
     server = BridgeServer(dict(width=src.width, height=src.height, fps=src.fps, frames_per_chunk=src.frames_per_chunk,
-                               scene=args.scene, prompt=src.prompt),
+                               scene=args.scene, prompt=src.prompt, intrinsics=getattr(src, "intrinsics", None)),
                           args.host, args.port, codec=args.codec, jpeg_quality=args.jpeg_quality,
                           jpeg_subsampling=args.jpeg_subsampling, queue_frames=round(args.queue_ms / 1000.0 * src.fps),
                           exit_on_quit=args.exit_on_quit)

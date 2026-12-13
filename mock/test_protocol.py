@@ -35,13 +35,33 @@ def rgb(colour) -> bytes:
 
 class WireTests(unittest.TestCase):
     def test_hello_roundtrip(self):
-        m = wire.decode(body(wire.encode_hello(832, 464, 16.1, 16, wire.CODEC_JPEG, "lake", "石殿", 5, 123, 456)))
+        # flags 取 4：bit 0 现在是“末尾带着内参”，不带内参的 HELLO 不能置它
+        m = wire.decode(body(wire.encode_hello(832, 464, 16.1, 16, wire.CODEC_JPEG, "lake", "石殿", 4, 123, 456)))
         self.assertEqual(m["type"], wire.T_HELLO)
         self.assertEqual(m["protocol_version"], 1)
         self.assertEqual((m["width"], m["height"], m["frames_per_chunk"]), (832, 464, 16))
         self.assertAlmostEqual(m["fps"], 16.1, places=5)
-        self.assertEqual((m["codec"], m["flags"], m["t_send"], m["unix_ms"]), (wire.CODEC_JPEG, 5, 123, 456))
+        self.assertEqual((m["codec"], m["flags"], m["t_send"], m["unix_ms"]), (wire.CODEC_JPEG, 4, 123, 456))
+        self.assertIsNone(m["intrinsics"])
         self.assertEqual((m["scene"], m["prompt"]), ("lake", "石殿"))
+
+    def test_hello_intrinsics(self):
+        # 场景的内参跟在场景和提示词后面（引擎的六个示例场景内参不一样）；不给就没有，flags 里也没有那一位
+        k = (502.912, 486.338, 415.778, 231.785)
+        m = wire.decode(body(wire.encode_hello(832, 464, 16, 16, wire.CODEC_JPEG, "castle", "", flags=2, intrinsics=k)))
+        self.assertEqual(m["flags"], 2 | wire.HELLO_INTRINSICS)
+        self.assertEqual(len(m["intrinsics"]), 4)
+        for got, want in zip(m["intrinsics"], k):
+            self.assertAlmostEqual(got, want, places=3)                 # 线上是 float32
+        self.assertEqual((m["scene"], m["prompt"]), ("castle", ""))
+        plain = wire.decode(body(wire.encode_hello(832, 464, 16, 16, scene="castle", prompt="x")))
+        self.assertIsNone(plain["intrinsics"])
+        self.assertEqual(plain["flags"], 0)
+        short = body(wire.encode_hello(832, 464, 16, 16, intrinsics=k))[:-4]
+        with self.assertRaises(wire.ProtocolError):                    # 说带着、消息却短了：报错，不当作没有
+            wire.decode(short)
+        with self.assertRaises(ValueError):                            # 内参不合理：编码时就拒掉
+            wire.encode_hello(832, 464, 16, 16, intrinsics=(0.0, 486.0, 415.8, 231.8))
 
     def test_frame_roundtrip_sets_first_flag(self):
         data = bytes(range(256)) * 40

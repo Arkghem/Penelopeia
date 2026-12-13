@@ -35,7 +35,7 @@ struct Args {
     // 重投影（B4）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
     bool noWarp = false;             // 不做重投影
     bool noPoseLerp = false;         // 不按视频帧插值位姿：隐帧的 4 帧都用隐帧自己的位姿（C15 的对照）
-    double warpMaxDeg = 15.0;        // 一拍最多转这么多度，要转的更多时只转这么多
+    double warpMaxDeg = 10.0;        // 一拍最多转这么多度，要转的更多时只转这么多。C16：从 15 压到 10，窗口里 [ 和 ] 能现场调
     bool hasIntrinsics = false;      // --intrinsics 给了针孔内参；不给用引擎 lake 场景的
     double fx = 0.0;                 // 内参，按 832x464 的像素单位
     double fy = 0.0;

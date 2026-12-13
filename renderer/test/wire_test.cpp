@@ -97,6 +97,16 @@ void fields(const wire::Hello& m, Line& line) {
         .field("scene_len", static_cast<unsigned>(m.scene.size()))
         .field("prompt_len", static_cast<unsigned>(m.prompt.size()))
         .field("scene", m.scene).field("prompt", m.prompt);
+    if (m.intrinsics.has_value()) {
+        std::string k = "[";
+        for (size_t i = 0; i < 4; ++i) {
+            if (i) k += ",";
+            k += jsonFloat((*m.intrinsics)[i]);
+        }
+        line.raw("intrinsics", k + "]");
+    } else {
+        line.raw("intrinsics", "null");
+    }
 }
 
 void fields(const wire::Frame& m, Line& line) {
