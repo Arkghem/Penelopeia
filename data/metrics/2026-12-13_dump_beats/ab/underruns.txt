@@ -1,0 +1,17 @@
+名字  欠载的段：起秒 止秒 拍数  起拍 止拍（拍号从上屏第一个神经帧的那一拍数起）
+card_dump_1  2.62 2.87 16 157 172
+card_dump_2  1.62 1.87 16 97 112
+card_dump_3  2.62 2.88 17 157 173
+card_dump_4  2.63 2.86 15 158 172
+card_plain_1  无
+card_plain_2  3.62 3.88 17 217 233
+card_plain_3  1.62 1.86 16 97 112
+card_plain_4  3.62 3.88 17 217 233
+lake_dump_1  无
+lake_dump_2  无
+lake_dump_3  无
+lake_dump_4  无
+lake_plain_1  无
+lake_plain_2  无
+lake_plain_3  无
+lake_plain_4  无

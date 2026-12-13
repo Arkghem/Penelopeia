@@ -1,0 +1,72 @@
+提交：802e592（工作区干净：0 个已跟踪的文件有改动）
+2026-12-13 21:33:04
+ -InternalBattery-0 (id=7143523)	43%; discharging; 1:32 remaining present: true
+21:33  up 53 days, 52 mins, 5 users, load averages: 2.61 3.02 3.28
+渲染器二进制里的 client_build：
+802e592
+
+==== ctest
+Test project /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/renderer/build
+      Start  1: wire_cpp
+ 1/14 Test  #1: wire_cpp .........................   Passed    0.14 sec
+      Start  2: net_cpp
+ 2/14 Test  #2: net_cpp ..........................   Passed    1.38 sec
+      Start  3: camera_cpp
+ 3/14 Test  #3: camera_cpp .......................   Passed    0.21 sec
+      Start  4: pacer
+ 4/14 Test  #4: pacer ............................   Passed    0.00 sec
+      Start  5: camera
+ 5/14 Test  #5: camera ...........................   Passed    0.00 sec
+      Start  6: framebuffer
+ 6/14 Test  #6: framebuffer ......................   Passed    0.01 sec
+      Start  7: decoder
+ 7/14 Test  #7: decoder ..........................   Passed    0.05 sec
+      Start  8: gpu_timer
+ 8/14 Test  #8: gpu_timer ........................   Passed    1.14 sec
+      Start  9: warp
+ 9/14 Test  #9: warp .............................   Passed    0.21 sec
+      Start 10: foreground
+10/14 Test #10: foreground .......................   Passed    0.20 sec
+      Start 11: game
+11/14 Test #11: game .............................   Passed    0.00 sec
+      Start 12: game_play
+12/14 Test #12: game_play ........................   Passed   94.63 sec
+      Start 13: beatdump
+13/14 Test #13: beatdump .........................   Passed    0.13 sec
+      Start 14: dump_beats
+14/14 Test #14: dump_beats .......................   Passed   11.88 sec
+
+100% tests passed out of 14
+
+Total Test time (real) = 109.97 sec
+ctest exit 0
+
+==== python3 -m unittest discover -s mock
+.....................................................
+----------------------------------------------------------------------
+Ran 69 tests in 135.263s
+
+OK
+重投影对引擎的射线公式：363 个在帧相机前方的像素，最差的方向点积 0.999999999999995；画面中心的来源 u = 693.42599，手算 693.42599
+python tests exit 0
+
+==== 单元测试的各项数
+[PASS] beatdump: 88 checks, 0 failures
+[PASS] foreground: 23 checks
+[PASS] game: 12903 checks
+
+==== analyze_turn.py --selftest
+[PASS] 合规的模型：合规：判定 合规，接上那一拍 36.06 分贝，基线 36.12 分贝，低 0.07 分贝
+[PASS] 合规的模型：接上的拍号是 284，前一拍的 pose_delta_deg 是 15 度：第 284 拍，前一拍 15.00 度
+[PASS] 合规的模型：落差小于 3 分贝：0.07 分贝
+[PASS] 合规的模型：拼图是三张并排
+[PASS] 合规的模型：逐拍的 PSNR 表是表头加 180 行
+[PASS] 合规的模型：重复的拍都对得上
+[PASS] 不合规的模型：不合规：判定 不合规，接上那一拍 10.90 分贝，基线 36.12 分贝，低 25.22 分贝
+[PASS] 不合规的模型：接上的拍号是 284，前一拍的 pose_delta_deg 是 15 度：第 284 拍，前一拍 15.00 度
+[PASS] 不合规的模型：落差大于 12 分贝：25.22 分贝
+[PASS] 不合规的模型：重复的拍都对得上
+[PASS] 没接上：没接上：判定 没接上，接上那一拍 没有，基线 没有，低 没有
+[PASS] 没接上：重复的拍都对得上
+[PASS] analyze_turn 自检
+selftest exit 0
