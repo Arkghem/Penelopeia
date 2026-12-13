@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <random>
@@ -48,6 +49,7 @@
 #include "net/Bridge.h"
 #include "net/NetClient.h"
 #include "platform/WindowVisibility.h"
+#include "render/BeatDump.h"
 #include "render/Composer.h"
 #include "render/DepthTarget.h"
 #include "render/Foreground.h"
@@ -747,9 +749,12 @@ int run(const Args& args) {
     bool scriptResetDone = false;    // --script-reset 只重开一次
 
     // 4. 主循环。
-    // --screenshot 不带 --duration-s 时默认跑 2 秒；--autoplay 例外，等输赢定了它自己退
-    const double durationSeconds =
-        (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.autoplay) ? 2.0 : args.durationSeconds;
+    // --screenshot 不带 --duration-s 时默认跑 2 秒；--autoplay 例外，等输赢定了它自己退；--dump-beats 例外，
+    // 留到第“止”拍就退（主循环开头查）。两个都不给就一直跑到 Esc，离屏时没有 Esc，所以要给一个
+    const double durationSeconds = (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.autoplay &&
+                                    !args.dumpBeats)
+                                       ? 2.0
+                                       : args.durationSeconds;
     const int64_t startNs = nowNs();
     pacer.reset(startNs);
 
@@ -766,6 +771,16 @@ int run(const Args& args) {
 
     LiveTelemetry telemetry;
     telemetry.nextDepthSampleNs = startNs;
+
+    // 逐拍留图（G3 的第 6 步）：--dump-beats 起:止:目录，隐含 --headless。留图的那一拍多一个读回通道，写进这一槽
+    // 自己的读回缓冲，不量 GPU 的时间；像素要到帧槽数那么拍以后（这一槽的 fence 又等过了）才读得回来，读回来就
+    // 交给后台线程写 PNG。beats.csv 里记的是这一拍的 submitNs，和 client_frames.csv 的 t_submit_ns 对得上。
+    std::unique_ptr<BeatDump> beatDump;
+    if (args.dumpBeats && offscreen) {
+        beatDump = std::make_unique<BeatDump>(args.dumpBeats->dir, args.dumpBeats->first, args.dumpBeats->last,
+                                              offscreen->extent().width, offscreen->extent().height);
+    }
+    std::array<std::optional<BeatDump::Info>, kFramesInFlight> beatPending;    // 每个帧槽上等着读回来的那一拍
 
     // GPU 的结果比提交晚两拍才取得到：录第 N 帧之前已经等过第 N−2 帧的 fence，这时取第 N−2 帧
     // 的时间戳，补进它那一行（recordRefresh 返回的行号，按帧槽存着）。截图那一帧不量，不碰这里。
@@ -852,6 +867,7 @@ int run(const Args& args) {
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
     uint64_t neuralShown = 0;
+    int64_t firstFrameTick = -1;      // 上屏第一个神经帧的那一拍的序号（presented 当时的值）
     uint64_t seenRestarts = decodeLoop->restarts();
     uint32_t controlSeq = 0;
     uint32_t pingId = 0;
@@ -889,6 +905,10 @@ int run(const Args& args) {
         }
         if (args.untilFrame > 0 && pacer.shown() != Pacer::kNoFrame && pacer.shown() >= args.untilFrame) {
             break;      // --until-frame：这一帧已经上屏了（上一拍），截图取的就是它
+        }
+        if (args.dumpBeats && args.durationSeconds == 0.0 && !args.autoplay && firstFrameTick >= 0 &&
+            static_cast<int64_t>(presented) - 1 - firstFrameTick >= args.dumpBeats->last) {
+            break;      // --dump-beats 不带 --duration-s：第“止”拍上屏了（上一拍）就退，最后两拍的读回收尾时读
         }
         if (bridge.disconnected()) {
             break;
@@ -1095,6 +1115,11 @@ int run(const Args& args) {
             throw std::runtime_error("等 fence 失败");
         }
         collectGpu(frameSlot);
+        // 逐拍留图：这一槽上一回留的图（帧槽数那么拍以前）GPU 写完了，读回来交给后台线程
+        if (beatDump && beatPending[frameSlot].has_value()) {
+            beatDump->push(*beatPending[frameSlot], offscreen->readBeatPixels(frameSlot));
+            beatPending[frameSlot].reset();
+        }
 
         Composer::Target target;
         uint32_t imageIndex = 0;
@@ -1149,6 +1174,12 @@ int run(const Args& args) {
             pendingFrame.reset();
             ++neuralShown;
         }
+        // 拍号（逐拍留图用）：从上屏第一个神经帧的那一拍数起，那一拍是 0；之前没有拍号（-1）。
+        // 只在这一拍换了神经帧时认：第一个神经帧在画面上的那几拍 neuralShown 也等于 1
+        if (upload && neuralShown == 1) {
+            firstFrameTick = static_cast<int64_t>(presented);
+        }
+        const int64_t beat = firstFrameTick < 0 ? -1 : static_cast<int64_t>(presented) - firstFrameTick;
 
         const std::optional<uint32_t> serverDropped = snap.latestStats.has_value()
             ? std::optional<uint32_t>(snap.latestStats->droppedChunks)
@@ -1253,12 +1284,27 @@ int run(const Args& args) {
         device.getDevice().resetFences(*frame.fence);
         frame.command.reset();
         const Composer::Timing timing{ gpuTimer.get(), static_cast<uint32_t>(frameSlot) };
+        // 留图的拍带着读回通道，不量 GPU 的时间（带读回通道的那一帧不代表常规帧，render/Composer.h）
+        const bool dumpBeat = beatDump && beatDump->wants(beat);
+        const Composer::Readback beatBuffer = dumpBeat ? offscreen->beatReadback(frameSlot) : Composer::Readback{};
         composer.draw(ring, activeSlot, upload, target, overlay,
-                      frame.command, &frame.fence, waitSem, signalSem, nullptr,
-                      gpuTimer ? &timing : nullptr, composerWarpOf(warp, frameSlot),
+                      frame.command, &frame.fence, waitSem, signalSem, dumpBeat ? &beatBuffer : nullptr,
+                      gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot),
                       composerDepthOf(frameSlot),
                       composerForegroundOf(pose, warp,
                           activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, target.extent));
+        if (dumpBeat) {
+            BeatDump::Info info;
+            info.beat = beat;
+            info.submitNs = submitNs;
+            info.chunk = activeFrameMeta ? activeFrameMeta->chunk : 0;
+            info.idx = activeFrameMeta ? activeFrameMeta->idx : 0;
+            info.upload = upload;
+            // 位姿未知（连上以后的第一个 chunk、上一轮的帧）时记 NaN，beats.csv 里那一格留空，和 client_frames.csv 一样
+            info.poseDeltaDeg = pose.frame.has_value() ? pose.deltaDeg : std::numeric_limits<double>::quiet_NaN();
+            info.warpAppliedDeg = warp.has_value() ? warp->appliedDeg : 0.0;
+            beatPending[frameSlot] = info;
+        }
 
         if (swapchain) {
             if (!swapchain->present(*device.getQueue(), imageIndex, renderFinished[imageIndex])) {
@@ -1274,6 +1320,21 @@ int run(const Args& args) {
 
     // 节拍和会话的时长算到主循环结束：离屏截图那一帧多一个读回通道，不计进来
     const int64_t loopEndNs = nowNs();
+
+    // 4b. 逐拍留图收尾：最后几拍里留的图还没读回来（它们的 fence 还没等过）。等了、读走，再等后台线程把
+    // PNG 和 beats.csv 写完。这几下在节拍的统计以后，不计进 client_session.csv 的时长
+    if (beatDump) {
+        for (size_t slot = 0; slot < kFramesInFlight; ++slot) {
+            if (beatPending[slot].has_value()) {
+                if (device.getDevice().waitForFences(*frames[slot].fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
+                    throw std::runtime_error("留图收尾等 fence 失败");
+                }
+                beatDump->push(*beatPending[slot], offscreen->readBeatPixels(slot));
+                beatPending[slot].reset();
+            }
+        }
+        beatDump->finish();
+    }
 
     // 5. 离屏截图：带读回通道再画一帧当前画面（含 HUD），等它完成再存 PNG。
     if (!args.screenshotPath.empty() && offscreen) {

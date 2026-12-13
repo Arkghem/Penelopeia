@@ -6,6 +6,13 @@
 #include <string>
 #include <vector>
 
+// --dump-beats 起:止:目录（G3 的第 6 步）：把第“起”到第“止”拍上屏的画面逐拍存成 PNG
+struct BeatDumpSpec {
+    int64_t first = 0;      // 拍号从上屏第一个神经帧的那一拍数起，那一拍是 0
+    int64_t last = 0;
+    std::string dir;        // PNG 和 beats.csv 写在这里；里面已经有留图就报错
+};
+
 struct Args {
     std::string host = "127.0.0.1";
     uint16_t port = 9000;
@@ -18,6 +25,7 @@ struct Args {
     std::string fontCjkPath;       // HUD 的中文字体文件；空：按平台找系统字体，找不到时 HUD 用英文
     bool headless = false;           // 不开窗口，离屏按 60 Hz 跑完
     std::string screenshotPath;      // 非空：离屏跑完把最后一帧存成 PNG（隐含 --headless）
+    std::optional<BeatDumpSpec> dumpBeats;   // 非空：逐拍留图（renderer/src/render/BeatDump.h），隐含 --headless
     double durationSeconds = 0.0;    // 0：一直跑到 Esc（带 --screenshot 时默认 2 秒）
     std::string source = "mock";     // 写进 client_session.csv 的 source：mock 或 engine
     std::string sessionName = "A4";

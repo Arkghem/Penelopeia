@@ -151,6 +151,7 @@ add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
     src/net/Bridge.cpp
+    src/render/BeatDump.cpp
     src/video/TextureRing.cpp
     src/render/Composer.cpp
     src/render/DepthTarget.cpp
@@ -269,6 +270,16 @@ add_test(NAME game COMMAND penelopeia_game_test)
 # 要显卡；四遍合起来一分半钟左右
 add_test(NAME game_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_game_play.py)
 set_tests_properties(game_play PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 600)
+
+# 逐拍留图（G3 的第 6 步，render/BeatDump.h）。写盘的那一半不开窗口、不用 GPU：后台线程写 PNG 和 beats.csv，
+# 攒的到了上限要等。端到端那一半要显卡：渲染器离屏对着假桥接留几十拍，PNG、beats.csv 和 client_frames.csv 对得上
+add_executable(penelopeia_beatdump_test test/beatdump_test.cpp src/render/BeatDump.cpp)
+target_include_directories(penelopeia_beatdump_test PRIVATE src)
+target_link_libraries(penelopeia_beatdump_test PRIVATE o5m_core stb)     # stb_image_write 的实现在 o5m_core 里
+target_compile_options(penelopeia_beatdump_test PRIVATE -Wall -Wextra)
+add_test(NAME beatdump COMMAND penelopeia_beatdump_test)
+add_test(NAME dump_beats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_dump_beats.py)
+set_tests_properties(dump_beats PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 120)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
 if(APPLE)

@@ -1,5 +1,6 @@
 #include "render/Screenshot.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -25,6 +26,11 @@ OffscreenTarget::OffscreenTarget(O5MDevice& device, vk::Extent2D extent, vk::For
         slot.view = device.createImageView2D(*slot.image.first, m_format);
         m_images.push_back(std::move(slot));
     }
+    for (uint32_t i = 0; i < imageCount; ++i) {
+        m_beatReadbacks.push_back(device.createBuffer(m_bytes, vk::BufferUsageFlagBits::eTransferDst,
+                                                      vk::MemoryPropertyFlagBits::eHostVisible |
+                                                          vk::MemoryPropertyFlagBits::eHostCoherent));
+    }
 }
 
 Composer::Target OffscreenTarget::target(size_t frameSlot) const {
@@ -46,11 +52,28 @@ Composer::Readback OffscreenTarget::readback(void) const {
     };
 }
 
+Composer::Readback OffscreenTarget::beatReadback(size_t frameSlot) const {
+    const Buffer& buffer = m_beatReadbacks[frameSlot % m_beatReadbacks.size()];
+    return Composer::Readback{
+        .buffer = *buffer.first,
+        .size = m_bytes,
+    };
+}
+
+std::vector<uint8_t> OffscreenTarget::readBeatPixels(size_t frameSlot) const {
+    return copyPixels(m_beatReadbacks[frameSlot % m_beatReadbacks.size()], m_extent, m_format);
+}
+
 std::vector<uint8_t> OffscreenTarget::readPixels(void) const {
-    const uint8_t* raw = static_cast<const uint8_t*>(m_readback.second.mapMemory(0, m_bytes));
-    const size_t pixels = static_cast<size_t>(m_extent.width) * m_extent.height;
+    return copyPixels(m_readback, m_extent, m_format);
+}
+
+std::vector<uint8_t> OffscreenTarget::copyPixels(const Buffer& buffer, vk::Extent2D extent, vk::Format format) {
+    const vk::DeviceSize bytes = static_cast<vk::DeviceSize>(extent.width) * extent.height * 4;
+    const uint8_t* raw = static_cast<const uint8_t*>(buffer.second.mapMemory(0, bytes));
+    const size_t pixels = static_cast<size_t>(extent.width) * extent.height;
     std::vector<uint8_t> rgba(pixels * 4);
-    const bool bgra = m_format == vk::Format::eB8G8R8A8Srgb || m_format == vk::Format::eB8G8R8A8Unorm;
+    const bool bgra = format == vk::Format::eB8G8R8A8Srgb || format == vk::Format::eB8G8R8A8Unorm;
     if (bgra) {
         for (size_t i = 0; i < pixels; ++i) {
             rgba[i * 4 + 0] = raw[i * 4 + 2];
@@ -61,7 +84,7 @@ std::vector<uint8_t> OffscreenTarget::readPixels(void) const {
     } else {
         std::copy(raw, raw + pixels * 4, rgba.begin());
     }
-    m_readback.second.unmapMemory();
+    buffer.second.unmapMemory();
     return rgba;
 }
 

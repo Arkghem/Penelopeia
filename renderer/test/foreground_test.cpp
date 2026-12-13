@@ -11,6 +11,8 @@
 //   5. 和重投影后的背景对齐：源帧里按相机 A 画了信标的轮廓，重投影到相机 B 以后，和按相机 B 画的前景
 //      重合；按相机 A 的轮廓（没转过去的那个位置）对不上，做对照
 //   6. 宽高比不同（1200x928）：信标伸到画面外面去，黑边里一个像素都不画
+//   7. 逐拍留图的读回缓冲按帧槽分开（render/BeatDump.h）：两拍同时在飞，各写各的，内容和走截图那条路
+//      画出来的一样；截图那份缓冲没被动过
 //
 // 开验证层：PENELOPEIA_GPU_TEST_VALIDATE=1。
 //
@@ -540,6 +542,44 @@ int main() {
                       << " / " << rect.extent.width << "\n";
             CHECK(topRowRed * 4 > rect.extent.width, "信标一直画到绘制矩形的顶上（四分之一以上的像素是红的）");
             CHECK(inBars == 0, "黑边里一个像素都没画：信标伸到绘制矩形外面去的部分被裁掉了");
+        }
+
+        // ---- 7. 逐拍留图的读回缓冲按帧槽分开 ----
+        // 两拍同时在飞（主循环里有帧槽数那么拍同时在飞），各写各的缓冲，画面不同：近处一根信标、远处一根。
+        // 都完成以后，每一份和截图那条路（共享的一份缓冲，画一拍等一拍）画出来的同样内容逐字节相同；
+        // 共享的那一份里还是它最后一次装的画面，没有被这两拍的读回动过
+        {
+            fg::Beacon far = beacon;
+            far.position = glm::dvec3(-4.0, 0.0, 30.0);
+            const std::vector<uint8_t> refNear = draw(eye, { beacon });
+            const std::vector<uint8_t> refFar = draw(eye, { far });
+            CHECK(refNear != refFar, "两张参照的画面不一样，下面的比较才有意义");
+
+            // 录并提交一拍到第 slot 槽，读回也写进第 slot 槽自己的缓冲；不等它完成
+            const auto submit = [&](uint32_t slot, const fg::Beacon& b) {
+                FrameSync& f = frames[slot];
+                device.getDevice().resetFences(*f.fence);
+                f.command.reset();
+                const size_t texSlot = ring.stage(frame);
+                const DepthTarget::Slot ds = depth.slot(slot);
+                const Composer::Depth depthArg{ ds.image, ds.view, ds.extent };
+                const vk::Rect2D rect = Composer::fitRect(vk::Extent2D{ kWidth, kHeight }, target.extent());
+                Composer::ForegroundLayer foreground = [&layer, rect, &b, eye](vk::raii::CommandBuffer& cmd) {
+                    layer.record(cmd, eye, rect, { b });
+                };
+                const Composer::Readback readback = target.beatReadback(slot);
+                composer.draw(ring, texSlot, true, target.target(slot), Composer::Overlay{}, f.command, &f.fence,
+                              nullptr, nullptr, &readback, nullptr, nullptr, &depthArg, foreground);
+            };
+            submit(0, beacon);
+            submit(1, far);
+            waitFence(device.getDevice(), *frames[0].fence);
+            const std::vector<uint8_t> near = target.readBeatPixels(0);
+            waitFence(device.getDevice(), *frames[1].fence);
+            const std::vector<uint8_t> farPixels = target.readBeatPixels(1);
+            CHECK(near == refNear, "第 0 槽的读回缓冲里是第 0 槽那一拍的画面");
+            CHECK(farPixels == refFar, "第 1 槽的读回缓冲里是第 1 槽那一拍的画面");
+            CHECK(target.readPixels() == refFar, "截图用的那一份缓冲没有被逐拍留图的读回动过");
         }
 
         if (g_failures == 0) {

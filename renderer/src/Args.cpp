@@ -25,6 +25,12 @@ const char* kUsage =
     "  --font-cjk 路径      HUD 的中文字体文件，和等宽的合并。默认按平台找系统字体，找不到时 HUD 用英文\n"
     "  --headless           不开窗口，离屏按 60 Hz 跑\n"
     "  --screenshot 路径    离屏跑完把最后一帧存成 PNG（隐含 --headless，默认跑 2 秒；--autoplay 时等输赢定了再退）\n"
+    "  --dump-beats 起:止:目录\n"
+    "                      逐拍留图：离屏时把第“起”到第“止”拍上屏的画面逐拍存成 PNG，目录里另有 beats.csv\n"
+    "                      （拍号、这一拍的时刻、画面上的神经帧；时刻和 client_frames.csv 的 t_submit_ns 相同）。\n"
+    "                      拍号从上屏第一个神经帧的那一拍数起。隐含 --headless；目录里已经有留图就报错。\n"
+    "                      配 --no-hud，存下的才是画面本身。留图的拍不量 GPU 的时间；不带 --duration-s 时留到\n"
+    "                      第“止”拍就退\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
     "  --until-frame N      上屏到第 N 个神经帧（从 0 数）就退出，默认不设。按时钟退出的 --duration-s 停在哪一帧\n"
     "                      上随机器状态变：主循环起点到第一个帧上屏的间隔不是常数。要截指定的一帧就用它\n"
@@ -169,6 +175,29 @@ Args parseArgs(int argc, char** argv) {
             args.headless = true;
         } else if (const auto v = valueOf(arg, "screenshot", i, argc, argv)) {
             args.screenshotPath = std::string(*v);
+        } else if (const auto v = valueOf(arg, "dump-beats", i, argc, argv)) {
+            const size_t firstColon = v->find(':');
+            const size_t secondColon = firstColon == std::string_view::npos ? std::string_view::npos
+                : v->find(':', firstColon + 1);
+            if (firstColon == std::string_view::npos || secondColon == std::string_view::npos) {
+                bad("dump-beats", "要写成 起:止:目录，例如 200:420:/tmp/g3_turn_a");
+            }
+            BeatDumpSpec spec;
+            spec.first = number<int64_t>(v->substr(0, firstColon), "dump-beats", int64_t{0}, int64_t{100000000});
+            spec.last = number<int64_t>(v->substr(firstColon + 1, secondColon - firstColon - 1), "dump-beats",
+                                        int64_t{0}, int64_t{100000000});
+            spec.dir = std::string(v->substr(secondColon + 1));
+            if (spec.last < spec.first) {
+                bad("dump-beats", "“止”不能小于“起”");
+            }
+            if (spec.last - spec.first > 1000000) {
+                bad("dump-beats", "一次最多留一百万拍");
+            }
+            if (spec.dir.empty()) {
+                bad("dump-beats", "目录不能是空的");
+            }
+            args.dumpBeats = spec;
+            args.headless = true;
             args.headless = true;
         } else if (const auto v = valueOf(arg, "duration-s", i, argc, argv)) {
             args.durationSeconds = real(*v, "duration-s", 0.0, 86400.0);
