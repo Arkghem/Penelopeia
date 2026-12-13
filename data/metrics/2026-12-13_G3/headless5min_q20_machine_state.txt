@@ -1,0 +1,7 @@
+2026-12-13 23:23:52 CST（第二遍，桥接换成质量 20 以后）
+ -InternalBattery-0 (id=7143523)	60%; discharging; 2:25 remaining present: true
+23:23  up 53 days,  2:43, 6 users, load averages: 4.04 3.84 3.91
+ %CPU COMM
+ 43.3 /Applications/Arc.app/Contents/Frameworks/ArcCore.framework/Helpers/Browser Helper (Aperitif Renderer).app/Contents/MacOS/Browser Helper (Aperitif Renderer)
+ 43.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 33.1 /Applications/Arc.app/Contents/Frameworks/ArcCore.framework/Helpers/Browser Helper (Aperitif).app/Contents/MacOS/Browser Helper (Aperitif)

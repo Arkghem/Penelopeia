@@ -1,0 +1,54 @@
+{
+  "metrics": "data/metrics/2026-12-13_G3/headless5min_q20",
+  "dump": "/tmp/g3_5min/b",
+  "beats": 17893,
+  "turn": {
+    "rise": 17402,
+    "peak": 17430,
+    "peak_deg": 20.0,
+    "catchup": 17551,
+    "why": null,
+    "turn_deg": 20.0
+  },
+  "pose_delta_deg": {
+    "all": {
+      "n": 17773,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 2.38712e-07,
+      "max": 20.0
+    },
+    "turn": {
+      "n": 150,
+      "p50": 20.0,
+      "p90": 20.0,
+      "p95": 20.0,
+      "p99": 20.0,
+      "max": 20.0
+    }
+  },
+  "warp": {
+    "applied_max_deg": 20.0,
+    "clamped_beats": 0
+  },
+  "dumped": {
+    "first": 17340,
+    "last": 17892,
+    "count": 553
+  },
+  "psnr": {
+    "repeat_pairs_finite": 0,
+    "baseline_db": 23.9237250862889,
+    "baseline_pairs": 17,
+    "baseline_min_db": 17.500824379249853,
+    "baseline_max_db": 30.44980036795777,
+    "catchup_db": 17.600344094807646,
+    "drop_db": 6.323380991481255,
+    "verdict": "合规",
+    "catchup_delta_prev_deg": 2.41667,
+    "turn_uploads_min_db": 13.511551212137785,
+    "sheet": "/tmp/g3_5min/b/catchup_017551.png",
+    "csv": "/tmp/g3_5min/b/psnr.csv"
+  }
+}

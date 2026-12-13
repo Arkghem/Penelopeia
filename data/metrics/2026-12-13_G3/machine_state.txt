@@ -1,0 +1,4 @@
+2026-12-13 22:34:15
+ -InternalBattery-0 (id=7143523)	15%; charging; (no estimate) present: true
+22:34  up 53 days,  1:53, 6 users, load averages: 2.99 3.64 3.77
+本人 22:23 起的假桥接在 9000 端口上开着（回放 g1_lake），渲染器没有在跑；G3 的隧道用 9100

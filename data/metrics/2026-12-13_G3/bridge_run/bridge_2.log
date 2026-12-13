@@ -1,0 +1,70 @@
+pod 2026-12-13 16:13:51 UTC（拉回收尾记录；桥接 16:12:42 UTC 自己停了）
+LINGBOT_ROLLOUT_STREAM=1
+15:21:57 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+15:21:58 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+15:21:58 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+15:21:58 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+15:22:01 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+15:22:01 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+15:22:02 INFO torch.compile enabled (mode=1)
+15:22:02 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from client); model built in 10.7 s, warming up
+15:23:28 WARNING warm-up done at chunk 6: streaming from now on
+15:24:00 INFO rollout 0 reset by the player
+15:24:00 INFO rollout 1 done; looping (seed 43)
+15:24:06 INFO ACK chunk=46 seq=415 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+15:24:16 INFO ACK chunk=56 seq=1016 forward=+0.19 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+15:24:26 INFO ACK chunk=66 seq=1616 forward=+0.10 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+15:24:35 INFO ACK chunk=76 seq=2216 forward=+0.00 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+15:24:45 INFO ACK chunk=86 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:24:55 INFO ACK chunk=96 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:25:05 INFO ACK chunk=106 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:25:15 INFO ACK chunk=116 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:25:24 INFO ACK chunk=126 seq=None forward=+0.19 strafe=+0.00 yaw=+0.00 onset=none poses
+15:25:34 INFO ACK chunk=136 seq=None forward=+0.15 strafe=+0.00 yaw=+0.00 onset=none poses
+15:25:44 INFO ACK chunk=146 seq=6265 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+15:25:54 INFO ACK chunk=156 seq=6865 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+15:26:03 INFO ACK chunk=166 seq=7466 forward=+0.17 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+15:26:13 INFO ACK chunk=176 seq=8065 forward=+0.08 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+15:26:23 INFO ACK chunk=186 seq=None forward=+0.20 strafe=+0.00 yaw=+0.00 onset=none poses
+15:26:33 INFO ACK chunk=196 seq=None forward=+0.41 strafe=+0.00 yaw=+0.00 onset=none poses
+15:26:42 INFO ACK chunk=206 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:26:52 INFO ACK chunk=216 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:27:02 INFO ACK chunk=226 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:27:12 INFO ACK chunk=236 seq=None forward=+0.07 strafe=+0.00 yaw=+0.00 onset=none poses
+15:27:21 INFO ACK chunk=246 seq=None forward=+0.18 strafe=+0.00 yaw=+0.00 onset=none poses
+15:27:31 INFO ACK chunk=256 seq=12715 forward=+0.21 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+15:27:41 INFO ACK chunk=266 seq=13315 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+15:27:51 INFO ACK chunk=276 seq=13915 forward=+0.15 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+15:28:01 INFO ACK chunk=286 seq=14515 forward=+0.04 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+15:28:09 INFO rollout 2 done; looping (seed 44)
+15:28:11 INFO CHUNK chunk=295 rollout=2 frames=13/13 kb=39.1 enc_ms=1.55 s_per_chunk=1.749 queue=0 dropped=0 ack_forward=+0.00
+15:28:20 INFO ACK chunk=306 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:28:30 INFO ACK chunk=316 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:28:40 INFO ACK chunk=326 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:28:49 INFO ACK chunk=336 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+15:28:59 INFO the client asked to quit
+15:28:59 INFO client 127.0.0.1 disconnected; 4922 frames and 164.6 MB sent so far
+15:28:59 INFO ACK chunk=346 seq=None forward=+0.04 strafe=+0.00 yaw=+0.00 onset=none poses
+15:32:19 INFO rollout 3 done; looping (seed 45)
+15:33:47 INFO CHUNK chunk=640 rollout=3 frames=4/16 kb=35.0 enc_ms=1.52 s_per_chunk=0.981 queue=0 dropped=0 ack_forward=+0.00
+15:33:49 INFO rollout 3 reset by the player
+15:33:49 INFO rollout 4 done; looping (seed 46)
+15:34:01 INFO client 127.0.0.1 disconnected; 5131 frames and 171.1 MB sent so far
+15:35:16 INFO CHUNK chunk=730 rollout=4 frames=8/16 kb=36.1 enc_ms=2.58 s_per_chunk=0.982 queue=0 dropped=0 ack_forward=+0.00
+15:35:17 INFO rollout 4 reset by the player
+15:35:17 INFO rollout 5 done; looping (seed 47)
+15:35:21 INFO ACK chunk=736 seq=None forward=+0.00 strafe=+0.00 yaw=-0.18 onset=none poses
+15:35:28 INFO client 127.0.0.1 disconnected; 5328 frames and 177.9 MB sent so far
+15:39:26 INFO rollout 6 done; looping (seed 48)
+15:43:38 INFO rollout 7 done; looping (seed 49)
+15:47:53 INFO rollout 8 done; looping (seed 50)
+15:52:07 INFO rollout 9 done; looping (seed 51)
+15:52:08 INFO CHUNK chunk=1755 rollout=8 frames=0/16 kb=- enc_ms=- s_per_chunk=0.995 queue=0 dropped=0 ack_forward=+0.00
+15:56:22 INFO rollout 10 done; looping (seed 52)
+16:00:27 INFO rollout 11 done; looping (seed 53)
+16:04:32 INFO rollout 12 done; looping (seed 54)
+16:08:37 INFO rollout 13 done; looping (seed 55)
+16:12:42 INFO rollout 14 done; looping (seed 56)
+16:12:42 INFO CHUNK chunk=3035 rollout=13 frames=0/16 kb=- enc_ms=- s_per_chunk=0.957 queue=0 dropped=0 ack_forward=+0.00
+BRIDGE chunks=3078 frames=5328 sent=177.9MB enc_ms_p50=1.9602561369538307 kb_p50=34.38037109375 s_per_chunk_median=0.976269320352003 dropped_engine=0 dropped_bridge=0 rollouts=15 warm_dropped=93 clients=3 served=3000.5s error=None

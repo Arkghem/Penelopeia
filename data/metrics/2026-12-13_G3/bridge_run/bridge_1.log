@@ -1,0 +1,224 @@
+pod 2026-12-13 15:21:29 UTC
+NVIDIA GeForce RTX 5090, 610.57.04, 32607 MiB
+2026-12-13T14:30:28Z
+LINGBOT_ROLLOUT_STREAM=1
+14:30:35 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+14:30:35 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+14:30:35 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+14:30:35 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+14:30:41 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+14:30:41 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+14:30:42 INFO torch.compile enabled (mode=1)
+14:30:42 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from client); model built in 13.6 s, warming up
+14:30:42 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/models_t5_umt5-xxl-enc-bf16.pth
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+14:32:23 WARNING warm-up done at chunk 6: streaming from now on
+14:32:38 INFO rollout 0 reset by the player
+14:32:38 INFO rollout 1 done; looping (seed 43)
+14:32:49 INFO client 127.0.0.1 disconnected; 205 frames and 20.6 MB sent so far
+14:34:16 INFO ACK chunk=126 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+14:34:16 INFO rollout 1 reset by the player
+14:34:16 INFO rollout 2 done; looping (seed 44)
+14:34:29 INFO client 127.0.0.1 disconnected; 446 frames and 41.4 MB sent so far
+14:34:30 INFO CHUNK chunk=139 rollout=2 frames=4/16 kb=75.0 enc_ms=2.62 s_per_chunk=0.965 queue=0 dropped=0 ack_forward=+0.00
+14:34:32 INFO rollout 2 reset by the player
+14:34:32 INFO rollout 3 done; looping (seed 45)
+14:34:46 INFO client 127.0.0.1 disconnected; 683 frames and 62.8 MB sent so far
+14:34:49 INFO rollout 3 reset by the player
+14:34:49 INFO rollout 4 done; looping (seed 46)
+14:35:02 INFO client 127.0.0.1 disconnected; 904 frames and 81.9 MB sent so far
+14:35:05 INFO ACK chunk=176 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+14:35:05 INFO rollout 4 reset by the player
+14:35:05 INFO rollout 5 done; looping (seed 47)
+14:35:19 INFO client 127.0.0.1 disconnected; 1125 frames and 103.9 MB sent so far
+14:39:10 INFO rollout 6 done; looping (seed 48)
+14:43:15 INFO rollout 7 done; looping (seed 49)
+14:47:20 INFO rollout 8 done; looping (seed 50)
+14:51:02 INFO client 127.0.0.1 connected
+14:51:05 INFO rollout 8 reset by the player
+14:51:05 INFO rollout 9 done; looping (seed 51)
+14:51:08 INFO ACK chunk=1183 seq=129 forward=+0.11 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:51:10 WARNING send queue over 24 frames: dropped chunk 1183 (16 frames)
+14:51:10 INFO ACK chunk=1185 seq=None forward=+0.39 strafe=+0.00 yaw=+0.00 onset=none poses
+14:51:11 INFO ACK chunk=1186 seq=429 forward=+0.60 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:51:21 INFO ACK chunk=1196 seq=1029 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:51:23 INFO ACK chunk=1198 seq=1179 forward=+0.75 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:51:31 INFO ACK chunk=1206 seq=1628 forward=+0.60 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:51:32 WARNING send queue over 24 frames: dropped chunk 1204 (5 frames)
+14:51:41 INFO ACK chunk=1216 seq=2228 forward=+0.41 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:51:47 INFO ACK chunk=1222 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:51:48 INFO ACK chunk=1223 seq=2678 forward=+0.68 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:51:49 INFO ACK chunk=1224 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:51:51 INFO ACK chunk=1226 seq=2828 forward=+0.79 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:51:53 INFO ACK chunk=1228 seq=2979 forward=+0.65 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:51:55 WARNING send queue over 24 frames: dropped chunk 1228 (9 frames)
+14:51:55 INFO ACK chunk=1230 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:51:58 INFO ACK chunk=1233 seq=3278 forward=+0.42 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:52:00 INFO ACK chunk=1235 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:01 INFO CHUNK chunk=1235 rollout=9 frames=16/16 kb=91.2 enc_ms=2.35 s_per_chunk=0.993 queue=16 dropped=59 ack_forward=+0.61
+14:52:01 INFO ACK chunk=1236 seq=3428 forward=+0.77 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:52:02 INFO ACK chunk=1237 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:03 INFO ACK chunk=1238 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:04 INFO ACK chunk=1239 seq=3578 forward=+0.62 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:52:05 INFO ACK chunk=1240 seq=None forward=+0.77 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:06 INFO ACK chunk=1241 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:11 INFO ACK chunk=1246 seq=4028 forward=+0.80 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:52:18 INFO ACK chunk=1253 seq=None forward=+0.40 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:21 INFO ACK chunk=1256 seq=4629 forward=+0.39 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:52:31 INFO ACK chunk=1266 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:36 INFO ACK chunk=1271 seq=None forward=+0.41 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:37 INFO ACK chunk=1272 seq=5529 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:52:38 INFO ACK chunk=1273 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:40 WARNING send queue over 24 frames: dropped chunk 1273 (16 frames)
+14:52:41 INFO ACK chunk=1276 seq=5679 forward=+0.72 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:52:43 INFO ACK chunk=1278 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:52:51 INFO CHUNK chunk=1285 rollout=9 frames=16/16 kb=102.5 enc_ms=2.36 s_per_chunk=0.991 queue=16 dropped=109 ack_forward=+0.39
+14:52:51 INFO ACK chunk=1286 seq=6428 forward=+0.47 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:52:52 INFO ACK chunk=1287 seq=None forward=+0.51 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:00 INFO ACK chunk=1295 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:00 INFO CHUNK chunk=1295 rollout=9 frames=16/16 kb=99.7 enc_ms=2.46 s_per_chunk=0.992 queue=16 dropped=119 ack_forward=+0.60
+14:53:01 INFO ACK chunk=1296 seq=7029 forward=+0.64 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:53:02 INFO ACK chunk=1297 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:02 INFO ACK chunk=1298 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:03 INFO ACK chunk=1299 seq=7178 forward=+0.76 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:53:04 INFO ACK chunk=1300 seq=None forward=+0.59 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:05 INFO ACK chunk=1301 seq=7329 forward=+0.62 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:53:08 INFO ACK chunk=1304 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:09 INFO ACK chunk=1305 seq=7479 forward=+0.62 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:53:10 INFO CHUNK chunk=1305 rollout=9 frames=16/16 kb=76.5 enc_ms=2.31 s_per_chunk=0.993 queue=16 dropped=129 ack_forward=+0.62
+14:53:10 INFO ACK chunk=1306 seq=7628 forward=+0.60 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:53:11 INFO ACK chunk=1307 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:12 INFO ACK chunk=1308 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:20 INFO ACK chunk=1316 seq=8228 forward=+0.40 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:53:30 INFO ACK chunk=1326 seq=None forward=+0.20 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:40 INFO ACK chunk=1336 seq=None forward=+0.40 strafe=+0.00 yaw=+0.00 onset=none poses
+14:53:50 INFO ACK chunk=1346 seq=None forward=+0.21 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:00 INFO ACK chunk=1356 seq=None forward=+0.11 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:10 INFO ACK chunk=1366 seq=None forward=+0.20 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:15 WARNING send queue over 24 frames: dropped chunk 1368 (6 frames)
+14:54:15 INFO ACK chunk=1371 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:16 INFO ACK chunk=1372 seq=11528 forward=+0.78 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:54:17 INFO ACK chunk=1373 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:18 INFO ACK chunk=1374 seq=11679 forward=+0.65 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:54:19 INFO ACK chunk=1375 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:20 INFO CHUNK chunk=1375 rollout=9 frames=16/16 kb=101.4 enc_ms=2.30 s_per_chunk=0.995 queue=16 dropped=199 ack_forward=+0.61
+14:54:20 INFO ACK chunk=1376 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:21 INFO ACK chunk=1377 seq=11828 forward=+0.80 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:54:22 INFO ACK chunk=1378 seq=None forward=+0.64 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:24 INFO ACK chunk=1380 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:25 INFO ACK chunk=1381 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:26 INFO ACK chunk=1382 seq=12128 forward=+0.80 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:54:27 INFO ACK chunk=1383 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:28 INFO ACK chunk=1384 seq=12279 forward=+0.63 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:54:30 WARNING send queue over 24 frames: dropped chunk 1383 (5 frames)
+14:54:30 INFO CHUNK chunk=1385 rollout=9 frames=16/16 kb=100.6 enc_ms=2.38 s_per_chunk=0.994 queue=16 dropped=209 ack_forward=+0.62
+14:54:30 INFO ACK chunk=1386 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:31 INFO ACK chunk=1387 seq=12428 forward=+0.79 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:54:32 INFO ACK chunk=1388 seq=None forward=+0.76 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:34 INFO ACK chunk=1390 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:38 INFO ACK chunk=1394 seq=None forward=+0.62 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:39 INFO ACK chunk=1395 seq=12578 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:54:40 INFO CHUNK chunk=1395 rollout=9 frames=16/16 kb=91.7 enc_ms=2.25 s_per_chunk=0.992 queue=12 dropped=219 ack_forward=+0.61
+14:54:40 INFO ACK chunk=1396 seq=12729 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:54:41 INFO ACK chunk=1397 seq=13029 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:54:42 INFO ACK chunk=1398 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:43 INFO ACK chunk=1399 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:44 INFO ACK chunk=1400 seq=13179 forward=+0.63 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:54:45 WARNING send queue over 24 frames: dropped chunk 1399 (7 frames)
+14:54:46 INFO ACK chunk=1402 seq=13329 forward=+0.78 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:54:47 INFO ACK chunk=1403 seq=None forward=+0.59 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:48 INFO ACK chunk=1404 seq=None forward=+0.59 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:49 INFO ACK chunk=1405 seq=13479 forward=+0.69 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:54:50 INFO CHUNK chunk=1405 rollout=9 frames=16/16 kb=98.9 enc_ms=2.38 s_per_chunk=0.995 queue=16 dropped=229 ack_forward=+0.69
+14:54:50 INFO ACK chunk=1406 seq=None forward=+0.58 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:51 INFO ACK chunk=1407 seq=13629 forward=+0.73 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:54:52 INFO ACK chunk=1408 seq=None forward=+0.73 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:53 INFO ACK chunk=1409 seq=None forward=+0.58 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:55 INFO ACK chunk=1411 seq=13779 forward=+0.60 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:54:56 INFO ACK chunk=1412 seq=None forward=+0.58 strafe=+0.00 yaw=+0.00 onset=none poses
+14:54:57 INFO ACK chunk=1413 seq=13929 forward=+0.59 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:54:59 WARNING send queue over 24 frames: dropped chunk 1413 (16 frames)
+14:54:59 INFO ACK chunk=1415 seq=14079 forward=+0.65 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:55:00 INFO CHUNK chunk=1415 rollout=9 frames=16/16 kb=102.3 enc_ms=2.41 s_per_chunk=0.994 queue=16 dropped=239 ack_forward=+0.65
+14:55:00 INFO ACK chunk=1416 seq=None forward=+0.59 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:01 INFO ACK chunk=1417 seq=14229 forward=+0.71 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:02 INFO ACK chunk=1418 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:03 WARNING send queue over 24 frames: dropped chunk 1417 (7 frames)
+14:55:05 INFO ACK chunk=1421 seq=14378 forward=+0.60 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:55:10 INFO CHUNK chunk=1425 rollout=9 frames=16/16 kb=104.2 enc_ms=2.48 s_per_chunk=0.992 queue=16 dropped=249 ack_forward=+0.00
+14:55:10 INFO ACK chunk=1426 seq=14528 forward=+0.78 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:11 INFO ACK chunk=1427 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:13 INFO ACK chunk=1429 seq=14678 forward=+0.72 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:55:14 INFO ACK chunk=1430 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:15 INFO ACK chunk=1431 seq=14829 forward=+0.76 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:55:16 WARNING send queue over 24 frames: dropped chunk 1431 (16 frames)
+14:55:17 INFO ACK chunk=1433 seq=15129 forward=+0.58 strafe=+0.00 yaw=+0.00 onset=slot 0, frame 0 poses
+14:55:18 INFO ACK chunk=1434 seq=None forward=+0.58 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:18 INFO rollout 10 done; looping (seed 52)
+14:55:19 WARNING send queue over 24 frames: dropped chunk 1433 (11 frames)
+14:55:20 INFO ACK chunk=1436 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:20 INFO CHUNK chunk=1435 rollout=10 frames=13/13 kb=112.7 enc_ms=2.54 s_per_chunk=1.410 queue=13 dropped=259 ack_forward=+0.00
+14:55:20 INFO ACK chunk=1437 seq=15429 forward=+0.62 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:55:21 INFO ACK chunk=1438 seq=None forward=+0.63 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:22 INFO ACK chunk=1439 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:25 INFO ACK chunk=1442 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:28 INFO ACK chunk=1445 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:29 INFO CHUNK chunk=1445 rollout=10 frames=16/16 kb=90.8 enc_ms=2.23 s_per_chunk=0.992 queue=16 dropped=269 ack_forward=+0.60
+14:55:31 INFO ACK chunk=1448 seq=15579 forward=+0.77 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:32 INFO ACK chunk=1449 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:34 INFO ACK chunk=1451 seq=15729 forward=+0.66 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:55:35 INFO ACK chunk=1452 seq=15878 forward=+0.64 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:36 INFO ACK chunk=1453 seq=16029 forward=+0.79 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:38 WARNING send queue over 24 frames: dropped chunk 1453 (16 frames)
+14:55:38 INFO ACK chunk=1455 seq=16478 forward=+0.71 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:55:39 INFO CHUNK chunk=1455 rollout=10 frames=16/16 kb=82.4 enc_ms=2.22 s_per_chunk=0.992 queue=16 dropped=279 ack_forward=+0.71
+14:55:39 INFO ACK chunk=1456 seq=None forward=+0.50 strafe=+0.00 yaw=+0.00 onset=none
+14:55:40 INFO ACK chunk=1457 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:42 INFO ACK chunk=1459 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:44 WARNING send queue over 24 frames: dropped chunk 1458 (7 frames)
+14:55:44 INFO ACK chunk=1461 seq=16779 forward=+0.72 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:55:45 INFO ACK chunk=1462 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:47 INFO ACK chunk=1464 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:48 INFO ACK chunk=1465 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:49 INFO CHUNK chunk=1465 rollout=10 frames=16/16 kb=82.9 enc_ms=2.27 s_per_chunk=0.992 queue=16 dropped=289 ack_forward=+0.60
+14:55:49 INFO ACK chunk=1466 seq=None forward=+0.60 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:50 INFO ACK chunk=1467 seq=16929 forward=+0.59 strafe=+0.00 yaw=+0.00 onset=slot 1, frame 4 poses
+14:55:51 INFO ACK chunk=1468 seq=17078 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:55:52 INFO ACK chunk=1469 seq=None forward=+0.61 strafe=+0.00 yaw=+0.00 onset=none poses
+14:55:54 WARNING send queue over 24 frames: dropped chunk 1468 (8 frames)
+14:55:55 INFO ACK chunk=1472 seq=17378 forward=+0.61 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:55:56 INFO ACK chunk=1473 seq=17528 forward=+0.75 strafe=+0.05 yaw=+0.25 onset=slot 1, frame 4 poses
+14:55:57 INFO ACK chunk=1474 seq=None forward=+0.59 strafe=+0.05 yaw=+0.25 onset=none poses
+14:55:58 INFO ACK chunk=1475 seq=17678 forward=+0.63 strafe=+0.05 yaw=+0.25 onset=slot 3, frame 12 poses
+14:55:59 INFO CHUNK chunk=1475 rollout=10 frames=16/16 kb=78.0 enc_ms=2.47 s_per_chunk=0.995 queue=16 dropped=299 ack_forward=+0.63
+14:56:05 INFO ACK chunk=1482 seq=17828 forward=+0.20 strafe=+0.00 yaw=+0.00 onset=slot 2, frame 8 poses
+14:56:06 INFO ACK chunk=1483 seq=None forward=+0.20 strafe=+0.00 yaw=+0.00 onset=none poses
+14:56:07 INFO client 127.0.0.1 disconnected (Broken pipe)
+14:56:07 INFO client 127.0.0.1 disconnected; 3972 frames and 367.5 MB sent so far
+14:56:07 INFO CHUNK chunk=1483 rollout=10 frames=6/16 kb=80.2 enc_ms=2.46 s_per_chunk=0.993 queue=0 dropped=306 ack_forward=+0.20
+14:56:07 INFO ACK chunk=1484 seq=17978 forward=+0.35 strafe=+0.00 yaw=+0.00 onset=slot 3, frame 12 poses
+14:59:32 INFO rollout 11 done; looping (seed 53)
+15:03:46 INFO rollout 12 done; looping (seed 54)
+15:08:00 INFO rollout 13 done; looping (seed 55)
+15:12:14 INFO rollout 14 done; looping (seed 56)
+15:16:28 INFO rollout 15 done; looping (seed 57)
+15:20:33 INFO rollout 16 done; looping (seed 58)
+BRIDGE chunks=2997 frames=3972 sent=367.5MB enc_ms_p50=2.4217525497078896 kb_p50=94.6611328125 s_per_chunk_median=0.9909990672022104 dropped_engine=0 dropped_bridge=306 rollouts=17 warm_dropped=93 clients=6 served=2922.1s error=None

@@ -9,7 +9,7 @@ G3 的清单（`docs/sessions/G3-位姿与稳定.md`）要求会话以前在 Mac
 - **渲染器的 `--dump-beats 起:止:目录`**（`renderer/src/render/BeatDump.{h,cpp}`）：隐含 `--headless`。把第“起”到第“止”拍上屏的画面逐拍读回，写成 `beat_NNNNNN.png`，另有一份 `beats.csv`：拍号、这一拍的 `t_submit_ns`（和 `client_frames.csv` 的同一列对得上）、画面上的神经帧、这一拍的重投影。拍号从上屏第一个神经帧的那一拍数起，那一拍是 0。不带 `--duration-s` 时留到第“止”拍就退；目录里已经有留图就报错。
   - 读回用的缓冲每个帧槽一份，和截图用的那份分开；留图的拍不量 GPU 的时间。
   - PNG 在后台写：**4 个线程一起写**，攒着没写的到了 64 张主循环才等，等过的次数打在汇总里。
-- **分析脚本**（`data/metrics/2026-12-15_G3/analyze_turn.py`，要 numpy 和 Pillow）：从 `client_frames.csv` 找转向那一段（`pose_delta_deg` 第一次到 1 度是开始，最大值是峰值，峰值以后第一次落回 0.01 度以下是接上），报 `pose_delta_deg` 的分位数和钳制的拍数；有留图时算接上那一拍对前一拍的 PSNR，和转向以前换了神经帧的相邻两拍比，按清单事先定的门槛判合规、不合规，或者让人看图（`--sheet` 把接上前后的两张和它们的差按 1:1 拼起来）。
+- **分析脚本**（`data/metrics/2026-12-13_G3/analyze_turn.py`，要 numpy 和 Pillow）：从 `client_frames.csv` 找转向那一段（`pose_delta_deg` 第一次到 1 度是开始，最大值是峰值，峰值以后第一次落回 0.01 度以下是接上），报 `pose_delta_deg` 的分位数和钳制的拍数；有留图时算接上那一拍对前一拍的 PSNR，和转向以前换了神经帧的相邻两拍比，按清单事先定的门槛判合规、不合规，或者让人看图（`--sheet` 把接上前后的两张和它们的差按 1:1 拼起来）。
 
 ## 结果一：留图拖不拖慢节拍
 

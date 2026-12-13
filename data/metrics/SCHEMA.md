@@ -114,7 +114,7 @@ B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列�
 | `warp_applied_deg` | 这一拍重投影转了多少度；没重投影是 0 |
 | `file` | 图的文件名 |
 
-留图的拍不量 GPU 的时间，`client_frames.csv` 里那几拍的 `gpu_*` 留空。G3 起用（`docs/sessions/G3-位姿与稳定.md` 第 6 步），分析的脚本是 `data/metrics/2026-12-15_G3/analyze_turn.py`。
+留图的拍不量 GPU 的时间，`client_frames.csv` 里那几拍的 `gpu_*` 留空。G3 起用（`docs/sessions/G3-位姿与稳定.md` 第 6 步），分析的脚本是 `data/metrics/2026-12-13_G3/analyze_turn.py`。
 
 ## 6. 命名和约定
 

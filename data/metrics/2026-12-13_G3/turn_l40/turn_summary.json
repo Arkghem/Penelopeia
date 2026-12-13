@@ -1,0 +1,54 @@
+{
+  "metrics": "/Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/data/metrics/2026-12-13_G3/turn_l40",
+  "dump": "/tmp/g3_turn/l40",
+  "beats": 671,
+  "turn": {
+    "rise": 243,
+    "peak": 301,
+    "peak_deg": 40.0,
+    "catchup": 417,
+    "why": null,
+    "turn_deg": 40.0
+  },
+  "pose_delta_deg": {
+    "all": {
+      "n": 543,
+      "p50": 1.65514e-07,
+      "p90": 40.0,
+      "p95": 40.0,
+      "p99": 40.0,
+      "max": 40.0
+    },
+    "turn": {
+      "n": 175,
+      "p50": 29.3741,
+      "p90": 40.0,
+      "p95": 40.0,
+      "p99": 40.0,
+      "max": 40.0
+    }
+  },
+  "warp": {
+    "applied_max_deg": 25.0,
+    "clamped_beats": 94
+  },
+  "dumped": {
+    "first": 200,
+    "last": 620,
+    "count": 421
+  },
+  "psnr": {
+    "repeat_pairs_finite": 0,
+    "baseline_db": 28.813063984668524,
+    "baseline_pairs": 11,
+    "baseline_min_db": 26.30247133580137,
+    "baseline_max_db": 29.327613287155426,
+    "catchup_db": 19.48644429643715,
+    "drop_db": 9.326619688231375,
+    "verdict": "看图定",
+    "catchup_delta_prev_deg": 1.65796,
+    "turn_uploads_min_db": 13.819543020968947,
+    "sheet": "/tmp/g3_turn/l40/catchup_000417.png",
+    "csv": "/tmp/g3_turn/l40/psnr.csv"
+  }
+}

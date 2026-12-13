@@ -27,7 +27,7 @@ echo "renderer exit $status" >> "$OUT/turn.txt"
 kill "$MOCK" 2>/dev/null || true
 [ "$status" -eq 0 ] || { echo "渲染器退出码 $status，见 $OUT/turn.txt"; exit 1; }
 
-python3 "$ROOT/data/metrics/2026-12-15_G3/analyze_turn.py" "$OUT/turn" --dump "$METRICS/beats" --sheet > "$OUT/analysis.txt"
+python3 "$ROOT/data/metrics/2026-12-13_G3/analyze_turn.py" "$OUT/turn" --dump "$METRICS/beats" --sheet > "$OUT/analysis.txt"
 cp "$METRICS/beats/psnr.csv" "$METRICS/beats/turn_summary.json" "$METRICS/beats"/catchup_*.png "$OUT/"
 grep -h '^渲染：\|^播放：\|^相机：\|^重投影：\|^留图：\|^截图' "$OUT/turn.txt" > "$OUT/summary_lines.txt"
 { date "+%Y-%m-%d %H:%M:%S"; pmset -g batt | tail -1; uptime; } > "$OUT/machine_state.txt"
