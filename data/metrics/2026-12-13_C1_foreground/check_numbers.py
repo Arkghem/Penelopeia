@@ -3,7 +3,7 @@
 
 用法：python3 check_numbers.py
 核六样：三遍 GPU 测试的输出逐字相同、各项的数在输出里；ctest 和 Python 测试；第二批（最终构建）十一遍的
-退出码、离屏、标记行和表里的数；截图上信标的位置；第一批留下的会话 CSV；跑错了的六遍（窗口模式）。
+退出码、离屏、标记行和表里的数；第三批（最终构建，机器空着）的七遍和后四遍；截图上信标的位置；第一批留下的会话 CSV；跑错了的六遍（窗口模式）。
 """
 import csv
 import glob
@@ -136,6 +136,44 @@ def main():
     need(f"RESULTS.md 里有 MoltenVK 上的帧率范围 {lo:.1f} 到 {hi:.1f}", f"节拍 {lo:.1f} 到 {hi:.1f} 帧/秒" in results)
     need("RESULTS.md 里有 KosmicKrisp 那一遍的帧率", f"KosmicKrisp 那一遍 {parse(read('mock_plain_validate_kk.txt'))[0]}" in results)
     need("间隔的 p95 都在 115 毫秒上下", all(114.0 <= p <= 117.0 for p in p95s))
+
+    # 4b. 第三批（最终构建，机器空下来以后，smoke_idle/）：前七遍能读（没有标记行、60.0 帧/秒），后四遍有标记行
+    def parseIdle(text):
+        beat = re.search(r"渲染：(\d+) 拍，[\d.]+ 秒，平均 ([\d.]+) 帧/秒", text)
+        under = re.search(r"欠载 (\d+)，欠载重复 (\d+)", text)
+        turn = re.search(r"最大 ([\d.]+)（(\d+) 个神经帧）", text)
+        warp = re.search(r"^重投影：(\d+) 拍", text, re.M)
+        return beat[1], beat[2], under[1], under[2], turn[1], turn[2], warp[1]
+
+    idle = "smoke_idle/"
+    for prefix, count, unit, cells in (("beacons", "3 个", " 度", "个神经帧"), ("plain", "不带", "", "个")):
+        runs = [read(f"{idle}smoke/{prefix}_{i}.txt") for i in (1, 2, 3)]
+        parsed = [parseIdle(t) for t in runs]
+        need(f"第三批 {prefix} 三遍：退出码 0、离屏、没有标记行", all("renderer exit 0" in t and "离屏：" in t and "不是 60.0" not in t for t in runs))
+        need(f"第三批 {prefix} 三遍：都是 480 拍、60.0 帧/秒、欠载 1", all(p[0] == "480" and p[1] == "60.0" and p[2] == "1" for p in parsed))
+        row = (f"| `{idle}smoke/{prefix}_1` 到 `3` | 测试卡 | {count} | 关 | 480，60.0 帧/秒 | "
+               f"{'、'.join(p[2] for p in parsed)} | {parsed[0][4]}{unit}（{'、'.join(p[5] for p in parsed)} {cells}） | "
+               f"{'、'.join(p[6] for p in parsed)} |")
+        need(f"RESULTS.md 的表里有「{row}」", row in results)
+    m = parseIdle(read(f"{idle}mock_smoke.txt"))
+    need("第三批 mock_smoke：没有标记行、480 拍、60.0、验证层 0 条",
+         "不是 60.0" not in read(f"{idle}mock_smoke.txt") and m[0] == "480" and m[1] == "60.0"
+         and not re.search(r"VUID|Validation", read(f"{idle}mock_smoke.txt")))
+    need("RESULTS.md 的表里有第三批 mock_smoke 那一行",
+         f"| `{idle}mock_smoke.txt` | 测试卡 | 3 个 | 开（MoltenVK），0 条 | 480，60.0 | {m[2]} | {m[4]}（{m[5]} 个） | {m[6]} |" in results)
+    late = ("mock_plain_validate.txt", "mock_plain_validate_kk.txt", "replay_lake.txt", "replay_lake_turn.txt")
+    late_rates = []
+    for name in late:
+        text = read(f"{idle}{name}")
+        need(f"第三批 {name}：有标记行", "不是 60.0" in text)
+        if name.startswith("mock_plain"):
+            need(f"第三批 {name}：验证层 0 条", not re.search(r"VUID|Validation", text))
+        late_rates.append(float(parseIdle(text)[1]))
+    lo, hi = min(late_rates), max(late_rates)
+    need(f"RESULTS.md 里有第三批后四遍的帧率范围 {lo:.1f} 到 {hi:.1f}", f"节拍 {lo:.1f} 到 {hi:.1f}" in results)
+    probe = read("idle_rerun.log")
+    need("idle_rerun.log 里的两个 p95 写在 RESULTS.md 里", "20.08374989964068" in probe and "18.309999955818057" in probe
+         and "19:10:39 是 20.08、19:11:07 是 18.31" in results)
 
     # 5. 截图上信标的位置：beacon_positions.py 的输出对 RESULTS.md
     positions = read("beacon_positions.txt")
