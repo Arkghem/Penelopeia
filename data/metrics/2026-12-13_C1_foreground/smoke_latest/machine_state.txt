@@ -1,0 +1,8 @@
+跑的时间：约 20:44 到 20:46（提交 a305f7a 以后启动的；这里是日志和最后一遍的指标目录的修改时刻）
+  日志的修改时刻： Dec 13 20:45:50 2026
+命令：OUT=/tmp/c1_idle bash data/metrics/2026-12-13_C1_foreground/run_smoke.sh，输出拷进本目录
+电源和负载是跑完以后几分钟记的（下面这一行），机器空不空以每一遍的 60.0 帧/秒为准：
+2026-12-13 20:47:44
+ -InternalBattery-0 (id=7143523)	66%; discharging; 2:10 remaining present: true
+20:47  up 53 days, 7 mins, 5 users, load averages: 4.54 4.04 3.95
+构建：client_session.csv 里记的是 4c077a7-dirty。配置时工作区里没提交的是文档和数据，渲染器的 C++ 源码和 4c077a7 相同（C3 的代码已经进来；不带 --game、不带 --beacon 时走的是和 C1 相同的那条路）

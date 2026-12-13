@@ -1,24 +1,27 @@
 #!/usr/bin/env python3
-"""在截图里找信标，和按转角手算的投影比。用法：python3 beacon_positions.py
+"""在截图里找信标，和按转角手算的投影比。用法：python3 beacon_positions.py [目录]
 
 信标的琥珀色在真帧（湖）上好认，在测试卡上认不出来（颜色太杂），所以只量回放的两张。
 转角取自各自的日志：转向中间那张取截图那一拍的重投影角度，稳态那张取玩家的偏航。
 内参和信标的位置取自 run_smoke.sh 里回放那两遍的参数。
+目录里要有 replay_lake_turn.txt、replay_lake.txt 和 images/ 下的两张截图；不给就是本脚本所在的目录（第二批）。
 """
 import math
 import os
 import re
+import sys
 
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else HERE
 FX, FY, CX, CY = 415.530, 401.836, 415.778, 231.785      # 832 x 464 的像素，渲染器启动时打印
 BEACONS = ((4.0, 4.0, 24.0), (12.0, 4.0, 38.0))          # x，底面离相机多远（向下为正），z
 
 
 def yaw_of(log):
     """截图那一拍的偏航：有“重投影 X 度”就是它，否则是稳态，取玩家偏航的最大值。"""
-    text = open(os.path.join(HERE, log), encoding="utf-8").read()
+    text = open(os.path.join(BASE, log), encoding="utf-8").read()
     shot = re.search(r"重投影 ([\d.]+) 度）", text)
     if shot:
         return float(shot[1])
@@ -61,7 +64,7 @@ def main():
     for name, log in (("replay_lake_turn.png", "replay_lake_turn.txt"), ("replay_lake.png", "replay_lake.txt")):
         yaw = yaw_of(log)
         print(f"{name}：偏航 {yaw:.2f} 度（取自 {log}）")
-        clusters = found(os.path.join(HERE, "images", name))
+        clusters = found(os.path.join(BASE, "images", name))
         assert len(clusters) == len(BEACONS), f"找到 {len(clusters)} 簇，应该是 {len(BEACONS)}"
         for (cx, left, right, top, bottom, count), (x, base_y, z) in zip(clusters, BEACONS):
             u, vb, vt = project(x, base_y, z, yaw)

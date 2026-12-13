@@ -2,8 +2,9 @@
 """把 RESULTS.md 里的数对着同目录的原始输出逐个核对。最后一行应是 MISSING: 0。
 
 用法：python3 check_numbers.py
-核六样：三遍 GPU 测试的输出逐字相同、各项的数在输出里；ctest 和 Python 测试；第二批（最终构建）十一遍的
-退出码、离屏、标记行和表里的数；第三批（最终构建，机器空着）的七遍和后四遍；截图上信标的位置；第一批留下的会话 CSV；跑错了的六遍（窗口模式）。
+核这些：三遍 GPU 测试的输出逐字相同、各项的数在输出里；ctest 和 Python 测试；第二批（最终构建）十一遍的
+退出码、离屏、标记行和表里的数；第三批（最终构建，机器空着）的七遍和后四遍；第四批（最新的构建，机器空着，
+smoke_latest/）的十一遍和表里的数；截图上信标的位置（第二批和第四批）；第一批留下的会话 CSV；跑错了的六遍（窗口模式）。
 """
 import csv
 import glob
@@ -174,6 +175,81 @@ def main():
     probe = read("idle_rerun.log")
     need("idle_rerun.log 里的两个 p95 写在 RESULTS.md 里", "20.08374989964068" in probe and "18.309999955818057" in probe
          and "19:10:39 是 20.08、19:11:07 是 18.31" in results)
+
+    # 4c. 第四批（最新的构建，机器空着，smoke_latest/）：十一遍都离屏、退出码 0、没有标记行、60.0 帧/秒；
+    # 表里的数、四份会话 CSV 里的构建号和 fps_mean、验证层、截图上信标的位置
+    def parseLatest(text):
+        beat = re.search(r"渲染：(\d+) 拍，[\d.]+ 秒，平均 ([\d.]+) 帧/秒", text)
+        under = re.search(r"欠载 (\d+)，欠载重复 (\d+)", text)
+        shown = re.search(r"上屏 (\d+) 神经帧", text)
+        turn = re.search(r"最大 ([\d.]+)（(\d+) 个神经帧）", text)
+        return beat[1], beat[2], under[1], under[2], shown[1], turn[1], turn[2]      # 拍、帧率、欠载、重复、上屏的神经帧、转角、转角的神经帧
+
+    latest = "smoke_latest/"
+    latest_names = [f"{latest}smoke/{p}_{i}.txt" for p in ("beacons", "plain") for i in (1, 2, 3)] + \
+        [f"{latest}{n}" for n in ("mock_smoke.txt", "mock_plain_validate.txt", "mock_plain_validate_kk.txt",
+                                  "replay_lake.txt", "replay_lake_turn.txt")]
+    texts = {n: read(n) for n in latest_names}
+    runs = {n: parseLatest(t) for n, t in texts.items()}
+    need("第四批有十一遍", len(latest_names) == 11)
+    need("第四批十一遍：退出码 0、离屏、没有标记行",
+         all("renderer exit 0" in t and "离屏：" in t and "不是 60.0" not in t for t in texts.values()))
+    need("第四批十一遍：都是 60.0 帧/秒", all(r[1] == "60.0" for r in runs.values()))
+    need("RESULTS.md 里写了第四批是 11 遍", "**11 遍都是离屏、退出码 0、没有标记行，都是 60.0 帧/秒。**" in results)
+    def session_of(name):
+        # 会话 CSV 的目录按 run_smoke.sh 里 run 的名字：输出叫 mock_plain_validate*.txt 的两遍，目录没有 mock_ 前缀
+        run = os.path.basename(name)[:-4]
+        run = {"mock_plain_validate": "plain_validate", "mock_plain_validate_kk": "plain_validate_kk"}.get(run, run)
+        with open(os.path.join(HERE, latest, run, "client_session.csv"), encoding="utf-8") as f:
+            return list(csv.DictReader(f))[0]
+
+    latest_fps = []
+    for prefix, count in (("beacons", "3 个"), ("plain", "不带")):
+        r = [runs[f"{latest}smoke/{prefix}_{i}.txt"] for i in (1, 2, 3)]
+        need(f"第四批 {prefix} 三遍：480 拍、欠载 1、重复 16、转角 10.00",
+             all(x[0] == "480" and x[2] == "1" and x[3] == "16" and x[5] == "10.00" for x in r))
+        sessions = [session_of(f"{prefix}_{i}.txt") for i in (1, 2, 3)]
+        latest_fps += [float(s["fps_mean"]) for s in sessions]
+        need(f"第四批 {prefix} 三遍：会话 CSV 里的构建号是 4c077a7-dirty", all(s["client_build"] == "4c077a7-dirty" for s in sessions))
+        row = (f"| `{latest}smoke/{prefix}_1` 到 `3` | 测试卡 | {count} | 关 | 480，60.0 帧/秒 | 1、1、1（各 16） | "
+               f"{'、'.join(x[4] for x in r)} | 10.00（{'、'.join(x[6] for x in r)} 个） | "
+               f"{'、'.join(s['fps_mean'] for s in sessions)} |")
+        need(f"RESULTS.md 的表里有「{row}」", row in results)
+    singles = (  # 文件：(帧源, 信标, 验证层, 表里“拍、帧率”后面还写不写“帧/秒”)
+        ("mock_smoke.txt", "测试卡", "3 个", "开（MoltenVK），0 条"),
+        ("mock_plain_validate.txt", "测试卡", "不带", "开（MoltenVK），0 条"),
+        ("mock_plain_validate_kk.txt", "测试卡", "不带", "开（KosmicKrisp），0 条"),
+        ("replay_lake.txt", "`g1_lake` 回放，8 秒", "3 个", "开，0 条"),
+        ("replay_lake_turn.txt", "同上，只跑 3.3 秒", "3 个", "关"),
+    )
+    for name, source, count, validation in singles:
+        path = f"{latest}{name}"
+        beats, _, under, repeats, shown, turn, frames = runs[path]
+        if validation.startswith("开"):
+            need(f"第四批 {name}：验证层 0 条", not re.search(r"VUID|Validation", texts[path]))
+        if "KosmicKrisp" in validation:
+            need(f"第四批 {name}：跑在 KosmicKrisp 上", "这个运行时不支持时间戳查询，GPU 的时间量不了" in texts[path])
+        session = session_of(name)
+        latest_fps.append(float(session["fps_mean"]))
+        need(f"第四批 {name}：会话 CSV 里的构建号是 4c077a7-dirty", session["client_build"] == "4c077a7-dirty")
+        row = (f"| `{latest}{name}` | {source} | {count} | {validation} | {beats}，{runs[path][1]} | {under}、{repeats} | "
+               f"{shown} | {turn}（{frames} 个） | {session['fps_mean']} |")
+        need(f"RESULTS.md 的表里有「{row}」", row in results)
+    need(f"RESULTS.md 里有第四批 fps_mean 的范围 {min(latest_fps):.2f} 到 {max(latest_fps):.2f}",
+         f"十一遍的 `fps_mean` 在 {min(latest_fps):.2f} 到 {max(latest_fps):.2f} 之间" in results)
+    need("RESULTS.md 里写了第四批的构建号 4c077a7-dirty", "`4c077a7-dirty`" in results)
+    need("第四批回放的两遍欠载 0", all(runs[f"{latest}{n}"][2] == "0" for n in ("replay_lake.txt", "replay_lake_turn.txt")))
+    need("第四批 8 秒的运行是 480 拍，3.3 秒的是 198 拍",
+         all(runs[n][0] == "480" for n in latest_names if not n.endswith("replay_lake_turn.txt"))
+         and runs[f"{latest}replay_lake_turn.txt"][0] == "198")
+    shot = re.search(r"神经帧 (\d+)，c\d+ f\d+，重投影 ([\d.]+) 度", texts[f"{latest}replay_lake_turn.txt"])
+    need("第四批 3.3 秒那一张截图停在神经帧 42，重投影 10.000000 度", shot is not None and shot[1] == "42" and shot[2] == "10.000000")
+    need("这一张的帧号和角度写在 RESULTS.md 里", "神经帧 42，重投影 10.000000 度" in results)
+    positions_latest = read(f"{latest}beacon_positions.txt")
+    need("第四批截图上信标的位置：x 上最大的差 0.6 像素，对得上", "x 上最大的差 0.6 像素：对得上" in positions_latest)
+    need("第四批的位置量了两张、四簇", len(re.findall(r"x 差 [\d.]+ 像素", positions_latest)) == 4)
+    need("第四批的截图三张都在", all(os.path.isfile(os.path.join(HERE, latest, "images", n))
+                                 for n in ("mock_smoke.png", "replay_lake.png", "replay_lake_turn.png")))
 
     # 5. 截图上信标的位置：beacon_positions.py 的输出对 RESULTS.md
     positions = read("beacon_positions.txt")
