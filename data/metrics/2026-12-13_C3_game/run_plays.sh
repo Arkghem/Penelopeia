@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # C3 游戏（梦里的测绘）接进渲染器以后的脚本运行（2026-12-13）：--autoplay 替玩家把整局跑一遍，对着假桥接，
-# 只看结局、记录和画面对不对。不读 GPU 的时间（本机不量，见 AGENTS.md 的操作规则）。机器空着时约三分半钟。
+# 只看结局、记录和画面对不对。不读 GPU 的时间（本机不量，见 AGENTS.md 的操作规则）。机器空着时约四分钟。
 #
 # 全是离屏：--headless 写在 BASE 里，每一遍都带。
-# 机器要空着。节拍不是 60.0 帧/秒的那一遍，输出末尾有标记行，那一遍的节拍和欠载不要读。
+# 机器要空着。fps_mean 不到 55 的那一遍，输出末尾有标记行，那一遍的节拍和欠载不要读；60.0 上下差一点是短运行的
+# 量化（预热以后能量的时间短）。
 #
 # 用法：bash run_plays.sh [仓库根目录]
 #   OUT=<目录>   输出写到哪里，默认是本脚本所在的目录。重跑以前先指到别的目录，别把能用的那一遍盖掉。
@@ -77,10 +78,11 @@ EOF2
     if [ -z "$fps" ]; then
         fps=$(grep -o '平均 [0-9.]* 帧/秒' "$out" | head -1 | cut -d' ' -f2)
     fi
-    # fps_mean 有两位小数，60.0 上下差 0.05 以内算空着；被压低时是十几到三十几
-    if awk -v f="$fps" 'BEGIN { exit !(f < 59.95) }'; then
+    # 机器空着时 fps_mean 在 60.0 上下差几个百分点的一成（几秒钟的短运行差得多一点：预热以后能量的时间短，
+    # 差一拍就是 0.07 帧/秒）；被压低时实测是 18 到 33。所以不到 55 才算机器不空
+    if awk -v f="$fps" 'BEGIN { exit !(f < 55.0) }'; then
         BUSY=1
-        echo "节拍 $fps 帧/秒：不到 59.95，机器不空，这一遍的节拍和欠载不要读" >> "$out"
+        echo "节拍 $fps 帧/秒：不到 55，机器不空，这一遍的节拍和欠载不要读" >> "$out"
     fi
     printf '%s: ' "$name"
     grep -h '^游戏：最后\|^游戏：第 .* 局开始' "$out" | sed 's/游戏：最后的一局/结局/; s/，信标在地图上.*//' | tr '\n' ' '
@@ -110,6 +112,9 @@ if [ -d "$LAKE/frames" ]; then
     # 走近第一个信标（约 2 秒），信标显形、信号计涨上来
     run near_lake "${SEEDED[@]}" --autoplay --duration-s 3.6 --screenshot "$TMP/near_lake.png"
     shot "$TMP/near_lake.png" "$OUT/images/near_lake.jpg"
+    # 甲定位以后的下一拍前后（6.9 秒）：信标变绿，面板上是“信标 1/3”
+    run fixed_lake "${SEEDED[@]}" --autoplay --duration-s 6.9 --screenshot "$TMP/fixed_lake.png"
+    shot "$TMP/fixed_lake.png" "$OUT/images/fixed_lake.jpg"
     run validate_lake "${SEEDED[@]}" --autoplay --validate --duration-s 20
     stop_mock
     # 不给种子：每一局随机。--script-reset 和按 R 走同一条路
