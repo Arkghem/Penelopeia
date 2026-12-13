@@ -81,7 +81,8 @@ def main():
     (HERE / "jobs.json").write_text(json.dumps(jobs, indent=1, ensure_ascii=False))
     lines = ["| 任务 | 开始（UTC） | 退出码 | 命令 |", "|---|---|---|---|"]
     WHAT = {"d1dsmoke": "烟测，相机入口", "d1dsmokepatch": "烟测，第 0 层的入口（对照）", "d1cam": "四组训练 + 第一遍 G2（作废）",
-            "d1camwait": "等第一遍 G2 的文件（文件没有生成，一直在等；手动结束）", "d1camg2": "第二遍 G2（用的那一遍）"}
+            "d1camwait": "等第一遍 G2 的文件（文件没有生成，一直在等；手动结束）", "d1camg2": "第二遍 G2（用的那一遍）",
+            "d1dframes": "整幅的量（frames.py，对着全部帧；13 日补的）"}
     for name, j in jobs.items():
         lines.append(f"| {name}：{WHAT.get(name, '')} | {j['start']} | {j['exit']} | `{j['command']}` |")
     (HERE / "jobs.md").write_text("\n".join(lines) + "\n")

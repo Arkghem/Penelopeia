@@ -6,7 +6,7 @@ totals.py, pictures.py, criteria.py, jobs: totals.py) and sit in it between two 
 file (<!-- g2_table.md --> ... <!-- /g2_table.md -->); this script checks that every block is its file as
 the file is now, and the numbers the prose quotes against the JSON the scripts wrote (training.json,
 compare.json, g2_table.json, totals.json, pictures.json, pictures_patch.json, criteria.json, weights.json,
-smoke_cam.json, smoke_patch.json, jobs.json), each token looked for in the part of the document named with
+smoke_cam.json, smoke_patch.json, frames.json, dupes.txt, jobs.json), each token looked for in the part of the document named with
 it. With --write it puts the tables into the document as the files have them now.
 
     python3 check_numbers.py            # from anywhere; the last line must be "MISSING: 0"
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BLOCKS = ("training.md", "compare.md", "g2_table.md", "totals.md", "pictures.md", "criteria.md", "jobs.md")
+BLOCKS = ("training.md", "compare.md", "g2_table.md", "totals.md", "pictures.md", "criteria.md", "frames.md", "jobs.md")
 doc = (HERE / "RESULTS.md").read_text()
 missing = []
 FAIL = "\u00a7\u00a7\u00a7"          # what a computed token becomes when its own condition is false
@@ -86,6 +86,9 @@ TOT = load("totals.json")
 K = load("criteria.json")
 C = {r["name"]: r for r in load("compare.json")}
 J = load("jobs.json")
+FR = load("frames.json")                                   # the whole frames (frames.py, on the pod)
+REF = FR["_reference"]
+DUP = (HERE / "dupes.txt").read_text()
 OLD = json.loads((HERE.parent / "2026-12-13_D1_context" / "g2.json").read_text())     # the patch entry's G2 (D1-c's summary)
 ARMS = (1, 2, 3, 4)
 
@@ -119,6 +122,23 @@ def list_of(values, digits=3, signed=True, sep=" 和 "):
     return sep.join((sgn if signed else num)(v, digits) for v in values)
 
 
+def fr(n, alpha, scene, context, key):
+    """frames.json: one evaluation's median. The wall is read with the window full, stonehenge with its one context."""
+    return FR[f"cam{n}{'' if alpha == 1 else f'_a{alpha}'}_{scene}"][context][key]
+
+
+FRAME_ROWS = [(n, a, s, c) for n in ARMS for a in (1, 2, 4) for s, c in (("heldout", "full"), ("stonehenge", "0"))]
+
+
+def frame_range(key):
+    values = [fr(*r, key) for r in FRAME_ROWS]
+    return f"{min(values):.1f} 到 {max(values):.1f}"
+
+
+def one_decimal(key, n=ARMS):
+    return "、".join(f"{fr(a, 1, 'stonehenge', '0', key):.1f}" for a in n)
+
+
 # ---- 结论 -------------------------------------------------------------------------------------------------
 c = part("## 结论")
 lattice_wall = g(2, 4, "heldout", "0")["wall_periodic"] + g(2, 4, "heldout", "full")["wall_periodic"]
@@ -141,6 +161,11 @@ check("结论 4", c, f"只标出 {g(2, 1, 'heldout', '0')['wall_covered'] + g(2,
 check("结论 5", c, "按字面 cam2 过" if K["cam2"]["criterion_1_as_written"] else FAIL, "加上 K 不过" if not K["cam2"]["criterion_1_with_k"] else FAIL,
       "第 2 条只有 cam3 过" if [n for n in ("cam1", "cam2", "cam3", "cam4") if K[n]["criterion_2"]] == ["cam3"] else FAIL,
       sgn(K["cam3"]["follow_wall"]["0"]))
+
+# ---- 结论（13 日补的整幅看，在上面第 7 条）--------------------------------------------------------------------------------
+c = part("## 结论")
+check("结论 7", c, f"是 {frame_range('wall_own_out')} dB", f"（{frame_range('own_zero')} dB）",
+      f"216 对里 {REF['heldout:full']['under_20']} 对在 20 dB 以下")
 
 # ---- 烟测 -------------------------------------------------------------------------------------------------
 c = part("## 接法")
@@ -194,6 +219,23 @@ check("画面", c, "24 张里 0、0、5 张" if two == [0, 0, 5] else FAIL, "24�
       f"巨石阵 {TOT['reference']['by_scene']['stonehenge: against cam1_a2_stonehenge']['pairs']} 对里 {TOT['reference']['by_scene']['stonehenge: against cam1_a2_stonehenge']['under']} 对",
       "24 张有 19 到 24 张" if min(gone) == 19 and max(gone) == 24 else FAIL)
 
+# ---- 画面（13 日补的整幅看）------------------------------------------------------------------------------------------
+c = part("## 画面")
+check("画面 整幅", c, f"矩形外的画面是 {frame_range('wall_own_out')} dB", f"矩形里是 {frame_range('wall_own_in')} dB",
+      f"里侧对外侧是 {frame_range('edge')} 倍", f"整幅是 {frame_range('own_zero')} dB",
+      f"矩形外 {one_decimal('wall_own_out')} dB", f"对自己的标签整幅 {one_decimal('own_zero')} dB", f"矩形里 {one_decimal('wall_own_in')} dB",
+      f"长城 {REF['heldout:0']['pairs']} 对里中位数相同、第 10 百分位 {REF['heldout:0']['p10']:.1f} dB、20 dB 以下 {REF['heldout:0']['under_20']} 对",
+      f"巨石阵 {REF['stonehenge:0']['pairs']} 对里是 {REF['stonehenge:0']['p10']:.1f} dB、{REF['stonehenge:0']['under_20']} 对",
+      f"（{REF['heldout:full']['pairs'] // 2} 对里 {REF['heldout:full']['under_20']} 对）" if REF['heldout:0']['under_20'] == 0 else FAIL,
+      f"中位数 {REF['heldout:full']['median']:.1f} dB，{REF['heldout:full']['pairs']} 对里 {REF['heldout:full']['under_20']} 对在 20 dB 以下")
+def eval_name(r):
+    """g2_table.json's row -> frames.json's evaluation."""
+    return f"cam{r['arm']}{'' if r['alpha'] == 1 else '_a' + str(r['alpha'])}_{r['scene']}"
+
+
+diffs = sorted(abs(FR[eval_name(r)][r["context"]]["own_zero"] - r["keep_psnr"]) for r in G)
+check("画面 整幅 (对拍)", c, f"{len(diffs)} 行里差的中位数 {diffs[len(diffs) // 2]:.2f} dB，最大 {diffs[-1]:.2f} dB")
+
 # ---- 标准 ------------------------------------------------------------------------------------------------
 c = part("## 按事先定的标准")
 check("标准", c, "24 张里 24 张" if K["cam2"]["wall_gone"] == 24 else FAIL, f"只有 cam3 过（{K['cam3']['keep_rho']:.3f} / {K['cam3']['keep_psnr']:.1f} dB）",
@@ -210,6 +252,16 @@ check("要留意的", c, f"损失比差 {abs(ratio('cam1') - ratio('cam4')):.3f}
       f"{r['pairs']} 对里 {r['under']} 对",
       "巨石阵上一次也没有" if TOT["reference"]["by_scene"]["stonehenge: against cam1_a2_stonehenge"]["under"] == 0 else FAIL,
       "训练只跑了一遍" if J["d1cam"]["exit"] == 0 else FAIL)
+
+
+c = part("## 要留意的")
+check("要留意的 (第 7 条)", c,
+      "224 个样本目录全同" if "stonehenge chunk-1 samples: identical 224, different 0" in DUP else FAIL,
+      "114 个全同" if "heldout chunk-1 samples: identical 114, different 0" in DUP else FAIL,
+      "114 个全不同" if "heldout chunk-11 samples: identical 0, different 114" in DUP else FAIL,
+      f"“28 张”是 14 张" if all(r["wall_pictures"] == 14 for r in G if r["scene"] == "stonehenge") else FAIL,
+      f"“112 张”是 {TOT['camera']['stonehenge']['强度 1']['pictures'] // 2} 张" if TOT["camera"]["stonehenge"]["强度 1"]["pictures"] == 112 else FAIL,
+      f"{TOT['camera']['heldout']['强度 1']['pictures'] - 24} 张不同的" if TOT["camera"]["heldout"]["强度 1"]["pictures"] == 96 else FAIL)
 
 
 def clock(text, pattern):

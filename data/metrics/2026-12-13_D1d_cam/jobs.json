@@ -14,6 +14,11 @@
   "start": "2026-12-13T00:02:17Z",
   "exit": 1
  },
+ "d1dframes": {
+  "command": "cd /tmp/d1d && . ~/lingbot-world-v2-realtime/.venv/bin/activate && python frames.py ~/d1/eval/frames --out /tmp/d1d",
+  "start": "2026-12-13T04:24:52Z",
+  "exit": 0
+ },
  "d1dsmoke": {
   "command": "cd ~/Penelopeia && export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True && . ~/lingbot-world-v2-realtime/.venv/bin/activate && CUDA_VISIBLE_DEVICES=0 python train/smoke_cam.py --data $HOME/d1/recordings/wall_forward_s102 --out $HOME/d1/eval/d1d_smoke.json",
   "start": "2026-12-12T23:55:10Z",
