@@ -1090,7 +1090,10 @@ int run(const Args& args) {
                         (quitRequested ? wire::ctrl::kQuit : 0);
         if (args.poses) {
             const bool anchor = (control.flags & wire::ctrl::kReset) != 0;   // 重开的那一条带单位矩阵
-            const std::array<glm::dmat4, cam::kSlots> poses = camera.windowPoses(appliedStartNs, now);
+            const std::optional<glm::dmat4> engineBase = anchor
+                ? std::nullopt
+                : track.latestPose(camera.rollout());
+            const std::array<glm::dmat4, cam::kSlots> poses = camera.windowPoses(appliedStartNs, now, engineBase);
             for (const glm::dmat4& p : poses) {
                 float flat[16];
                 cam::toRowMajor(anchor ? glm::dmat4(1.0) : p, flat);

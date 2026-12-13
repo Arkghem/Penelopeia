@@ -184,7 +184,8 @@ Axes ClientCamera::axes(void) const {
     return a;
 }
 
-std::array<glm::dmat4, kSlots> ClientCamera::windowPoses(int64_t sinceNs, int64_t nowNs) const {
+std::array<glm::dmat4, kSlots> ClientCamera::windowPoses(
+    int64_t sinceNs, int64_t nowNs, const std::optional<glm::dmat4>& startPose) const {
     std::array<glm::dmat4, kSlots> out;
     out.fill(glm::dmat4(1.0));
     const auto& h = m_history;
@@ -194,7 +195,7 @@ std::array<glm::dmat4, kSlots> ClientCamera::windowPoses(int64_t sinceNs, int64_
     // 历史不够长就只算有的那一段，四等分仍然铺满这一段。
     const int64_t start = std::max(sinceNs, h.front().tNs);
     const double span = static_cast<double>(nowNs - start);
-    if (span <= 0.0) {
+    if (!startPose.has_value() && span <= 0.0) {
         return out;
     }
     const auto poseAt = [&h](int64_t t) {
@@ -203,11 +204,25 @@ std::array<glm::dmat4, kSlots> ClientCamera::windowPoses(int64_t sinceNs, int64_
                                          [](const Sample& s, int64_t time) { return s.tNs < time; });
         return it == h.end() ? h.back().pose : it->pose;
     };
-    glm::dmat4 previous = poseAt(start);
+    if (!startPose.has_value()) {
+        glm::dmat4 previous = poseAt(start);
+        for (int i = 1; i <= kSlots; ++i) {
+            const glm::dmat4 next = poseAt(start + static_cast<int64_t>(span * i / kSlots));
+            out[static_cast<size_t>(i - 1)] = boundPose(glm::inverse(previous) * next);
+            previous = next;
+        }
+        return out;
+    }
+    // 闭环模式：从引擎上一个已确认的终点位姿出发，逐步追赶客户端轨迹。每一步按实际能执行的
+    // boundPose 推进 cur，前一步被限掉的角度、平移或滚转偏差自动留给下一步和下一个 chunk 补齐。
+    glm::dmat4 cur = *startPose;
     for (int i = 1; i <= kSlots; ++i) {
-        const glm::dmat4 next = poseAt(start + static_cast<int64_t>(span * i / kSlots));
-        out[static_cast<size_t>(i - 1)] = boundPose(glm::inverse(previous) * next);
-        previous = next;
+        const glm::dmat4 next = span > 0.0
+            ? poseAt(start + static_cast<int64_t>(span * i / kSlots))
+            : h.back().pose;
+        const glm::dmat4 delta = boundPose(glm::inverse(cur) * next);
+        out[static_cast<size_t>(i - 1)] = delta;
+        cur = cur * delta;
     }
     return out;
 }
@@ -246,11 +261,16 @@ glm::dmat4 blendPoses(const glm::dmat4& a, const glm::dmat4& b, double t) {
     if (t >= 1.0) {
         return b;
     }
-    const Look from = lookOf(a);
-    const Look to = lookOf(b);
-    const double yaw = from.yawDeg + wrap180(to.yawDeg - from.yawDeg) * t;
-    const double pitch = from.pitchDeg + (to.pitchDeg - from.pitchDeg) * t;
-    return compose(yaw, pitch, glm::mix(glm::dvec3(a[3]), glm::dvec3(b[3]), t));
+    // 用四元数 slerp 在 SO(3) 上插值，而不是拆出 yaw/pitch 重建零滚转矩阵：
+    // 引擎累乘的位姿在俯仰转向或限幅后可能带滚转，拆成零滚转会让 t=0.25/0.5/0.75 与 t=1.0 之间每 4 帧跳一次。
+    glm::dquat qa = glm::normalize(glm::quat_cast(glm::dmat3(a)));
+    glm::dquat qb = glm::normalize(glm::quat_cast(glm::dmat3(b)));
+    if (glm::dot(qa, qb) < 0.0) {
+        qb = -qb;
+    }
+    glm::dmat4 out(glm::mat3_cast(glm::slerp(qa, qb, t)));
+    out[3] = glm::dvec4(glm::mix(glm::dvec3(a[3]), glm::dvec3(b[3]), t), 1.0);
+    return out;
 }
 
 

@@ -115,6 +115,13 @@ std::optional<uint32_t> EngineTrack::rolloutOf(uint32_t chunk) const {
     return it->second.rollout;
 }
 
+std::optional<glm::dmat4> EngineTrack::latestPose(uint32_t rollout) const {
+    if (!m_baseKnown || m_rollouts == 0 || m_rollouts - 1 != rollout) {
+        return std::nullopt;
+    }
+    return m_base;
+}
+
 PoseView poseView(const ClientCamera& camera, const EngineTrack& track, uint32_t chunk, uint16_t idx) {
     PoseView v;
     v.camera = camera.look();

@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 #include <glm/glm.hpp>
 
@@ -94,8 +95,11 @@ public:
 
     // 下一个 chunk 的 4 个相对位姿：相机从 sinceNs 到 nowNs 这一段的轨迹，按时间四等分，每一段
     // 首尾两点之间的相对变换，再按引擎的界限制过（最多转 11.25°，平移的模长最多 1）。
-    // 历史不够长就只取有的那一段；sinceNs 不早于 nowNs 时 4 个都是单位矩阵。
-    std::array<glm::dmat4, kSlots> windowPoses(int64_t sinceNs, int64_t nowNs) const;
+    // startPose 非空时进入闭环模式：以引擎上一个已确认的终点位姿（EngineTrack::latestPose）为起点
+    // 追赶客户端轨迹，前一个 chunk 被限幅丢掉的转角、平移和俯仰转向带出的滚转会在后续 chunk 自动追回。
+    // 历史不够长就只取有的那一段；无 startPose 且 sinceNs 不早于 nowNs 时 4 个都是单位矩阵。
+    std::array<glm::dmat4, kSlots> windowPoses(int64_t sinceNs, int64_t nowNs,
+                                               const std::optional<glm::dmat4>& startPose = std::nullopt) const;
 
 private:
     struct Sample {
@@ -134,8 +138,8 @@ glm::dmat4 boundPose(const glm::dmat4& relative, double maxDeg = kSlotMaxDeg);
 // 一个 c2w 旋转的朝向。只有没有滚转的旋转才和 (yaw, pitch) 一一对应，这里的相机都是。
 Look lookOf(const glm::dmat4& c2w);
 
-// 两个没有滚转的位姿之间的一个：偏航、俯仰、位置都按 t 线性（偏航走短的那一边），t 是 0 给回 a、是 1 给回 b。
-// ClientCamera 在两个时刻之间的轨迹就是这样走的，所以匀速转向时它就是中间那一刻的相机。
+// 两个位姿之间的插值：旋转在 SO(3) 上按四元数球面线性插值（slerp，走短弧），位置线性插值；
+// t ≤ 0 给回 a、t ≥ 1 给回 b（逐位相同）。支持带滚转的引擎位姿，不会在 t = 1 处丢滚转跳变。
 glm::dmat4 blendPoses(const glm::dmat4& a, const glm::dmat4& b, double t);
 
 // 两个 c2w 之间的转角（度）：a⁻¹·b 的旋转部分转了多少。

@@ -47,6 +47,10 @@ public:
     // 到目前为止开始过几轮。
     uint32_t rollouts(void) const { return m_rollouts; }
 
+    // 第 rollout 轮目前最后一个已确认 chunk 结束时的引擎位姿（也就是下一个 chunk 的起点）；
+    // 还没收到这一轮的 FIRST ACK、中间断过回显、或轮次对不上时返回空。给 ClientCamera::windowPoses 闭环追赶用。
+    std::optional<glm::dmat4> latestPose(uint32_t rollout) const;
+
     // 按视频帧插值位姿开着还是关着。默认开着；关着时每个隐帧的 4 帧都用隐帧自己的位姿（--no-pose-lerp）。
     void setFrameLerp(bool on) { m_lerp = on; }
     bool frameLerp(void) const { return m_lerp; }

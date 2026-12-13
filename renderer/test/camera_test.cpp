@@ -821,9 +821,13 @@ int main(int argc, char** argv) {
         CHECK(sameBits(cam::blendPoses(a, b, 1.0), b) && sameBits(cam::blendPoses(a, b, 2.0), b),
               "blendPoses：t 是 1 给回 b 自己，逐位相同");
         const glm::dmat4 half = cam::blendPoses(a, b, 0.5);
-        const cam::Look halfLook = cam::lookOf(half);
-        CHECK(near(halfLook.yawDeg, 7.5, 1e-12) && near(halfLook.pitchDeg, -3.0, 1e-12),
-              "blendPoses：偏航、俯仰各取一半");
+        const double totalDeg = cam::rotationBetweenDeg(a, b);
+        CHECK(near(cam::rotationBetweenDeg(a, half), totalDeg * 0.5, 1e-11) &&
+              near(cam::rotationBetweenDeg(half, b), totalDeg * 0.5, 1e-11),
+              "blendPoses：四元数 slerp 在 SO(3) 上按 t 走恰好一半角度");
+        CHECK(near(cam::lookOf(cam::blendPoses(a, mat4Of(level(15.0, 0.0)), 0.5)).yawDeg, 7.5, 1e-12) &&
+              near(cam::lookOf(cam::blendPoses(a, mat4Of(level(0.0, -6.0)), 0.5)).pitchDeg, -3.0, 1e-12),
+              "blendPoses：单轴偏航与单轴俯仰各取精确一半");
         CHECK(near(half[3].x, 3.0, 1e-12) && near(half[3].y, 2.0, 1e-12) && near(half[3].z, 1.0, 1e-12),
               "blendPoses：位置按 t 线性");
         const glm::dmat4 east = mat4Of(level(179.0, 0.0));
@@ -831,7 +835,19 @@ int main(int argc, char** argv) {
         CHECK(near(cam::lookOf(cam::blendPoses(east, west, 0.25)).yawDeg, 179.5, 1e-9) &&
               near(std::abs(cam::lookOf(cam::blendPoses(east, west, 0.5)).yawDeg), 180.0, 1e-9),
               "blendPoses：偏航绕过 ±180° 时走短的那一边（179° 到 −179° 是 2°，不是 358°）");
-        // 匀速转向时，两端位姿的中间那个就是 ClientCamera 在中间那一刻的位姿
+        // 带滚转的位姿（例如引擎俯仰转向累积的滚转）：t=0.25/0.5/0.75/1.0 之间不能丢滚转跳变
+        const glm::dmat4 rolled = mat4Of(level(-70.0, -40.0)) * cam::deltaFromAxes(cam::Axes{ .roll = 1.0 }, 20.0 / 45.0);
+        for (const double frac : cam::kFrameProgress) {
+            CHECK(near(cam::rotationBetweenDeg(rolled, cam::blendPoses(rolled, rolled, frac)), 0.0, 1e-11),
+                  "blendPoses：两端相同且带 20° 滚转时，4 张视频帧差角全是 0（无 4 Hz 跳变）");
+        }
+        const glm::dmat4 rolledNext = rolled * cam::deltaFromAxes(cam::Axes{ .yaw = 1.0 }, 0.25);
+        for (size_t j = 0; j < cam::kFrameProgress.size(); ++j) {
+            const glm::dmat4 p = cam::blendPoses(rolled, rolledNext, cam::kFrameProgress[j]);
+            CHECK(near(cam::rotationBetweenDeg(rolled, p), 11.25 * cam::kFrameProgress[j], 1e-10),
+                  "blendPoses：带滚转转向时 4 张视频帧按 (j+1)/4 均匀过渡");
+        }
+        // 匀速斜着转半秒：slerp 中点和零滚转路径的朝向很接近（差异在几何测地线与欧拉路径之差以内）
         cam::ClientCamera turner;
         int64_t tTurn = kStartNs;
         turner.update(tTurn, 0, 0.0f, 0.0f);
@@ -848,9 +864,9 @@ int main(int argc, char** argv) {
         const glm::dmat4 end = turner.pose();
         const cam::Look viaBlend = cam::lookOf(cam::blendPoses(start, end, 0.5));
         const cam::Look walked = cam::lookOf(quarter);
-        CHECK(cam::lookOf(end).pitchDeg > 5.0 && near(viaBlend.yawDeg, walked.yawDeg, kLoose) &&
-              near(viaBlend.pitchDeg, walked.pitchDeg, kLoose),
-              "blendPoses：斜着匀速转半秒，一半的地方和相机真走到的一样");
+        CHECK(cam::lookOf(end).pitchDeg > 5.0 && near(viaBlend.yawDeg, walked.yawDeg, 0.25) &&
+              near(viaBlend.pitchDeg, walked.pitchDeg, 0.25),
+              "blendPoses：斜着匀速转半秒，中点朝向与相机走到的接近");
 
         // 和第 5 节同样的 ACK：先走了 0.5，右转 11.25°，再走一步，不动
         const auto ack = [](uint32_t chunk, uint8_t flags, const std::vector<glm::dmat4>& poses) {
@@ -940,6 +956,59 @@ int main(int argc, char** argv) {
         CHECK(flat.frame.has_value() && flat.latent.has_value() && near(flat.frame->yawDeg, flat.latent->yawDeg, 0.0) &&
               flat.frameProgress == 1.0 && near(flat.deltaDeg, 11.25, 1e-6),
               "poseView：关着插值时帧的朝向就是隐帧自己的，frameProgress 是 1");
+
+        // ---- 5c. 闭环追赶（2026-12-14 manual_wall_1 暴露的开环漂移与俯仰滚转累积） ----
+        {
+            cam::EngineTrack clTrack;
+            CHECK(!clTrack.latestPose(0).has_value(), "收到 FIRST 之前 latestPose 为空");
+            clTrack.applyAck(ack(0, wire::ack::kFirst, { eye, eye, eye, eye }));
+            CHECK(clTrack.latestPose(0).has_value() && isIdentity(*clTrack.latestPose(0)),
+                  "收到 FIRST 后 latestPose 是单位阵");
+            CHECK(!clTrack.latestPose(1).has_value(), "轮次对不上时 latestPose 为空");
+
+            // 模拟 manual_wall_1 的最坏工况：先仰到 +45°，再以每 chunk 1.12 秒（超过 1 秒，
+            // 使每个隐帧都被 boundPose 限幅到 11.25°）连续满速偏航 5 个 chunk，然后停手 2 个 chunk。
+            cam::ClientCamera clCam;
+            int64_t tCl = kStartNs;
+            clCam.update(tCl, 0, 0.0f, 0.0f);
+            int64_t applied = tCl;
+            uint32_t chunk = 1;
+            const auto sendChunk = [&](int ticks, uint16_t held) {
+                for (int i = 0; i < ticks; ++i) {
+                    tCl += kTickNs;
+                    clCam.update(tCl, held, 0.0f, 0.0f);
+                }
+                const auto poses = clCam.windowPoses(applied, tCl, clTrack.latestPose(clCam.rollout()));
+                std::vector<glm::dmat4> echoed(poses.begin(), poses.end());
+                clTrack.applyAck(ack(chunk++, 0, echoed));
+                applied = tCl;
+            };
+            sendChunk(66, keys::kUp);                   // 1.1 s：俯仰到 +45°
+            for (int c = 0; c < 5; ++c) {
+                sendChunk(67, keys::kRight | keys::kW); // 1.12 s 满速右转+前进：每次都会触发 11.25° 限幅
+            }
+            // 停手两个 chunk：引擎位姿应完全追上客户端，无永久俯仰越界、无残余滚转、无 4 Hz 跳变
+            sendChunk(60, 0);
+            sendChunk(60, 0);
+            const uint32_t lastChunk = chunk - 1;
+            const glm::dmat4 endEngine = *clTrack.latestPose(clCam.rollout());
+            CHECK(cam::rotationBetweenDeg(endEngine, clCam.pose()) < 1e-4,
+                  "闭环追赶：俯仰 45° 超限连转停手后，引擎朝向完全收敛到客户端（差角 < 1e-4°）");
+            CHECK(glm::length(glm::dvec3(endEngine[3]) - clCam.position()) < 1e-4,
+                  "闭环追赶：停手后位置也完全收敛（无残差漂移）");
+            CHECK(near(cam::lookOf(endEngine).pitchDeg, 45.0, 1e-4),
+                  "闭环追赶：引擎俯仰准确停在 45°（不再漂到 55°）");
+            // 末尾静止 chunk 的 4 张视频帧（t=0.25/0.5/0.75/1.0）差角全都接近 0，没有 4 Hz 跳变
+            for (uint16_t idx = 12; idx < 16; ++idx) {
+                const cam::PoseView pv = cam::poseView(clCam, clTrack, lastChunk, idx);
+                CHECK(pv.frame.has_value() && pv.deltaDeg < 1e-4,
+                      "闭环追赶后静止帧的 4 张视频帧差角全部 < 1e-4°（无 4 Hz 滚转跳变）");
+            }
+            // 按 R 切到下一轮后，在新的 FIRST ACK 到达前 latestPose 返回空，不会误用上一轮位姿
+            clCam.reset(tCl, clTrack.rollouts());
+            CHECK(!clTrack.latestPose(clCam.rollout()).has_value(),
+                  "R 切轮次后，新 FIRST 到达前 latestPose 为空");
+        }
     }
 
     // ---- 6. 重投影 ----
