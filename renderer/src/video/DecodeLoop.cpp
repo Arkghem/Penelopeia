@@ -1,11 +1,17 @@
 #include "video/DecodeLoop.h"
 
 #include <cstdio>
+#include <thread>
 
 #include "Clock.h"
 
 DecodeLoop::DecodeLoop(uint32_t width, uint32_t height, FrameCodec codec, FrameBuffer& buffer)
-    : m_decoder(width, height, codec), m_buffer(buffer), m_thread(&DecodeLoop::run, this) {}
+    : m_decoder(width, height, codec), m_buffer(buffer) {
+    // 线程在函数体里起，不在初始化列表里：初始化列表按成员声明的顺序跑，m_thread 声明在互斥量、条件变量和
+    // 队列的前面，在列表里起线程的话，新线程可能在它们构造好以前就跑进 run() 去锁互斥量。2026-12-14 在负载
+    // 高的机器上撞到一次：解码线程一起来就 “mutex lock failed: Invalid argument”，渲染器启动时退出。
+    m_thread = std::thread(&DecodeLoop::run, this);
+}
 
 DecodeLoop::~DecodeLoop() {
     {

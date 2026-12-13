@@ -40,7 +40,7 @@ private:
     Decoder m_decoder;
     FrameBuffer& m_buffer;
 
-    std::thread m_thread;
+    std::thread m_thread;       // 在构造函数的函数体里起（成员都构造完以后），别挪回初始化列表
     std::mutex m_mutex;
     std::condition_variable m_wake;
     std::deque<wire::Frame> m_queue;
