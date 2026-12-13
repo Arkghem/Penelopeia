@@ -1,0 +1,5 @@
+# 链路：Mac 经 penelopeia-pod 的 ssh 拉 3 MB 的 /dev/urandom，三次（和 scene_bridge.sh 里的量法一样）
+# 2026-12-14 02:26:22 CST
+3000000 字节 4.88 秒 0.61 MB/s
+3000000 字节 2.20 秒 1.36 MB/s
+3000000 字节 2.37 秒 1.27 MB/s

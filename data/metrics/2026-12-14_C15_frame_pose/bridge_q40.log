@@ -1,0 +1,90 @@
+LINGBOT_ROLLOUT_STREAM=1
+17:38:19 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+17:38:20 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+17:38:20 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+17:38:20 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+17:38:23 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+17:38:23 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+17:38:24 INFO torch.compile enabled (mode=1)
+17:38:24 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from client); model built in 10.8 s, warming up
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+  0%|          | 1/256 [01:03<4:28:57, 63.28s/it]  1%|          | 2/256 [01:12<2:13:24, 31.51s/it]  1%|          | 3/256 [01:13<1:13:46, 17.50s/it]  2%|▏         | 4/256 [01:14<45:56, 10.94s/it]    2%|▏         | 5/256 [01:20<37:57,  9.07s/it]  2%|▏         | 6/256 [01:20<26:16,  6.31s/it]17:39:53 INFO warm-up done at chunk 6 (27.2 s since first chunk)
+17:39:53 WARNING warm-up done at chunk 6: streaming from now on
+  3%|▎         | 7/256 [01:21<18:52,  4.55s/it]  3%|▎         | 8/256 [01:22<14:02,  3.40s/it]  4%|▎         | 9/256 [01:23<10:48,  2.63s/it]  4%|▍         | 10/256 [01:24<08:37,  2.10s/it]  4%|▍         | 11/256 [01:25<07:07,  1.75s/it]  5%|▍         | 12/256 [01:26<06:05,  1.50s/it]  5%|▌         | 13/256 [01:27<05:22,  1.33s/it]  5%|▌         | 14/256 [01:28<04:52,  1.21s/it]  6%|▌         | 15/256 [01:29<04:31,  1.13s/it]  6%|▋         | 16/256 [01:30<04:16,  1.07s/it]17:40:02 INFO CHUNK chunk=15 rollout=0 frames=0/16 kb=- enc_ms=- s_per_chunk=0.936 queue=0 dropped=0 ack_forward=+0.00
+17:41:07 INFO ACK chunk=86 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+ 34%|███▎      | 86/256 [02:36<05:08,  1.82s/it]
+17:41:07 INFO rollout 0 reset by the player
+17:41:07 INFO rollout 1 done; looping (seed 43)
+17:41:21 INFO client 127.0.0.1 disconnected; 233 frames and 12.2 MB sent so far
+17:41:21 INFO CHUNK chunk=99 rollout=1 frames=12/16 kb=47.3 enc_ms=2.00 s_per_chunk=0.988 queue=0 dropped=0 ack_forward=+0.00
+17:42:37 INFO rollout 1 reset by the player
+17:42:37 INFO rollout 2 done; looping (seed 44)
+17:42:51 INFO client 127.0.0.1 disconnected; 470 frames and 24.4 MB sent so far
+17:44:07 INFO rollout 2 reset by the player
+17:44:07 INFO rollout 3 done; looping (seed 45)
+17:44:21 INFO client 127.0.0.1 disconnected; 699 frames and 35.9 MB sent so far
+17:44:21 INFO CHUNK chunk=285 rollout=3 frames=8/16 kb=44.4 enc_ms=1.65 s_per_chunk=0.962 queue=0 dropped=0 ack_forward=+0.00
+17:46:56 INFO CHUNK chunk=446 rollout=3 frames=12/16 kb=50.1 enc_ms=2.16 s_per_chunk=0.962 queue=0 dropped=0 ack_forward=+0.00
+17:46:56 INFO ACK chunk=447 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+17:46:56 INFO rollout 3 reset by the player
+17:46:56 INFO rollout 4 done; looping (seed 46)
+17:47:10 INFO client 127.0.0.1 disconnected; 932 frames and 46.8 MB sent so far
+17:50:17 INFO client 127.0.0.1 connected
+17:50:17 INFO CHUNK chunk=656 rollout=4 frames=4/16 kb=49.3 enc_ms=2.44 s_per_chunk=0.961 queue=0 dropped=0 ack_forward=+0.00
+17:51:01 INFO rollout 5 done; looping (seed 47)
+17:53:29 INFO client 127.0.0.1 connected
+17:53:29 INFO rollout 5 reset by the player
+17:53:29 INFO rollout 6 done; looping (seed 48)
+17:53:43 INFO client 127.0.0.1 disconnected; 1173 frames and 60.1 MB sent so far
+17:56:21 INFO ACK chunk=1036 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+17:56:21 INFO rollout 6 reset by the player
+17:56:21 INFO rollout 7 done; looping (seed 49)
+17:56:31 INFO ACK chunk=1046 seq=None forward=+0.00 strafe=+0.00 yaw=-0.00 onset=none poses
+17:56:36 INFO the client asked to quit
+17:56:36 INFO client 127.0.0.1 disconnected; 1426 frames and 73.8 MB sent so far
+18:00:27 INFO rollout 8 done; looping (seed 50)
+18:01:26 INFO ACK chunk=1353 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+18:01:26 INFO rollout 8 reset by the player
+18:01:26 INFO rollout 9 done; looping (seed 51)
+18:01:40 INFO client 127.0.0.1 disconnected; 1659 frames and 86.0 MB sent so far
+18:03:33 INFO rollout 9 reset by the player
+18:03:33 INFO rollout 10 done; looping (seed 52)
+18:03:46 INFO client 127.0.0.1 disconnected; 1881 frames and 97.7 MB sent so far
+18:06:14 INFO rollout 10 reset by the player
+18:06:14 INFO rollout 11 done; looping (seed 53)
+18:06:27 INFO client 127.0.0.1 disconnected; 2118 frames and 110.3 MB sent so far
+18:09:09 INFO rollout 11 reset by the player
+18:09:09 INFO rollout 12 done; looping (seed 54)
+18:09:22 INFO client 127.0.0.1 disconnected; 2339 frames and 121.9 MB sent so far
+18:11:21 INFO CHUNK chunk=1962 rollout=12 frames=12/16 kb=52.8 enc_ms=1.94 s_per_chunk=0.980 queue=0 dropped=0 ack_forward=+0.00
+18:11:22 INFO rollout 12 reset by the player
+18:11:22 INFO rollout 13 done; looping (seed 55)
+18:11:35 INFO client 127.0.0.1 disconnected; 2572 frames and 134.9 MB sent so far
+18:13:30 INFO CHUNK chunk=2094 rollout=13 frames=4/16 kb=54.0 enc_ms=1.96 s_per_chunk=0.979 queue=0 dropped=0 ack_forward=+0.00
+18:13:31 INFO ACK chunk=2096 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+18:13:31 INFO rollout 13 reset by the player
+18:13:31 INFO rollout 14 done; looping (seed 56)
+18:13:45 INFO client 127.0.0.1 disconnected; 2797 frames and 147.5 MB sent so far
+18:17:12 INFO rollout 14 reset by the player
+18:17:12 INFO rollout 15 done; looping (seed 57)
+18:17:25 INFO client 127.0.0.1 disconnected; 3018 frames and 159.7 MB sent so far
+18:21:25 INFO rollout 16 done; looping (seed 58)
+18:25:38 INFO rollout 17 done; looping (seed 59)

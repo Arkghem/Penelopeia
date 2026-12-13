@@ -79,11 +79,12 @@ def main():
         elif "渲染：" in text:                  # run_turns.sh 里 set -e，渲染器不退出码 0 就走不到分析；看它的汇总行在不在
             need(f"{os.path.basename(log)}：有渲染器的汇总行", "渲染：" in text and "播放：" in text)
 
-    # 3. 推上去的四个文件
+    # 3. 推上去的四个文件：对着 G3 收尾时的提交（2e676c2）核。12 月 14 日 bridge.py 和 wire.py 为了 HELLO 带内参
+    #    又改了，不能拿工作区里的比
     for rel, short in (("bridge/bridge.py", "8079d3c64d04"), ("protocol/wire.py", "108bfb8e2a4a"),
                        ("bridge/apply_engine_patch.sh", "3e0e7847edca"), ("bridge/record_chunks.py", "988fc5ce0794")):
-        with open(os.path.join(ROOT, rel), "rb") as f:
-            digest = hashlib.sha1(f.read()).hexdigest()[:12]
+        blob = subprocess.run(["git", "-C", ROOT, "show", f"2e676c2:{rel}"], capture_output=True, check=True).stdout
+        digest = hashlib.sha1(blob).hexdigest()[:12]
         need(f"{rel} 的 sha1 还是 {short}（文档里写的就是推上去的那一份）", digest == short)
         need(f"RESULTS.md 里有 {rel} 的 sha1", f"`{rel}` `{short}`" in results)
 

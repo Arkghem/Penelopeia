@@ -1,0 +1,54 @@
+{
+  "metrics": "/Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/data/metrics/2026-12-14_C15_frame_pose/turn_l40_on",
+  "dump": "/tmp/c15_turn/l40_on",
+  "beats": 813,
+  "turn": {
+    "rise": 242,
+    "peak": 295,
+    "peak_deg": 40.0,
+    "catchup": 412,
+    "why": null,
+    "turn_deg": 40.0
+  },
+  "pose_delta_deg": {
+    "all": {
+      "n": 751,
+      "p50": 1.42601e-07,
+      "p90": 34.3593,
+      "p95": 40.0,
+      "p99": 40.0,
+      "max": 40.0
+    },
+    "turn": {
+      "n": 171,
+      "p50": 30.7055,
+      "p90": 40.0,
+      "p95": 40.0,
+      "p99": 40.0,
+      "max": 40.0
+    }
+  },
+  "warp": {
+    "applied_max_deg": 25.0,
+    "clamped_beats": 103
+  },
+  "dumped": {
+    "first": 200,
+    "last": 540,
+    "count": 341
+  },
+  "psnr": {
+    "repeat_pairs_finite": 0,
+    "baseline_db": 28.13632966439077,
+    "baseline_pairs": 11,
+    "baseline_min_db": 26.63316963059529,
+    "baseline_max_db": 29.000415118724668,
+    "catchup_db": 19.736377638741935,
+    "drop_db": 8.399952025648837,
+    "verdict": "看图定",
+    "catchup_delta_prev_deg": 2.50971,
+    "turn_uploads_min_db": 14.895432763824425,
+    "sheet": "/tmp/c15_turn/l40_on/catchup_000412.png",
+    "csv": "/tmp/c15_turn/l40_on/psnr.csv"
+  }
+}

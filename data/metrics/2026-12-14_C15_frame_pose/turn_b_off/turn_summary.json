@@ -1,0 +1,54 @@
+{
+  "metrics": "/Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/data/metrics/2026-12-14_C15_frame_pose/turn_b_off",
+  "dump": "/tmp/c15_turn/b_off",
+  "beats": 787,
+  "turn": {
+    "rise": 243,
+    "peak": 269,
+    "peak_deg": 20.0,
+    "catchup": 371,
+    "why": null,
+    "turn_deg": 20.0
+  },
+  "pose_delta_deg": {
+    "all": {
+      "n": 698,
+      "p50": 9.69187e-08,
+      "p90": 20.0,
+      "p95": 20.0,
+      "p99": 20.0,
+      "max": 20.0
+    },
+    "turn": {
+      "n": 129,
+      "p50": 20.0,
+      "p90": 20.0,
+      "p95": 20.0,
+      "p99": 20.0,
+      "max": 20.0
+    }
+  },
+  "warp": {
+    "applied_max_deg": 20.0,
+    "clamped_beats": 0
+  },
+  "dumped": {
+    "first": 200,
+    "last": 420,
+    "count": 221
+  },
+  "psnr": {
+    "repeat_pairs_finite": 0,
+    "baseline_db": 28.299349882591507,
+    "baseline_pairs": 11,
+    "baseline_min_db": 26.706183020832558,
+    "baseline_max_db": 28.83950274854619,
+    "catchup_db": 13.349032796577296,
+    "drop_db": 14.950317086014211,
+    "verdict": "不合规",
+    "catchup_delta_prev_deg": 10.4428,
+    "turn_uploads_min_db": 11.990546251275001,
+    "sheet": "/tmp/c15_turn/b_off/catchup_000371.png",
+    "csv": "/tmp/c15_turn/b_off/psnr.csv"
+  }
+}
