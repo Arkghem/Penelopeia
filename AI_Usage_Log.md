@@ -242,3 +242,10 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 - 文档：`data/metrics/2026-12-13_C3_game/`（`RESULTS.md`、核对脚本、两个运行脚本、诊断和它的输出、九遍的原始输出和 CSV、两遍测试的输出、五张截图）；`data/metrics/SCHEMA.md` 第 4 节；`AGENTS.md`；`README.md`；报告草稿第 5 节；路线图；`docs/游戏提案.md`；`JOURNAL.md`；本记录。
 - 本人在这一段里做的：说了不用管电池。提案第三版、它的默认值、“在画面里”这条新读法、信标的底面高度，都等本人过目；有窗口时真人玩还没有试过。其余待补。
 - 同一条会话的第四段（补 C1 的冒烟）：机器空着的时候 AI 助手把 C1 的冒烟整套在最新构建上重跑了一遍（11 遍都是 60.0 帧/秒，两个运行时上验证层 0 条），记进 `data/metrics/2026-12-13_C1_foreground/RESULTS.md` 的第四批和 `smoke_latest/`，`beacon_positions.py` 加了目录参数，核对脚本加了第四批（拦住了一处 AI 助手抄错的数；变异测试里漏了正文里的构建号那一条，补上了）。
+- 同一条会话的第五段（G3 以前的两个工具）：AI 助手给渲染器加了逐拍留图 `--dump-beats 起:止:目录`（`renderer/src/render/BeatDump.{h,cpp}`：每个帧槽一份读回缓冲，4 个后台线程写 PNG 和 `beats.csv`），写了转向的分析脚本 `data/metrics/2026-12-15_G3/analyze_turn.py`（要 numpy 和 Pillow，带自检），G3 清单第 6 步的命令和判法跟着改了。测试：`penelopeia_beatdump_test`、`penelopeia_foreground_test` 第 7 项、`mock/test_dump_beats.py` 进了 ctest（14 个），Python 69 条。
+- 结果（构建 `802e592`，`data/metrics/2026-12-13_dump_beats/RESULTS.md`）：带不带留图交替各四遍，`fps_mean` 都是 59.97 到 60.02，留图那一段里没有欠载、0 次等到上限；湖的回放当分析脚本的阴性对照，判出不合规（接上那一拍 16.50 对基线 33.87 分贝，低 17.38）。这是工具的核对，不是真模型的数据。
+- AI 助手做的核对：`RESULTS.md` 配 `check_numbers.py`（表拿 `ab_summary.py` 现算一遍逐字比，正文里的数对着原始输出核，提交前 MISSING: 0，十四处故意的错拦住了十三处，漏的是纯文字的改动）；拼图 1:1 看过；全量测试在 `802e592` 上重跑。
+- AI 助手在这一段里自己出的错和纠正：拍号的条件写松了（第一个神经帧还在画面上的那几拍都算第 0 拍），端到端测试拦住了；写盘先做成一个线程，拿 40 拍的对照下“不拖慢”的结论，看到每张 PNG 38 毫秒才回头查，换成 G3 的 221 拍并改成 4 个线程；自检的合成材料把重投影做了两次；核对脚本第一稿有一处语法错。
+- 给本人学习写的三点记在 `JOURNAL.md`：基线为什么只取换了神经帧的对、ACK 回显的位姿为什么不能当“模型跟上了”的证据；读回为什么要按帧槽分开；PNG 为什么压得慢。
+- 文档：`data/metrics/2026-12-13_dump_beats/`；`data/metrics/2026-12-15_G3/analyze_turn.py`；`data/metrics/SCHEMA.md` 第 5 节；`docs/sessions/G3-位姿与稳定.md`；`AGENTS.md`；`README.md`；路线图的 G3 一行；`JOURNAL.md`；本记录。
+- 本人在这一段里做的：同时在用这台机器（没有开游戏），对照是两边交替着跑的。提案第三版和它的默认值等本人过目。其余待补。

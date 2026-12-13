@@ -100,7 +100,23 @@ B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列�
 | `home_distance` | 离落点多远，u |
 | `b<N>_distance`、`b<N>_bearing_deg`、`b<N>_alpha`、`b<N>_fixed` | 每个信标四列，`N` 从 0 数（甲、乙、丙）：水平距离；相对视线的方位差（右为正）；透明度；定位了没有 |
 
-## 5. 命名和约定
+## 5. `beats.csv`：逐拍留图的索引
+
+渲染器的 `--dump-beats 起:止:目录` 写在留图的目录里，每留一拍一行，按拍号排（`renderer/src/render/BeatDump.h`）。同目录的 `beat_NNNNNN.png` 是那一拍上屏的画面（含前景和 HUD，如果开着），8 位 RGBA，窗口多大就多大。
+
+| 列 | 说明 |
+|---|---|
+| `beat` | 拍号：从上屏第一个神经帧的那一拍数起，那一拍是 0。`client_frames.csv` 的第 N 行就是第 N 拍 |
+| `t_submit_ns` | 这一拍的时刻，和 `client_frames.csv` 的 `t_submit_ns` 是同一个数，拿它把两份对上 |
+| `chunk`、`idx` | 画面上是哪个神经帧 |
+| `upload` | 1 表示这一拍换了神经帧 |
+| `pose_delta_deg` | 上屏的这一帧的位姿到玩家此刻相机的转角，同 `client_frames.csv`；位姿未知时留空 |
+| `warp_applied_deg` | 这一拍重投影转了多少度；没重投影是 0 |
+| `file` | 图的文件名 |
+
+留图的拍不量 GPU 的时间，`client_frames.csv` 里那几拍的 `gpu_*` 留空。G3 起用（`docs/sessions/G3-位姿与稳定.md` 第 6 步），分析的脚本是 `data/metrics/2026-12-15_G3/analyze_turn.py`。
+
+## 6. 命名和约定
 
 - 时间单位：纳秒的列以 `_ns` 结尾，毫秒的列以 `_ms` 结尾，秒的列以 `_s` 结尾。
 - 来自云端的时间戳带 `_srv`，来自 Mac 的不带。

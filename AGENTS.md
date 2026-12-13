@@ -17,6 +17,7 @@
 - 代码从 12 月 7 日开始建立，目前已有协议、假桥接、录制脚本、完整的 A4 渲染器骨架（窗口/离屏、协议编解码、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、Dear ImGui HUD 与输入叠层、三份 CSV 指标）、客户端相机（`renderer/src/camera/`）和桥接 v0（`bridge/bridge.py`）。桥接的暂停和按缓冲深度节流还没有，旁路也没有。
 - 前景层（C1，12 月 13 日做完，功能核对）：合成通道在神经背景之后画三维的信标，带一张深度图（`renderer/src/render/Foreground.{h,cpp}`、`DepthTarget.{h,cpp}`），`--beacon x,y,z` 给位置，可以给多次；给了合成通道才带深度附件，不给和加前景以前是同一条路。信标按针孔模型投影，内参和重投影是同一份；这一拍重投影了就按玩家此刻的相机投影（`cam::foregroundCamera`），没重投影就按上屏那一帧的朝向。深度只在信标之间起作用，不做地形遮挡。GPU 测试 `penelopeia_foreground_test` 19 项在 MoltenVK 和 KosmicKrisp 上输出逐字相同：轮廓对解析的凸包差 1 个像素（17182 对 17183），和重投影后的背景对齐差 0 个，验证层 0 条。对着假桥接离屏跑（`data/metrics/2026-12-13_C1_foreground/run_smoke.sh`）：最终构建 11 遍都是离屏、退出码 0，带验证层的 4 遍 0 条，其中不带信标那条路（没有深度附件）在两个运行时上都干净；回放 `g1_lake` 的两张截图里信标的位置对按那一拍转角手算的投影，差 0.6 像素以内。ctest 10 个、Python 测试 62 条全过。节拍：最终构建在机器空着时跑了七遍（后台脚本等机器空下来自动跑的，19:11 到 19:12），带信标和不带信标交替各三遍，都是 60.0 帧/秒、测试卡上的欠载各 1 次，带不带信标一样；同一套的后四遍（带验证层的不带信标、回放）赶上游戏重新开起来被压低，没跑成；晚上在更新的构建上（C3 的代码进来以后）机器空着补跑了（`smoke_latest/`），11 遍都是 60.0 帧/秒，两个运行时上带验证层的不带信标各 0 条，回放两遍欠载 0。另有一批是在本人玩游戏时跑的（节拍 18 到 19 帧/秒，只记功能上的结果）；改动到一半时的构建在 60.0 帧/秒下的那一批只留下会话 CSV。数据在 `data/metrics/2026-12-13_C1_foreground/RESULTS.md`。**没有量的**：C1 当时的构建在机器空着时的那四遍（在更新的构建上补跑了）；前景在 GPU 上的开销（到目标机器上比带不带信标）；真模型出的帧和信标对不对得上（G3）；每个场景里信标的底面放在哪个高度（C3 起由 `--ground` 给，默认 3 u，是占位）；走动时的视差。
 - 游戏（C3，12 月 13 日做完，提案第三版的第一档）：对着假桥接能玩完一局。游戏状态是 `renderer/src/game/Game.{h,cpp}`（纯 C++，规则里的数都在 `game::Rules` 里）；`--game` 时主循环把位置、视线、画面此刻的朝向、F 和时刻交给它，前景按它的状态画信标，HUD 右上角的仪器面板（`Hud::drawGamePanel`：状态和计时、朝向条加指回落点的点、信号计、轨迹图、定位提示）读它的数。开局在这一轮生成的第一个神经帧上屏时；按 R 和引擎自己重开一轮都换新的一局。**“在画面里”按画面此刻的朝向判**（`game::View` 的 `viewForward`），不按玩家此刻的视线：画面比视线慢，刚转过头时信标还没画进画面。`--autoplay` 是脚本的玩家（照真值走），`--script-reset 秒` 离屏时替按 R，`--seed` 固定布局，`--ground` 是信标的底面离相机多远，`--time-limit` 覆盖限时，`--instruments-only` 只画仪器面板（按 H 只收起调试面板，仪器留着）。记录是 `game_session.csv`（`data/metrics/SCHEMA.md` 第 4 节）。数据在 `data/metrics/2026-12-13_C3_game/RESULTS.md`（构建 `3905910`，机器空着）：种子 1 的脚本通关 44.6 秒、146.3 u（甲、乙、丙依次在 4.9、16.9、35.8 秒定位）；脚本玩到限时和站着不动两种都输；替按 R 开 2 局、假桥接每 361 帧重开一轮时 52 秒开 3 局，种子都不同；九遍的 `fps_mean` 在 59.92 到 60.02 之间；MoltenVK 和 KosmicKrisp 上带验证层都是 0 条。单元测试 12903 项；端到端的 `mock/test_game_play.py`（赢、超时、按 R、引擎重开四条，要显卡，约 95 秒）进了 ctest 的 `game_play`；ctest 12 个、Python 62 条全过（当晚才发现 ctest 里的 `camera_cpp` 一直是跳过的，修在 `4c077a7`，见命令那一节的“ctest 和 Python”）。**转向时画面比视线慢**：脚本的通关里上屏的帧到玩家相机的转角最大 79.82 度（回放），重投影一拍只盖 15 度，这是“按画面的朝向判”的依据；真模型上的分布等 G3。**节拍器的发现**（没有改，是 B3 的事，`run_pacer_diag.sh` 和 `pacer_depth.txt`）：假桥接的帧成簇到，16 帧在 0.38 秒内到齐、之后空 0.63 秒，跨过空档要 10 帧以上；起步以后缓冲不停在目标深度上，引擎重开一轮以后最高只到 9 帧（目标 12），每一秒都见底一次，撑约 20 秒欠载一次才回到目标；回放上七遍都是 0 欠载。**没有验证的**：真模型上的一局（G3、G4）；有窗口时真人玩（我只跑过离屏，键盘的 F 和 R 走的是同一段代码）；限时的默认值（脚本照真值走、按住 Shift 用了 44.6 秒，人靠信号计找、不按 Shift 要慢得多）。
+- **G3 以前的两个工具（12 月 13 日晚上）：渲染器的 `--dump-beats 起:止:目录`（提交 `b06c910`、`802e592`）和转向的分析脚本 `data/metrics/2026-12-15_G3/analyze_turn.py`。** 留图：把一段拍逐拍读回，4 个后台线程写 PNG 和 `beats.csv`（拍号、这一拍的 `t_submit_ns`、画面上的神经帧、重投影），拍号从上屏第一个神经帧的那一拍数起，隐含 `--headless`，配 `--no-hud`。核对在 `data/metrics/2026-12-13_dump_beats/RESULTS.md`：带不带留图交替各四遍（照 G3 第 6 步的命令留第 200 到 420 拍），`fps_mean` 都是 59.97 到 60.02，留图那一段里没有欠载，0 次等到上限；压一张 832x464 的真帧要 38 毫秒（stb 自带的 zlib），一个线程追不上 60 拍每秒，所以是 4 个线程。分析脚本找转向那一段、报 `pose_delta_deg` 的分位数、算接上那一拍对前一拍的 PSNR 并按清单的门槛判定；拿 `g1_lake` 的回放当阴性对照（画面不随位姿转）：16.50 对 33.87 分贝，低 17.38 分贝，判不合规。**没有量的**：真模型上的（G3）；窗口比 832x464 大时的 PNG 时间；4 个写盘线程在目标机器上对引擎的影响（G4 起两边在同一台机器上）。
 - 引擎补丁 `rollout_stream` 和 R1（12 月 12 日，本人说“那就4分试试”，并指定用旧的单卡实例）：本项目唯一一处改引擎源码，在 `bridge/engine_patches/rollout_stream.patch`，`LINGBOT_ROLLOUT_STREAM=1` 打开，默认关。打开时 `generate()` 按 chunk 分配，一轮可以开到位置编码表的上限（1024 个隐帧，4093 帧，4 分 16 秒）。实测：256 个 chunk、4093 帧，没有报错；写帧时整张卡的显存在第 1 到 254 个 chunk 上全是 19719 MB，PyTorch 的分配峰值 14999 MB；每个 chunk 的生成时间 0.60 到 0.65 秒。原样的引擎在 4093 帧时第一个 chunk 之前就爆显存。真编码器上锚取 31 个隐帧时交给模型的条件和原版逐位相同。直走 4 分钟：画质不塌，但构图冻住（从树下走过去，第 64 秒起同一棵树又回到原位）、饱和度上升、有成块的彩色条纹闪现。数据在 `data/metrics/2026-12-12_R1_rollout_length/RESULTS.md`，清单在 `docs/sessions/R1-一轮的长度.md`。没有量的两件都排在 G3：转向时 4 分钟的表现，补丁开着加桥接的组合（R1 走的是录制脚本）。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上：关机不清空（12 月 11 日实测，关了三天重开，环境、权重和 `~/g1` 都在，不用重装；停机期间磁盘多半照旧计费），释放才清空。清空了就重装，按 G1 清单第 3 步，约 50 分钟。
 - 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
@@ -38,7 +39,7 @@
 在仓库根目录执行。`mock/`、`bridge/`、`protocol/` 的 Python 只用标准库，不需要装任何东西；`train/` 另外要 torch、numpy、Pillow、OpenCV、scipy，本机的 Python 3.12 和 pod 上引擎的 venv 里都有。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线和整局游戏的测试，66 条，约 2 分半；其中整局游戏的四条（test_game_play.py）要显卡和构建好的渲染器，各要十几到五十秒，其余 62 条不用 GPU
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线整局游戏和逐拍留图的测试，69 条，约 2 分半；其中整局游戏的四条（test_game_play.py）和逐拍留图的三条（test_dump_beats.py）要显卡和构建好的渲染器，各要几秒到五十秒，其余 62 条不用 GPU
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -96,7 +97,7 @@ ssh penelopeia-pod 'pkill -TERM -f "[b]ridge.py"'   # 停桥接：它收尾并�
 /opt/homebrew/bin/cmake --build renderer/build
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -UPython3_EXECUTABLE     # 换了 Python 或者 PATH 变了：清掉缓存里选的解释器，让它重挑（见下面“ctest 和 Python”）
 PKG_CONFIG_PATH=/opt/homebrew/opt/libjpeg-turbo/lib/pkgconfig /opt/homebrew/bin/cmake -S renderer -B /tmp/pj_pkgconfig -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE   # 单独试 libjpeg-turbo 走 pkg-config 的那条路（Linux 的包没有 CMake 配置时用的就是它）；配完编一个目标就够，比如 --target penelopeia_decoder_test
-/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 12 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder、gpu_timer、warp、foreground、game、game_play（整局游戏端到端，约 95 秒）
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 14 个测试：wire_cpp、net_cpp、camera_cpp、pacer、framebuffer、camera、decoder、gpu_timer、warp、foreground、game、game_play（整局游戏端到端，约 95 秒）、beatdump、dump_beats（逐拍留图端到端，约 12 秒）
 renderer/build/penelopeia_gpu_timer_test        # 校准时间戳并量 Composer 的通道，要显卡，带“[量]”的行是数；KosmicKrisp 上自己跳过。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_warp_test              # 重投影通道的 GPU 逐像素测试，要显卡；开验证层也是加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
@@ -118,6 +119,20 @@ renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --no-war
 renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --script-look-delay 3 --headless --duration-s 8  # 稳态：流的第一个 chunk 过去以后再转，转向的第一拍画面就跟上
 renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --no-hud --window 1664x928 --until-frame 25 --screenshot /tmp/warp.png     # 截图停在上屏的第 25 个神经帧上，不带 HUD，用来量位移
 bash data/metrics/2026-12-10_B4_reproject/run.sh     # 整套实测：八个场景加四张截图，约 4 分钟；每个场景核对节拍，产物写回这个目录
+```
+
+逐拍留图（G3 的第 6 步）和转向的分析。留图要配 `--no-hud`；目录里已经有留图就报错，重跑换一个目录：
+
+```bash
+renderer/build/penelopeia_renderer --port 9000 --poses --buffer-ms 750 --headless --script-look 20 --script-look-delay 4 --warp-max-deg 25 --duration-s 14 --no-hud --dump-beats 200:420:/tmp/turn_a --metrics-dir /tmp/turn_a_m     # 第 200 到 420 拍逐拍存成 PNG，外加 beats.csv；退出时打一行“留图：”的汇总
+python3 data/metrics/2026-12-15_G3/analyze_turn.py /tmp/turn_a_m --dump /tmp/turn_a --sheet     # 转向那一段：pose_delta_deg 的分位数、接上那一拍的 PSNR 和判定、拼图（要 numpy 和 Pillow）；--selftest 是自检
+bash data/metrics/2026-12-13_dump_beats/run_control.sh     # 分析脚本的阴性对照：湖的回放上走一遍 G3 第 6 步，应判“不合规”，约 20 秒
+bash data/metrics/2026-12-13_dump_beats/run_ab.sh          # 留图拖不拖慢节拍：带不带 --dump-beats 交替各四遍，约 4 分钟；python3 同目录的 ab_summary.py ab 汇总
+```
+
+前景层（C1）的测试和冒烟：
+
+```bash
 renderer/build/penelopeia_foreground_test              # 前景的 GPU 逐像素测试，要显卡；开验证层同上，PENELOPEIA_FG_DUMP=目录 把几张图留成 PNG
 renderer/build/penelopeia_renderer --port 9000 --poses --script-look 10 --script-look-delay 2 --beacon -8,0,25 --beacon 10,0,40 --beacon 0,0,60 --headless --duration-s 8 --screenshot /tmp/fg.png     # 前景：三根信标叠在画面上，转向的那一拍按重投影后的相机投影
 ```
@@ -189,7 +204,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 | `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh`、引擎补丁 `engine_patches/rollout_stream.patch`（本项目唯一一处改引擎源码）、按 sha1 打补丁的 `apply_engine_patch.sh`、在真编码器上检查补丁前提的 `rollout_stream_check.py` |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
-| `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）；前景 `render/Foreground`（三维的信标，按重投影后的位姿投影）和 `render/DepthTarget`（每个帧槽一张深度图）。游戏 `game/Game.{h,cpp}`（C3，12 月 13 日：信标的布局、信号、显形、定位、计时、胜负、轨迹，不依赖 Vulkan，配 `penelopeia_game_test`）；主循环 `--game` 时驱动它，HUD 的仪器面板 `Hud::drawGamePanel` 读它的数，`--autoplay` 是脚本的玩家，退出时写 `game_session.csv`。规划的（12 月 13 日，提案第三版，还没有代码）：后处理。平移的重投影是可选项 |
+| `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、节拍器、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（按键和鼠标变成轨迹、切出每个 chunk 的位姿、引擎相机的记录），纯数学不开窗口；重投影只做旋转（`camera/Reproject` 的数学、`render/WarpTarget` 的中间图、`Composer` 的 warp 通道）；前景 `render/Foreground`（三维的信标，按重投影后的位姿投影）和 `render/DepthTarget`（每个帧槽一张深度图）。游戏 `game/Game.{h,cpp}`（C3，12 月 13 日：信标的布局、信号、显形、定位、计时、胜负、轨迹，不依赖 Vulkan，配 `penelopeia_game_test`）；主循环 `--game` 时驱动它，HUD 的仪器面板 `Hud::drawGamePanel` 读它的数，`--autoplay` 是脚本的玩家，退出时写 `game_session.csv`。逐拍留图 `render/BeatDump`（G3 的第 6 步：`--dump-beats`，每个帧槽一份读回缓冲，4 个后台线程写 PNG 和 `beats.csv`）。规划的（12 月 13 日，提案第三版，还没有代码）：后处理。平移的重投影是可选项 |
 | `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | 可选项，还没有代码：单目深度（平移的重投影、信标被地形挡住；12 月 13 日定，排在玩法之后）、RIFE 插值。玩法不用感知模型：第二版起不用 CLIP 判定，第三版（12 月 13 日）起也不用深度条件；深度估计的伪标签只在 D1 的训练里做 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍）、`test_rollout_stream.py`（引擎补丁的逐位对拍，在子进程里拿小模型跑打过和没打补丁的引擎）、`test_game_play.py`（整局游戏的端到端：渲染器离屏、脚本的玩家，对着假桥接把赢、超时、按 R、引擎重开各跑一遍，读 `game_session.csv`；要显卡） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
@@ -220,6 +235,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 - **量旋转的转角用四元数，不用矩阵的迹。** 帧的位姿是 float32 的相对位姿乘出来的，矩阵元带 10⁻⁷ 的噪声。迹的公式 (tr − 1)/2 = cos θ 对噪声是二阶的，会算出 0.01 到 0.03 度的假转角，压在重投影 0.01 度的门槛上（12 月 11 日实测踩到：转向结束以后每拍白重投影一次）。`cam::rotationDeg` 用归一四元数的 2·atan2(|v|, w)，对噪声是一阶的；交给着色器的旋转也先归一（`cam::reproject` 里做了）。
 - **连上以后的第一个 chunk 没有位姿。** 它在客户端发出第一条带位姿的 CONTROL 之前就开始生成了，ACK 无从回显，`EngineTrack` 把它记成位姿未知，它的帧不能重投影。离屏量“转向到画面跟上”要用 `--script-look-delay` 把转向推到第一个 chunk 之后。之后每轮重开的首 chunk 回显单位位姿，不受影响。
 - **截图按帧号停，不按时钟。** `--until-frame N` 用节拍器的计数；`--duration-s` 停在哪一帧上随机器状态变（主循环起点到第一个帧上屏的间隔不是常数），机器空着时碰巧稳定，不能依赖。
+- **逐拍留图的读回按帧槽分开，拍号从上屏第一个神经帧的那一拍数起。** `--dump-beats 起:止:目录`（`render/BeatDump.h`）把第“起”到第“止”拍读回：每个帧槽一份读回缓冲（`OffscreenTarget::beatReadback`），两拍同时在飞时各写各的，第 N 拍留的图到第 N + 帧槽数 那一拍开头（那一槽的 fence 又等过了）才读得回来；截图用的那份缓冲是另一块。读回的像素交给 4 个后台线程写 PNG（stb 自带的 zlib 压一张 832x464 的真帧要 38 毫秒，一个线程追不上 60 拍每秒），攒到 64 张主循环才等，汇总里记等过的次数。留图的拍不量 GPU 的时间。`beats.csv` 记每一拍的 `t_submit_ns`，和 `client_frames.csv` 的同一列对得上（那份 CSV 的第 N 行就是第 N 拍）。目录里已经有留图就报错。要配 `--no-hud`：HUD 每拍都在变，带着它的 PSNR 量的是 HUD。
 - **接入引擎只用钩子，不改引擎源码。** 已核实的钩子是 `pipe.pose_provider`、`pipe.frame_sink`、`pipe.chunk_gate`、`src.throttle`。重开靠位姿提供器抛出 `RolloutReset`。写桥接前先读引擎里的 `lingbot/play/live.py`、`control.py`、`window.py` 和 `lingbot/cli.py`。`bridge/record_chunks.py` 是照着 `cli.py` 的 play 分支搭的，`bridge/bridge.py` 的 `build_source()` 是同样接法的 v0。细节见路线图文档第 7 节。**唯一的例外是 `bridge/engine_patches/rollout_stream.patch`**（12 月 12 日本人说“那就4分试试”）：`generate()` 开头为整轮分配的四样东西随长度涨，原样的引擎开不到 4 分 16 秒；补丁把它们改成按 chunk 分配，环境变量 `LINGBOT_ROLLOUT_STREAM=1` 打开，默认关，关着时和没打补丁的引擎逐位相同（`mock/test_rollout_stream.py`）。补丁只以 diff 的形式进仓库；再改引擎也照这个办法：存成 diff，在 `apply_engine_patch.sh` 里登记 sha1，配逐位对拍，提交信息里写明。重取引擎文件会把它冲掉，重取以后重新打。
 - **引擎补丁的两个前提是在真编码器上量出来的，换了权重或编码器要重量**（`bridge/rollout_stream_check.py`）：黑帧的隐码从第 29 个隐帧起逐位不变，所以锚取 31（`LINGBOT_ROLLOUT_STREAM_ANCHOR`）；短的那段的前几帧和整轮编码逐位相同。锚不够长时补丁自己报错，不生成。
 - **引擎同一个种子不是逐位可重复的。** 原样跑两遍，第一个 chunk 就只有 34 dB，没有一帧相同（R1）。比较“改了什么”对画面的影响时，同种子的两遍不够，要有噪声底；逐位的保证靠 CPU 上的对拍。
@@ -280,6 +296,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 - **优先级**：性能优化第一，和传统实时渲染的适配第二，玩法只求满足评分要求。进度落后时按路线图文档第 10 节的顺序砍需求。
 - **完成的定义**见路线图文档第 11 节，其中包括更新 `AI_Usage_Log.md`。
 - **每天更新 `JOURNAL.md`。** 每次会话结束前，把当天做的工作、验证结果、发现的问题、阻塞和风险记入当天的小节（格式见文件内已有条目）。没有专门的站会也要记，哪怕是环境核对这类事。
+- **工具自检要按它将被使用的规模跑一遍（12 月 13 日的教训）。** 逐拍留图先拿 8 秒、留 40 拍的对照量过，0 次等到上限，差点就此下结论；40 拍根本攒不满 64 张的队列，换成 G3 要留的 221 拍，一个写盘线程追不上 60 拍每秒，主循环就会被拖住。看到“每张 PNG 38 毫秒”才回头查，改成 4 个线程，对照换成 G3 的那段。
 
 ## 与用户协作
 

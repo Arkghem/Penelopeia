@@ -115,6 +115,7 @@ LingBot-World 2.0 是动作条件的世界模型：给它一段文本、一张�
 | 重投影要盖多久 | 稳态下转 10°：转向的第一拍画面跟上；转到之后 1.65 秒，带新位姿的帧才上屏 | 同上 | [B4](data/metrics/2026-12-10_B4_reproject/RESULTS.md) |
 | 前景画得对不对 | 三维的信标对解析的投影逐像素比：轮廓和凸包差 1 个像素（17182 对 17183）；和重投影后的背景对齐，差 0 个像素 | Mac（Apple M5），MoltenVK 和 KosmicKrisp 上输出相同 | [C1](data/metrics/2026-12-13_C1_foreground/RESULTS.md) |
 | 整局游戏能不能走通 | 脚本的玩家对着假桥接：赢的一局 44.6 秒、146.3 u，三次定位都在离信标 4 u 以内；限时到了判输；按 R 和引擎重开一轮都换新的一局。九遍的帧率 59.92 到 60.02，两个运行时上验证层 0 条 | Mac（Apple M5），假桥接的测试卡和回放的真帧 | [C3](data/metrics/2026-12-13_C3_game/RESULTS.md) |
+| 逐拍留图拖不拖慢节拍 | 照 G3 第 6 步的命令留 221 拍，带不带留图交替各四遍：`fps_mean` 都是 59.97 到 60.02，留图那一段里没有欠载。分析脚本在回放上（画面不随位姿转）判出不合规：接上那一拍 16.50 分贝，基线 33.87，低 17.38 | Mac（Apple M5），假桥接的测试卡和回放的真帧 | [留图和分析](data/metrics/2026-12-13_dump_beats/RESULTS.md) |
 | 重开以后缓冲回不到目标深度 | 帧成簇到：16 帧在 0.38 秒内到齐，之后空 0.63 秒。起步以后缓冲最低 2 帧、最高 13 帧；引擎重开一轮以后最高只到 9 帧（目标 12），每一秒见底一次，撑约 20 秒欠载一次才回到目标。是诊断，不是正式的测量；还没有改 | Mac（Apple M5），假桥接的测试卡 | [C3](data/metrics/2026-12-13_C3_game/RESULTS.md) |
 
 这些是开发期的数。最终会在一台 RTX 5090 的 Linux 机器上重测，桥接和渲染器在同一台机器上走回环，链路里没有网络这一段。
@@ -136,8 +137,8 @@ brew install cmake ninja glfw glm jpeg-turbo
 ```bash
 cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build renderer/build
-ctest --test-dir renderer/build --output-on-failure   # 12 个，其中 GPU 时间戳、重投影、前景三个和整局游戏（约 95 秒）要显卡
-python3 -m unittest discover -s mock -v               # 66 条：协议、假桥接、桥接、相机对拍、引擎补丁；整局游戏的四条要显卡，全套约 2 分半
+ctest --test-dir renderer/build --output-on-failure   # 14 个，其中 GPU 时间戳、重投影、前景、整局游戏（约 95 秒）和逐拍留图（约 12 秒）要显卡
+python3 -m unittest discover -s mock -v               # 69 条：协议、假桥接、桥接、相机对拍、引擎补丁；整局游戏的四条和逐拍留图的三条要显卡，全套约 2 分半
 ```
 
 ctest 里对拍引擎的那一条（`camera_cpp`）要 numpy 和引擎的源码。配置时 CMake 会在 PATH 上找一个办得到的 Python；办不到就不注册它，配置时有一句警告。构建缓存里以前选过别的解释器的话，配置时加 `-UPython3_EXECUTABLE` 让它重挑。
@@ -166,6 +167,7 @@ python3 mock/mock_bridge.py --port 9000 --replay data/recordings/<名字> --repl
 python3 mock/mock_bridge.py --port 9000
 renderer/build/penelopeia_renderer --port 9000 --game --buffer-ms 750    # WASD 和鼠标，F 定位，R 新的一局，H 收起调试面板
 renderer/build/penelopeia_renderer --port 9000 --game --seed 1 --autoplay --headless --metrics-dir /tmp/win --screenshot /tmp/win.png --duration-s 170    # 不开窗口，脚本替玩家把一局跑完
+renderer/build/penelopeia_renderer --port 9000 --poses --headless --script-look 20 --script-look-delay 4 --warp-max-deg 25 --duration-s 14 --no-hud --dump-beats 200:420:/tmp/turn_a --metrics-dir /tmp/turn_a_m    # 逐拍留图（转向那一段），再用 data/metrics/2026-12-15_G3/analyze_turn.py 分析
 ```
 
 引擎自带一个 CPU 假模型，桥接的接线可以对它检查，不需要 GPU。要先取到引擎的源码，本机的 Python 里要有 torch。它只用来查接线，节奏和画面都不代表真模型：
