@@ -556,6 +556,44 @@ int main() {
               "视野：不给画面的朝向，按视线算");
     }
 
+    // ---- 11. 望远镜远距显形、信号趋势与定位脉冲 ----
+    {
+        game::Game g(7, kOne);                              // 信标在 (0, 30)
+        g.start(at(0, 0, 0), 100.0);
+        // 距离 28 u：裸眼（20 u）不可见；望远镜开镜且对准（< 22°）时在 32 u 内隐约显形，偏出 22° 不可见
+        const game::Observation& naked = g.update(at(0, 2, 0), { false, false }, 100.0);
+        CHECK(near(naked.beacons[0].alpha, 0.0), "28 u 裸眼不可见");
+        const game::Observation& scoped = g.update(at(0, 2, 0), { false, true }, 100.05);
+        CHECK(near(scoped.beacons[0].alpha, 0.5), "28 u 开望远镜且对准：alpha=(32-28)/8=0.5");
+        const game::Observation& offAxis = g.update(at(0, 2, 30.0), { false, true }, 100.10);
+        CHECK(near(offAxis.beacons[0].alpha, 0.0), "28 u 开望远镜但偏出 22° 锥角：仍不可见");
+
+        // 信号趋势：向信标走 0.5 s（走 2 u）应报 +1；背离走 0.5 s 应报 -1
+        for (int i = 1; i <= 10; ++i) {
+            g.update(at(0, 2.0 + i * 0.2, 0), {}, 100.10 + i * 0.05);
+        }
+        CHECK(g.observation().signalTrend == 1, "朝信标走：信号趋势为 +1（逼近）");
+        for (int i = 1; i <= 15; ++i) {
+            g.update(at(0, 4.0 - i * 0.2, 0), {}, 100.60 + i * 0.05);
+        }
+        CHECK(g.observation().signalTrend == -1, "远离信标走：信号趋势为 -1（远离）");
+
+        // 定位提示距离与定位脉冲年龄
+        const game::Observation& nearB = g.update(at(0, 27.5, 0), { false }, 102.0);
+        CHECK(nearB.fixPrompt && near(nearB.nearestPromptDist, 2.5) && nearB.fixPulseAge < 0.0,
+              "可定位时给出最近可定位信标的距离，未定位前脉冲年龄 < 0");
+        const game::Observation& fixed = g.update(at(0, 27.5, 0), { true }, 102.5);
+        CHECK(fixed.beacons[0].fixed && near(fixed.fixPulseAge, 0.0) && fixed.signalTrend == 0,
+              "定位瞬间 fixPulseAge=0，信号趋势清零");
+        const game::Observation& later = g.update(at(0, 27.5, 0), { false }, 102.9);
+        CHECK(near(later.fixPulseAge, 0.4), "定位后 0.4 秒 fixPulseAge=0.4（驱动 C2 扫描波）");
+        const game::Observation& won = g.update(at(0, 0, 0), { false }, 103.5);
+        CHECK(won.phase == game::Phase::Won && near(won.winPulseAge, 0.0), "交图胜利瞬间 winPulseAge=0");
+        const game::Observation& wonAfter = g.update(at(0, 0, 0), { false }, 104.2);
+        CHECK(near(wonAfter.winPulseAge, 0.7) && near(wonAfter.fixPulseAge, 1.7),
+              "胜利后脉冲年龄继续走，供后处理动画收尾");
+    }
+
     if (g_failures == 0) {
         std::printf("[PASS] game: %d checks\n", g_checks);
     } else {

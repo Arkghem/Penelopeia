@@ -435,6 +435,35 @@ int main(int argc, char** argv) {
         t += kNsPerSecond;
         stalled.update(t, keys::kW, 0.0f, 0.0f);
         CHECK(stalled.position().z > 0.0 && stalled.position().z < 0.2, "卡住一秒以后的一拍不猛冲");
+
+        // C13 贴地走：俯仰 ±45° 下按 W/A/S/D/Q/E，高度 y 恒为 0，水平步速不受俯仰衰减
+        cam::Config groundCfg;
+        groundCfg.groundLock = true;
+        cam::ClientCamera grounded(groundCfg);
+        t = kStartNs;
+        grounded.update(t, 0, 0, 0);
+        for (int i = 0; i < 60; ++i) {      // 低头 45°
+            t += kTickNs;
+            grounded.update(t, keys::kUp, 0.0f, 0.0f);
+        }
+        CHECK(near(grounded.look().pitchDeg, 45.0, kLoose), "贴地走：先低头 45°");
+        for (int i = 0; i < 60; ++i) {      // 低头同时按 W + E + Q
+            t += kTickNs;
+            grounded.update(t, keys::kW | keys::kE, 0.0f, 0.0f);
+        }
+        CHECK(near(grounded.position().y, 0.0, 1e-12), "贴地走：低头按 W+E 时高度 y 恒为 0");
+        CHECK(near(grounded.position().z, forward.camera.position().z, 1e-6),
+              "贴地走：低头 45° 往前走，水平位移和平视按 W 相同");
+        for (int i = 0; i < 120; ++i) {     // 抬头到 -45° 再按 W + D + Q
+            t += kTickNs;
+            grounded.update(t, keys::kDown, 0.0f, 0.0f);
+        }
+        for (int i = 0; i < 60; ++i) {
+            t += kTickNs;
+            grounded.update(t, keys::kW | keys::kD | keys::kQ, 0.0f, 0.0f);
+        }
+        CHECK(near(grounded.position().y, 0.0, 1e-12) && grounded.position().x > 0.5,
+              "贴地走：抬头 45° 斜走加按 Q，高度 y 依然恒为 0");
     }
 
     // ---- 3. 转向 ----

@@ -57,6 +57,8 @@ struct Args {
     // 游戏（C3）：梦里的测绘（docs/游戏提案.md 第三版）。--game 时信标由游戏状态给，--beacon 不理；
     // 隐含 poses：位置和朝向是判定的依据，相机由客户端算
     bool game = false;
+    bool groundWalk = false;         // C13 贴地走（--game 默认开；--ground-walk 强制开，--free-fly 强制关）
+    bool noPost = false;             // C2 后处理开关（--no-post 关掉，给消融对照用）
     std::optional<uint64_t> seed;    // --seed：布局的种子，每一局都用它；不给就每局随机
     double groundHeight = 3.0;       // --ground：信标的底面在相机下方多远（u）。占位，看了真模型开局的画面再定
     double timeLimitSeconds = 0.0;   // --time-limit：覆盖规则里的限时（秒）；0 是用规则里的。脚本的超时用它调短

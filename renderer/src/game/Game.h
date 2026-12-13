@@ -20,6 +20,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -41,6 +43,9 @@ struct Rules {
     // 显形和定位
     double revealDistance = 20.0;       // 这么近以内显形
     double revealFade = 4.0;            // 透明度从 revealDistance 到 revealDistance − revealFade 线性升到 1
+    double telescopeRevealDistance = 32.0; // C14 望远镜开镜时，视野中心锥角内的远距显形半径（u）
+    double telescopeRevealFade = 8.0;      // 开镜显形的淡入过渡（32 u → 24 u）
+    double telescopeHalfAngleDeg = 22.0;   // 望远镜有效观测半角（水平面）
     double fixDistance = 4.0;           // 这么近以内才能定位
     double fixHalfAngleDeg = 40.0;      // 并且信标在画面里：它的方位和画面朝向的夹角（水平面里）小于这么多度
 
@@ -80,6 +85,7 @@ struct View {
 
 struct Input {
     bool fixHeld = false;               // F 键按着。库自己做上升沿，按住不放只算一次
+    bool telescope = false;             // C14 望远镜开镜中（按住鼠标右键）：扩大视野中心锥角内的远距显形
 };
 
 enum class Phase {
@@ -119,6 +125,10 @@ struct Observation {
     double signal = 0.0;                // 离最近一个没定位的信标的信号；都定位了是 0
     bool allFixed = false;
     bool fixPrompt = false;             // 有信标此刻能定位，HUD 提示“按 F 定位”
+    double nearestPromptDist = -1.0;    // 当前可定位信标的水平距离（u）；不能定位时为 -1
+    int signalTrend = 0;                // 信号趋势：+1 逼近、0 持平/已全定位、-1 远离（约 0.6 s 滑动窗口）
+    double fixPulseAge = -1.0;          // 距离最近一次定位的秒数（给 C2 扫描波）；未定位过为 -1
+    double winPulseAge = -1.0;          // 距离交图胜利的秒数；未胜利为 -1
     double headingDeg = 0.0;            // 朝向，从北量起
     double mapX = 0.0;                  // 玩家在地图上的位置
     double mapZ = 0.0;
@@ -159,7 +169,7 @@ public:
 
 private:
     void resetRound();                                 // 一局归零，布局不动
-    void observe(const View& view, double nowSeconds);
+    void observe(const View& view, bool telescope, double nowSeconds);
     double signalAt(double mapX, double mapZ) const;   // 地图上这一点离最近一个没定位的信标的信号
 
     Rules m_rules;
@@ -167,6 +177,8 @@ private:
     Layout m_layout;
     Phase m_phase = Phase::Armed;
     double m_startTime = 0.0;           // nowSeconds 的量纲
+    double m_lastFixNow = -1.0;         // 最近一次定位时的 nowSeconds；未定位为 -1
+    double m_winNow = -1.0;             // 交图胜利时的 nowSeconds；未赢为 -1
     glm::dvec2 m_home{ 0.0 };           // 落点，客户端坐标
     glm::dvec2 m_north{ 0.0, 1.0 };     // 出发时的朝向，客户端坐标里的单位向量（x、z）
     glm::dvec2 m_lastPosition{ 0.0 };   // 上一拍的位置，地图坐标
@@ -174,6 +186,7 @@ private:
     std::vector<bool> m_fixed;
     std::vector<double> m_fixedAfter;
     std::vector<TrailPoint> m_trail;
+    std::deque<std::pair<double, double>> m_signalWindow; // (elapsed, signal)，给信号趋势箭头用
     double m_distanceWalked = 0.0;
     Observation m_observation;
 };
@@ -181,5 +194,6 @@ private:
 // 线性的颜色
 constexpr glm::vec3 kBeaconColor{ 1.0f, 0.72f, 0.25f };     // 没定位：琥珀
 constexpr glm::vec3 kFixedColor{ 0.30f, 0.95f, 0.45f };     // 定位了：绿
+constexpr glm::vec3 kHomeColor{ 0.35f, 0.88f, 1.0f };       // 归航落点光柱：青白
 
 } // namespace game

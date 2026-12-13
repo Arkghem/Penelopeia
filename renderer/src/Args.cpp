@@ -67,6 +67,9 @@ const char* kUsage =
     "  --seed N             布局的种子：给了每一局都是它（按 R 是同一个布局），不给每局随机。HUD 和退出时的\n"
     "                      汇总里都印着种子\n"
     "  --ground u           信标的底面在相机下方多远，默认 3（占位）\n"
+    "  --ground-walk        开启 C13 贴地走（平移锁在水平面、禁 Q/E；--game 下默认开）\n"
+    "  --free-fly           关闭贴地走，恢复沿 3D 视线移动与 Q/E 升降（调试/回退用）\n"
+    "  --no-post            关掉 C2 自定义 GLSL 后处理着色器（定位扫描波、低时间暗角、望远镜目镜）\n"
     "  --time-limit 秒      覆盖限时；默认用规则里的 150 秒。脚本的超时用它调短\n"
     "  --autoplay           脚本自己玩：照着信标的真值走过去、按 F、回落点，赢了或输了 2 秒以后退出。\n"
     "                      只给脚本的通关和超时用\n"
@@ -151,6 +154,8 @@ std::array<double, 4> quadruple(std::string_view text, std::string_view option) 
 } // namespace
 
 Args parseArgs(int argc, char** argv) {
+    bool groundWalkOverride = false;
+    bool freeFlyOverride = false;
     Args args;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -274,6 +279,14 @@ Args parseArgs(int argc, char** argv) {
             args.beacons.push_back(xyz);
         } else if (arg == "--game") {
             args.game = true;
+        } else if (arg == "--ground-walk") {
+            groundWalkOverride = true;
+            freeFlyOverride = false;
+        } else if (arg == "--free-fly") {
+            freeFlyOverride = true;
+            groundWalkOverride = false;
+        } else if (arg == "--no-post") {
+            args.noPost = true;
         } else if (const auto v = valueOf(arg, "seed", i, argc, argv)) {
             args.seed = number<uint64_t>(*v, "seed", 0, UINT64_MAX);
         } else if (const auto v = valueOf(arg, "ground", i, argc, argv)) {
@@ -288,9 +301,10 @@ Args parseArgs(int argc, char** argv) {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }
     }
-    // 游戏里位置和朝向是判定的依据，相机由客户端算：--game 隐含 --poses
+    // 游戏里位置和朝向是判定的依据，相机由客户端算：--game 隐含 --poses 与默认贴地走（C13）
     if (args.game) {
         args.poses = true;
     }
+    args.groundWalk = groundWalkOverride || (args.game && !freeFlyOverride);
     return args;
 }

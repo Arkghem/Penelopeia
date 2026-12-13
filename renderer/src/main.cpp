@@ -638,20 +638,33 @@ int run(const Args& args) {
             gameState->restart(nextSeed());
         }
     };
-    // 游戏的信标跟着状态走：位置（这一轮的基准里）、显形的不透明度、颜色、亮带。没显形的 alpha 是 0，前景不画
+    // 游戏的信标跟着状态走：位置（这一轮的基准里）、显形的不透明度、颜色、亮带。没显形的 alpha 是 0，前景不画。
+    // 全部信标定位完后，额外在落点竖起一根高挑的青白色归航光柱，给回落点交图一个明确的 3D 空间锚点。
     const auto syncBeacons = [&]() {
         if (!gameState) {
             return;
         }
         const game::Observation& o = gameState->observation();
-        beacons.resize(o.beacons.size());
+        const bool showHomeSpire = o.allFixed && (o.phase == game::Phase::Playing || o.phase == game::Phase::Won);
+        beacons.resize(o.beacons.size() + (showHomeSpire ? 1 : 0));
         for (size_t i = 0; i < o.beacons.size(); ++i) {
             const game::BeaconView& v = o.beacons[i];
             fg::Beacon& b = beacons[i];
+            b = fg::Beacon{};
             b.position = gameState->beaconWorld(i);
             b.alpha = static_cast<float>(v.alpha);
             b.color = v.color;
             b.glow = v.glow;
+        }
+        if (showHomeSpire) {
+            fg::Beacon& home = beacons.back();
+            home = fg::Beacon{};
+            home.position = gameState->homeWorld() + glm::dvec3(0.0, gameRules.groundHeight, 0.0);
+            home.height = 11.0;
+            home.halfWidth = 0.28;
+            home.color = game::kHomeColor;
+            home.alpha = o.phase == game::Phase::Won ? 0.95f : 0.85f;
+            home.glow = static_cast<float>(0.6 + 0.4 * std::sin(o.elapsed * 3.5));
         }
     };
     syncBeacons();
@@ -762,9 +775,11 @@ int run(const Args& args) {
         });
     }
 
-    // 客户端相机和引擎相机的记录（B2）。--poses 时每条 CONTROL 带相机轨迹在一段窗口上的四等分：
-    // 窗口从上一个被引擎消费的窗口的末尾开始，末尾由 ACK 回显的 applied_t_client 告诉我们。
-    cam::ClientCamera camera;
+    // 客户端相机和引擎相机的记录（B2）。--poses 时每条 CONTROL 带相机轨迹在一段窗口上的四等分；
+    // --game 下默认启用 C13 贴地走（groundLock），禁止飞天钻地。
+    cam::Config camConfig;
+    camConfig.groundLock = args.groundWalk;
+    cam::ClientCamera camera(camConfig);
     cam::EngineTrack track;
     track.setFrameLerp(!args.noPoseLerp);     // C15：按视频帧插值位姿，--no-pose-lerp 关掉
     int64_t appliedStartNs = 0;      // 0：还没有窗口被消费过，从相机历史的最开头算
@@ -1298,7 +1313,8 @@ int run(const Args& args) {
                 }
                 printf("%s\n", gameState->layout().fallback ? "；这是兜底的布局" : "");
             }
-            const game::Observation& o = gameState->update(gameView, game::Input{ .fixHeld = fixHeld }, nowSeconds);
+            const game::Observation& o = gameState->update(
+                gameView, game::Input{ .fixHeld = fixHeld, .telescope = currentZoom > 1.5 }, nowSeconds);
             int fixed = 0;
             for (const game::BeaconView& b : o.beacons) {
                 fixed += b.fixed ? 1 : 0;

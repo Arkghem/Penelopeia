@@ -171,6 +171,8 @@ void Game::restart(uint64_t seed) {
 void Game::resetRound() {
     m_phase = Phase::Armed;
     m_startTime = 0.0;
+    m_lastFixNow = -1.0;
+    m_winNow = -1.0;
     m_home = glm::dvec2(0.0);
     m_north = glm::dvec2(0.0, 1.0);
     m_lastPosition = glm::dvec2(0.0);
@@ -178,6 +180,7 @@ void Game::resetRound() {
     m_fixed.assign(m_layout.positions.size(), false);
     m_fixedAfter.assign(m_layout.positions.size(), 0.0);
     m_trail.clear();
+    m_signalWindow.clear();
     m_distanceWalked = 0.0;
     m_observation = Observation{};
     m_observation.beacons.assign(m_layout.positions.size(), BeaconView{});
@@ -191,9 +194,12 @@ void Game::start(const View& view, double nowSeconds) {
     const double length = std::sqrt(view.forwardX * view.forwardX + view.forwardZ * view.forwardZ);
     m_north = length > 1e-12 ? glm::dvec2(view.forwardX / length, view.forwardZ / length) : glm::dvec2(0.0, 1.0);
     m_startTime = nowSeconds;
+    m_lastFixNow = -1.0;
+    m_winNow = -1.0;
     m_lastPosition = glm::dvec2(0.0);
     m_distanceWalked = 0.0;
     m_trail.clear();
+    m_signalWindow.clear();
     m_trail.push_back(TrailPoint{ 0.0f, 0.0f, static_cast<float>(signalAt(0.0, 0.0)) });   // 出发点
     m_phase = Phase::Playing;
 }
@@ -236,7 +242,7 @@ uint64_t Game::seed() const { return m_seed; }
 const std::vector<TrailPoint>& Game::trail() const { return m_trail; }
 
 // 把这一拍玩家和信标的关系算出来，填进 m_observation。定位和胜负不在这里
-void Game::observe(const View& view, double nowSeconds) {
+void Game::observe(const View& view, bool telescope, double nowSeconds) {
     Observation& o = m_observation;
     const glm::dvec2 east(m_north.y, -m_north.x);
     const glm::dvec2 p = mapOf(view.x, view.z);
@@ -273,11 +279,14 @@ void Game::observe(const View& view, double nowSeconds) {
     // 没开始是 0；结束以后停在那儿
     o.remaining = std::max(0.0, m_rules.timeLimit - o.elapsed);
     o.distanceWalked = m_distanceWalked;
+    o.fixPulseAge = m_lastFixNow >= 0.0 ? std::max(0.0, nowSeconds - m_lastFixNow) : -1.0;
+    o.winPulseAge = m_winNow >= 0.0 ? std::max(0.0, nowSeconds - m_winNow) : -1.0;
 
     o.signal = 0.0;
     o.signalMax = m_rules.signalBars;
     o.allFixed = true;
     o.fixPrompt = false;
+    o.nearestPromptDist = -1.0;
     for (size_t i = 0; i < m_layout.positions.size(); ++i) {
         const glm::dvec3& b = m_layout.positions[i];
         BeaconView& v = o.beacons[i];
@@ -293,15 +302,30 @@ void Game::observe(const View& view, double nowSeconds) {
         v.color = v.fixed ? kFixedColor : kBeaconColor;
         if (ended) {
             v.alpha = 1.0;                        // 输赢都亮出全部信标
-        } else if (!running || !(v.distance < m_rules.revealDistance)) {
+        } else if (!running) {
             v.alpha = 0.0;
         } else {
-            const double fade = m_rules.revealFade > 0.0 ? m_rules.revealFade : 1.0;
-            v.alpha = clamp01((m_rules.revealDistance - v.distance) / fade);
+            double alpha = 0.0;
+            if (v.distance < m_rules.revealDistance) {
+                const double fade = m_rules.revealFade > 0.0 ? m_rules.revealFade : 1.0;
+                alpha = clamp01((m_rules.revealDistance - v.distance) / fade);
+            }
+            // C14 望远镜开镜：视野中心锥角内的远距信标在 32 u 内隐约显形，鼓励远眺画面确认方位
+            if (telescope && v.distance < m_rules.telescopeRevealDistance &&
+                std::abs(v.seenBearingDeg) < m_rules.telescopeHalfAngleDeg) {
+                const double teleFade = m_rules.telescopeRevealFade > 0.0 ? m_rules.telescopeRevealFade : 1.0;
+                alpha = std::max(alpha, clamp01((m_rules.telescopeRevealDistance - v.distance) / teleFade));
+            }
+            v.alpha = alpha;
         }
         v.canFix = running && !v.fixed && v.distance < m_rules.fixDistance &&
                    std::abs(v.seenBearingDeg) < m_rules.fixHalfAngleDeg;
-        o.fixPrompt = o.fixPrompt || v.canFix;
+        if (v.canFix) {
+            o.fixPrompt = true;
+            if (o.nearestPromptDist < 0.0 || v.distance < o.nearestPromptDist) {
+                o.nearestPromptDist = v.distance;
+            }
+        }
         // 亮带呼吸；定位了的亮着不呼吸
         v.glow = v.fixed ? 1.0f
                          : static_cast<float>(0.5 + 0.5 * std::sin(2.0 * kPi * sinceStart / kGlowPeriod));
@@ -313,6 +337,22 @@ void Game::observe(const View& view, double nowSeconds) {
     o.signalBars = std::clamp(static_cast<int>(std::floor(o.signal * static_cast<double>(m_rules.signalBars) + 0.5)),
                               0, m_rules.signalBars);
 
+    // 信号趋势：约 0.6 s 滑动窗口内信号变强（+1）还是变弱（-1），全部定位或静止时为 0
+    if (running && !o.allFixed) {
+        m_signalWindow.emplace_back(sinceStart, o.signal);
+        while (m_signalWindow.size() > 2 && sinceStart - m_signalWindow.front().first > 0.7) {
+            m_signalWindow.pop_front();
+        }
+        if (m_signalWindow.size() >= 2 && sinceStart - m_signalWindow.front().first >= 0.25) {
+            const double ds = o.signal - m_signalWindow.front().second;
+            o.signalTrend = ds > 0.008 ? 1 : (ds < -0.008 ? -1 : 0);
+        } else {
+            o.signalTrend = 0;
+        }
+    } else {
+        o.signalTrend = 0;
+    }
+
     o.homeDistance = std::sqrt(p.x * p.x + p.y * p.y);
     o.atHome = o.homeDistance < m_rules.homeRadius;
     o.homeBearingDeg = o.homeDistance > 1e-9 ? wrap180(toDeg(std::atan2(-p.x, -p.y)) - o.headingDeg) : 0.0;
@@ -323,11 +363,11 @@ const Observation& Game::update(const View& view, const Input& input, double now
     m_fixHeld = input.fixHeld;
 
     if (m_phase == Phase::Armed) {
-        observe(view, nowSeconds);                 // 只跟着记位置：不计时，不能定位
+        observe(view, input.telescope, nowSeconds);                 // 只跟着记位置：不计时，不能定位
         return m_observation;
     }
     if (m_phase == Phase::Playing) {
-        observe(view, nowSeconds);
+        observe(view, input.telescope, nowSeconds);
         // 限时先判：过了限时的那一拍不能再定位
         if (m_observation.elapsed > m_rules.timeLimit) {
             m_phase = Phase::Lost;
@@ -337,22 +377,28 @@ const Observation& Game::update(const View& view, const Input& input, double now
                     if (m_observation.beacons[i].canFix) {
                         m_fixed[i] = true;
                         m_fixedAfter[i] = m_observation.elapsed;
-                        break;                      // 一拍只定位一个
+                        m_lastFixNow = nowSeconds;
+                        m_signalWindow.clear();      // 换下一个目标信标，清掉旧趋势窗口避免误报远离
+                        break;                       // 一拍只定位一个
                     }
                 }
-                observe(view, nowSeconds);         // 定位改了信号和颜色，重算一遍再判胜负
+                observe(view, input.telescope, nowSeconds);         // 定位改了信号和颜色，重算一遍再判胜负
             }
             if (m_observation.allFixed && m_observation.atHome) {
                 m_phase = Phase::Won;
+                m_winNow = nowSeconds;
             }
         }
         if (m_phase != Phase::Playing) {
             m_observation.phase = m_phase;         // 判定不再变，elapsed 停在这一拍
+            m_observation.winPulseAge = m_winNow >= 0.0 ? std::max(0.0, nowSeconds - m_winNow) : -1.0;
             for (BeaconView& v : m_observation.beacons) {
                 v.alpha = 1.0;
                 v.canFix = false;
             }
             m_observation.fixPrompt = false;
+            m_observation.nearestPromptDist = -1.0;
+            m_observation.signalTrend = 0;
             m_observation.remaining = std::max(0.0, m_rules.timeLimit - m_observation.elapsed);
         }
         return m_observation;
@@ -360,7 +406,7 @@ const Observation& Game::update(const View& view, const Input& input, double now
     // 结束以后：位置和亮带还跟着玩家走，判定、用时和走过的路不变
     const double frozen = m_observation.elapsed;
     const double walked = m_observation.distanceWalked;
-    observe(view, nowSeconds);
+    observe(view, input.telescope, nowSeconds);
     m_observation.elapsed = frozen;
     m_observation.remaining = std::max(0.0, m_rules.timeLimit - frozen);
     m_observation.distanceWalked = walked;
