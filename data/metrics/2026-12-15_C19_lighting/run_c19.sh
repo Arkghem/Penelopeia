@@ -30,6 +30,8 @@ mkdir -p "$OUT/images" "$OUT/runs" "$OUT/ab" "$OUT/shots"
     uptime
     echo "最近的睡眠："
     pmset -g log | grep -E 'Entering Sleep|DarkWake' | tail -3
+    echo "最占 CPU 的八个进程（两次采样，取第二次）："
+    top -l 2 -s 2 -n 8 -o cpu -stats pid,cpu,command | tail -9
 } > "$OUT/machine_state.txt" 2>&1
 echo "渲染器的构建：$(git -C "$ROOT" describe --always --dirty)" > "$OUT/build.txt"
 
