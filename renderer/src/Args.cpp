@@ -57,9 +57,19 @@ const char* kUsage =
     "  --script-reset 秒   没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R 走同一条路。默认不设\n"
     "  --intrinsics fx,fy,cx,cy\n"
     "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
+    "  --fly                飞行：机体驱动、追尾相机，位姿由追尾相机算（隐含 --poses）。鼠标是横滚和俯仰的摇杆\n"
+    "                      （自己回中），W、S 加减油门，A、D 偏航，M 切换角度和手动模式，R 重新起飞。\n"
+    "                      不开它就是步行的相机\n"
+    "  --flight-mode angle|manual\n"
+    "                      角度模式（默认）：松杆自平，倾角最多 35 度，偏航率最多 45 度/秒；手动模式：杆量就是\n"
+    "                      机体的角速度，不自平\n"
+    "  --meters-per-u 数    场景的尺度，极速和相机速度的换算用，默认 0.9（长城量到 0.90 到 0.92，巨石阵 0.58）\n"
+    "  --no-wind            没有风（默认有：定常 0.6 米/秒加阵风 0.3）\n"
+    "  --script-flight      没有窗口时照脚本飞（起飞、加速、巡航、转半圈、飞回来、逆风、落地，44 秒），要配 --fly\n"
     "  --help               这段说明\n"
     "\n"
-    "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n";
+    "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
+    "开着 --fly 时键鼠是飞机的摇杆，位姿发给云端；M 切换模式。\n";
 
 [[noreturn]] void bad(std::string_view option, const std::string& why) {
     throw std::runtime_error("--" + std::string(option) + "：" + why);
@@ -240,9 +250,29 @@ Args parseArgs(int argc, char** argv) {
             args.cx = k[2];
             args.cy = k[3];
             args.hasIntrinsics = true;
+        } else if (arg == "--fly") {
+            args.fly = true;
+        } else if (const auto v = valueOf(arg, "flight-mode", i, argc, argv)) {
+            if (*v != "angle" && *v != "manual") {
+                bad("flight-mode", "只能是 angle 或 manual");
+            }
+            args.manualMode = (*v == "manual");
+        } else if (const auto v = valueOf(arg, "meters-per-u", i, argc, argv)) {
+            args.metersPerU = real(*v, "meters-per-u", 0.05, 100.0);
+        } else if (arg == "--no-wind") {
+            args.noWind = true;
+        } else if (arg == "--script-flight") {
+            args.scriptFlight = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }
+    }
+    if (args.fly) {
+        // 追尾相机的位姿要发给云端，画面才会跟着飞。
+        args.poses = true;
+    }
+    if (!args.fly && (args.scriptFlight || args.manualMode)) {
+        throw std::runtime_error(std::string("--script-flight 和 --flight-mode manual 要配 --fly\n\n") + kUsage);
     }
     return args;
 }

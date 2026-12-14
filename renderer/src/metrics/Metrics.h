@@ -35,6 +35,39 @@ public:
         double fy = 0.0;
         double cx = 0.0;
         double cy = 0.0;
+        // 飞行（C17）：会话是不是在飞、模式、尺度和风，写进 client_session.csv
+        bool fly = false;
+        bool flightManual = false;
+        double metersPerU = 0.0;
+        bool windEnabled = false;
+        double topSpeedMps = 0.0;         // 按包线定的极速（空速）
+    };
+
+    // 飞行的读数（--fly），每个有画面的拍记一份，见 SCHEMA.md 的 client_frames.csv。不开 --fly 时是空，那几列留空。
+    // 机体的位置在飞行的世界系里（x 前、y 左、z 上，米，以起飞时的相机为原点）。
+    struct Flight {
+        double t = 0.0;                   // 从上一次起飞起的物理时间，秒；重新起飞时归零
+        double droneX = 0.0;
+        double droneY = 0.0;
+        double droneZ = 0.0;
+        double headingDeg = 0.0;
+        double rollDeg = 0.0;
+        double pitchDeg = 0.0;
+        double tiltDeg = 0.0;
+        double speedMps = 0.0;            // 水平的地速
+        double verticalSpeedMps = 0.0;    // 向上为正
+        double altitudeM = 0.0;           // 离地
+        bool onGround = false;
+        double throttle = 0.0;
+        double hoverThrottle = 0.0;
+        double volts = 0.0;
+        double battery = 0.0;             // 剩下的电量，0 到 1
+        double windX = 0.0;               // 世界系的风，米每秒
+        double windY = 0.0;
+        double camSpeedU = 0.0;           // 追尾相机的速度，u 每秒
+        double camLagM = 0.0;             // 相机离它的目标点多远
+        uint64_t camSpeedClamps = 0;      // 上一次起飞以来被钳住的物理步数（重新起飞时归零）
+        uint64_t camTurnClamps = 0;
     };
 
     // 玩家此刻的相机，和记在上屏的这一帧上的相机（见 SCHEMA.md 的 client_frames.csv）。帧的那一组是按视频帧
@@ -85,7 +118,8 @@ public:
                                         bool isNewNeuralFrame, bool repeated,
                                         const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                                         bool hasOffset, int64_t offsetNs,
-                                        std::optional<uint32_t> serverDroppedChunks, const Pose& pose);
+                                        std::optional<uint32_t> serverDroppedChunks, const Pose& pose,
+                                        const std::optional<Flight>& flight = std::nullopt);
 
     // 把一拍的 GPU 时间补进 recordRefresh 返回的那一行。GPU 的结果比提交晚两拍才取得到。
     // 行号超出范围时什么都不做。
@@ -99,6 +133,21 @@ public:
                        size_t finalBufferOverflowed,
                        bool hasOffset, int64_t finalOffsetNs,
                        std::optional<uint32_t> finalServerDroppedChunks);
+
+    // 飞行的会话汇总（有画面的拍上算），写进 client_session.csv，退出时的汇总也用。不在飞时 has 是假。
+    struct FlightSummary {
+        bool has = false;
+        double maxSpeedMps = 0.0;
+        double pathM = 0.0;               // 机体走过的路；重新起飞的那一跳不算
+        double altitudeMinM = 0.0;
+        double altitudeMaxM = 0.0;
+        double minBattery = 1.0;
+        double maxCamSpeedU = 0.0;
+        double maxCamLagM = 0.0;
+        uint64_t camSpeedClamps = 0;      // 各次起飞里的最大值，也就是最后一次起飞以来（重新起飞时计数归零）
+        uint64_t camTurnClamps = 0;
+    };
+    FlightSummary flightSummary(void) const { return m_flight; }
 
     // 预热之后取到了 GPU 时间的那些拍，退出时的汇总和 HUD 用。
     struct GpuSummary {
@@ -137,7 +186,9 @@ private:
         Pose pose;
         bool hasGpu = false;
         Gpu gpu;
+        std::optional<Flight> flight;
     };
+
 
     Config m_config;
     int64_t m_warmupEndNs = 0;
@@ -176,4 +227,7 @@ private:
 
     std::vector<FrameRow> m_frameRows;
     std::vector<wire::Stats> m_statsRows;
+    FlightSummary m_flight;
+    bool m_flightHasPrev = false;
+    Flight m_flightPrev;
 };

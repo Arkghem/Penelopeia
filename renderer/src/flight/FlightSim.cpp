@@ -76,6 +76,7 @@ Telemetry FlightSim::telemetry(void) const {
     const State& s = m_drone.state();
     const EulerAngles e = eulerOf(s.attitude);
     Telemetry t;
+    t.timeS = m_time;
     t.position = s.position;
     t.velocity = s.velocity;
     t.groundSpeed = std::hypot(s.velocity.x, s.velocity.y);

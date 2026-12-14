@@ -163,11 +163,13 @@ std::optional<size_t> Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame
                                             bool isNewNeuralFrame, bool repeated,
                                             const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                                             bool hasOffset, int64_t offsetNs,
-                                            std::optional<uint32_t> serverDroppedChunks, const Pose& pose) {
+                                            std::optional<uint32_t> serverDroppedChunks, const Pose& pose,
+                                            const std::optional<Flight>& flight) {
     std::optional<size_t> rowIndex;
     if (frame != nullptr) {
         FrameRow row;
         row.pose = pose;
+        row.flight = flight;
         row.frameId = static_cast<uint64_t>(frame->chunk) * frame->stride + frame->idx;
         row.chunk = frame->chunk;
         row.idx = frame->idx;
@@ -186,6 +188,34 @@ std::optional<size_t> Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame
         row.clockOffsetNs = offsetNs;
         m_frameRows.push_back(row);
         rowIndex = m_frameRows.size() - 1;
+
+        if (flight.has_value()) {
+            FlightSummary& f = m_flight;
+            Flight& prev = m_flightPrev;
+            f.has = true;
+            if (!m_flightHasPrev) {
+                f.altitudeMinM = f.altitudeMaxM = flight->altitudeM;
+                f.minBattery = flight->battery;
+                m_flightHasPrev = true;
+            } else {
+                const double jump = std::sqrt((flight->droneX - prev.droneX) * (flight->droneX - prev.droneX) +
+                                              (flight->droneY - prev.droneY) * (flight->droneY - prev.droneY) +
+                                              (flight->droneZ - prev.droneZ) * (flight->droneZ - prev.droneZ));
+                // 一拍最多飞零点几米；比 1 米还多的是重新起飞，不算走过的路
+                if (jump < 1.0) {
+                    f.pathM += jump;
+                }
+            }
+            prev = *flight;
+            f.maxSpeedMps = std::max(f.maxSpeedMps, flight->speedMps);
+            f.altitudeMinM = std::min(f.altitudeMinM, flight->altitudeM);
+            f.altitudeMaxM = std::max(f.altitudeMaxM, flight->altitudeM);
+            f.minBattery = std::min(f.minBattery, flight->battery);
+            f.maxCamSpeedU = std::max(f.maxCamSpeedU, flight->camSpeedU);
+            f.maxCamLagM = std::max(f.maxCamLagM, flight->camLagM);
+            f.camSpeedClamps = std::max(f.camSpeedClamps, flight->camSpeedClamps);
+            f.camTurnClamps = std::max(f.camTurnClamps, flight->camTurnClamps);
+        }
     }
 
     if (!m_warmedUp) {
@@ -313,7 +343,12 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "frame_yaw_deg,frame_pitch_deg,frame_x,frame_y,frame_z,pose_delta_deg,"
                "gpu_upload_ms,gpu_composite_ms,gpu_frame_ms,"
                "warp_applied_deg,warp_clamped,gpu_warp_ms,"
-               "latent_yaw_deg,latent_pitch_deg,frame_t\n";
+               "latent_yaw_deg,latent_pitch_deg,frame_t,"
+               // 飞行（C17，--fly）。不开 --fly 时这 22 列留空
+               "flight_t,drone_x_m,drone_y_m,drone_z_m,drone_heading_deg,drone_roll_deg,drone_pitch_deg,drone_tilt_deg,"
+               "drone_speed_mps,drone_vspeed_mps,drone_alt_m,drone_on_ground,"
+               "drone_throttle,drone_hover_throttle,drone_volts,drone_battery,"
+               "wind_x_mps,wind_y_mps,cam_speed_u,cam_lag_m,cam_speed_clamps,cam_turn_clamps\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -360,9 +395,26 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             if (r.hasGpu && r.gpu.hasWarp) {
                 out << r.gpu.warpMs;
             }
-            // 隐帧自己的位姿和这一帧在隐帧里的位置（按视频帧插值，C15）。帧的位姿未知时留空
+            // 隐帧自己的位姿和这一帧在隐帧里的位置（按视频帧插值，C15）。帧的位姿未知时这三列留空；
+            // 以前是整个不写、行短三个字段，12 月 14 日加飞行的列时错位了，现在每行的列数和表头一样
             if (r.pose.hasFrame) {
                 out << ',' << r.pose.latentYawDeg << ',' << r.pose.latentPitchDeg << ',' << r.pose.frameProgress;
+            } else {
+                out << ",,,";
+            }
+            // 飞行的读数。不开 --fly 时补上 22 个空字段
+            if (r.flight.has_value()) {
+                const Flight& f = *r.flight;
+                out << ',' << f.t << ',' << f.droneX << ',' << f.droneY << ',' << f.droneZ
+                    << ',' << f.headingDeg << ',' << f.rollDeg << ',' << f.pitchDeg << ',' << f.tiltDeg
+                    << ',' << f.speedMps << ',' << f.verticalSpeedMps << ',' << f.altitudeM
+                    << ',' << (f.onGround ? 1 : 0)
+                    << ',' << f.throttle << ',' << f.hoverThrottle << ',' << f.volts << ',' << f.battery
+                    << ',' << f.windX << ',' << f.windY
+                    << ',' << f.camSpeedU << ',' << f.camLagM
+                    << ',' << f.camSpeedClamps << ',' << f.camTurnClamps;
+            } else {
+                out << std::string(22, ',');
             }
             out << '\n';
         }
@@ -383,7 +435,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "gen_ms_p50,encode_ms_p50,net_ms_p50,buffer_ms_p50,display_ms_p50,"
                "gpu_upload_ms_p50,gpu_composite_ms_p50,gpu_frame_ms_p50,gpu_frame_ms_p95,gpu_frame_ms_p99,"
                "warped_frames,gpu_warp_ms_p50,"
-               "client_machine,client_build,warp_max_deg,intrinsics_from,fx,fy,cx,cy\n";
+               "client_machine,client_build,warp_max_deg,intrinsics_from,fx,fy,cx,cy,"
+               // 飞行（C17）：fly 是 0 时后面 13 列留空
+               "fly,flight_mode,meters_per_u,wind,flight_top_speed_mps,flight_max_speed_mps,flight_path_m,"
+               "flight_alt_min_m,flight_alt_max_m,flight_min_battery,flight_max_cam_speed_u,flight_max_cam_lag_m,"
+               "flight_speed_clamps,flight_turn_clamps\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -448,7 +504,27 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << formatFixed(m_config.warpMaxDeg, 1) << ','
             << csvEscape(m_config.intrinsicsFrom) << ','
             << formatFixed(m_config.fx, 3) << ',' << formatFixed(m_config.fy, 3) << ','
-            << formatFixed(m_config.cx, 3) << ',' << formatFixed(m_config.cy, 3) << '\n';
+            << formatFixed(m_config.cx, 3) << ',' << formatFixed(m_config.cy, 3);
+        out << ',' << (m_flight.has ? 1 : 0);
+        if (m_flight.has) {
+            const FlightSummary& f = m_flight;
+            out << ',' << (m_config.flightManual ? "manual" : "angle")
+                << ',' << formatFixed(m_config.metersPerU, 3)
+                << ',' << (m_config.windEnabled ? 1 : 0)
+                << ',' << formatFixed(m_config.topSpeedMps, 3)
+                << ',' << formatFixed(f.maxSpeedMps, 3)
+                << ',' << formatFixed(f.pathM, 3)
+                << ',' << formatFixed(f.altitudeMinM, 3)
+                << ',' << formatFixed(f.altitudeMaxM, 3)
+                << ',' << formatFixed(f.minBattery, 4)
+                << ',' << formatFixed(f.maxCamSpeedU, 3)
+                << ',' << formatFixed(f.maxCamLagM, 3)
+                << ',' << f.camSpeedClamps
+                << ',' << f.camTurnClamps;
+        } else {
+            out << std::string(13, ',');
+        }
+        out << '\n';
     }
 
     // 3. engine_chunks.csv

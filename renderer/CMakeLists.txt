@@ -146,9 +146,10 @@ add_library(penelopeia_flight STATIC
     src/flight/ChaseCamera.cpp
     src/flight/Wind.cpp
     src/flight/FlightSim.cpp
+    src/flight/FlightInput.cpp
 )
 target_include_directories(penelopeia_flight PUBLIC src)
-target_link_libraries(penelopeia_flight PUBLIC glm::glm)
+target_link_libraries(penelopeia_flight PUBLIC glm::glm penelopeia_net)     # 输入用 wire::keys 的位
 target_compile_options(penelopeia_flight PRIVATE -Wall -Wextra)
 
 add_executable(penelopeia_renderer
@@ -166,7 +167,8 @@ add_executable(penelopeia_renderer
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera
+    penelopeia_flight)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
@@ -261,6 +263,8 @@ target_link_libraries(penelopeia_beatdump_test PRIVATE o5m_core stb)     # stb_i
 target_compile_options(penelopeia_beatdump_test PRIVATE -Wall -Wextra)
 add_test(NAME beatdump COMMAND penelopeia_beatdump_test)
 add_test(NAME dump_beats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_dump_beats.py)
+# 飞行（C17）端到端：渲染器离屏对着假桥接按脚本飞，核 --fly 隐含 --poses、相机的包线、重新起飞和 CSV 的列。要显卡
+add_test(NAME flight_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_flight_play.py)
 set_tests_properties(dump_beats PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 120)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。

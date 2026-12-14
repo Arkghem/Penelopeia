@@ -42,6 +42,23 @@ B4（12 月 10 日）`warped` 从写死的 0 变成真的，末尾再多 3 列�
 
 C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这一张视频帧上的位姿”（一个隐帧的 4 张从上一个隐帧的朝向走到这一个，各记 (j+1)/4 处），末尾再多 `latent_*` 和 `frame_t` 三列。读 C15 以前的文件时，它的 `frame_*` 就是这里的 `latent_*`，`frame_t` 当作 1。数见 `data/metrics/2026-12-14_C15_frame_pose/RESULTS.md`。
 
+C17（12 月 14 日）末尾再多 22 列，是飞行（`--fly`）的读数；不开 `--fly` 的会话里这 22 列留空。每行的列数从这时起恒等于表头（帧的位姿未知时 `latent_*`、`frame_t` 写成三个空字段，以前是整行少三个字段）。
+
+| 列 | 说明 |
+|---|---|
+| `flight_t` | 从上一次起飞起的物理时间，秒。它是确定的（1 毫秒一步），**相机的速度和转向按它算**：`t_submit_ns` 是等完 fence 以后取的、位姿是这一拍开头的，机器被占着时两者错开，拿它算速度会失真。重新起飞时归零 |
+| `drone_x_m`、`drone_y_m`、`drone_z_m` | 机体重心在飞行的世界系里的位置，米：x 前、y 左、z 上，原点是起飞时的追尾相机。起飞时机体在 (距离, 0, −高度)，默认 (2.2, 0, −0.6) |
+| `drone_heading_deg` | 机头的航向，世界系里从 +x 起算、左转为正 |
+| `drone_roll_deg`、`drone_pitch_deg`、`drone_tilt_deg` | 横滚（右压为正）、俯仰（机头下压为正）、合起来的倾角 |
+| `drone_speed_mps`、`drone_vspeed_mps` | 水平的地速；竖直速度，向上为正 |
+| `drone_alt_m`、`drone_on_ground` | 离地的高度（起飞时 1 米，地面在悬停高度下方 1 米）；是不是停在地面上 |
+| `drone_throttle`、`drone_hover_throttle` | 上一步四个电机平均的推力比例；此刻悬停要的（跟着电池电压变） |
+| `drone_volts`、`drone_battery` | 端电压（伏）；剩下的电量，0 到 1 |
+| `wind_x_mps`、`wind_y_mps` | 世界系里此刻的风，米每秒。`--no-wind` 时是 0 |
+| `cam_speed_u` | 追尾相机的速度，u 每秒，上限 4 |
+| `cam_lag_m` | 追尾相机离它的目标点多远，米 |
+| `cam_speed_clamps`、`cam_turn_clamps` | 上一次起飞以来相机的速度、转向被钳住的物理步数（重新起飞时归零）。转向是偏航和俯仰合起来超了 45°/秒 |
+
 ## 2. `client_session.csv`：会话总结
 
 一次会话一行。
@@ -68,6 +85,14 @@ C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这
 | `client_machine`、`client_build` | 客户端机器和渲染器的版本。Mac 上是机型加 CPU，比如 `Mac17,3 (Apple M5)`；Linux 上是发行版加 CPU，比如 `Ubuntu 22.04.5 LTS (AMD Ryzen 9 7950X)` |
 | `warp_max_deg` | 重投影一拍最多转的度数，起步时的值（`--warp-max-deg`，C16 起默认 10）。有窗口时按 `[` `]` 现场调的不记。2026-12-14 起有 |
 | `intrinsics_from`、`fx`、`fy`、`cx`、`cy` | 重投影用的针孔内参，按流的像素（帧不是 832x464 时已经按引擎的规则缩放）。来源三选一：`来自 HELLO（场景自己的）`（桥接按引擎的规则从场景的 `intrinsics.npy` 换算，六个场景不一样，12 月 14 日起桥接都带）、`来自 --intrinsics`、`取自引擎的 lake 场景（桥接的 HELLO 没带）`（老版本的桥接）。2026-12-14 起有 |
+| `fly` | 会话是不是在飞（`--fly`）。0 时后面 13 列留空。2026-12-14 起有（C17） |
+| `flight_mode` | `angle` 或 `manual`，起步时的模式（窗口里按 M 切换的不记） |
+| `meters_per_u`、`wind` | 场景的尺度（`--meters-per-u`）；有没有风（1 或 0） |
+| `flight_top_speed_mps` | 按包线定的极速（空速，米每秒）：相机上限 4 u/s 的九成换算成米，扣掉风的最大模长 |
+| `flight_max_speed_mps`、`flight_path_m` | 有画面的拍上机体的最大水平速度；走过的路（重新起飞的那一跳不算） |
+| `flight_alt_min_m`、`flight_alt_max_m`、`flight_min_battery` | 离地高度的最小、最大值；电量的最低值 |
+| `flight_max_cam_speed_u`、`flight_max_cam_lag_m` | 追尾相机的最大速度（u 每秒）和离目标点的最大距离 |
+| `flight_speed_clamps`、`flight_turn_clamps` | 逐拍的钳制计数里的最大值，也就是最后一次起飞以来相机的速度、转向被钳住的物理步数 |
 
 ## 3. `engine_chunks.csv`：引擎逐 chunk
 

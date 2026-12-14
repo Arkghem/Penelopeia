@@ -12,6 +12,7 @@
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "flight/FlightSim.h"
 #include "net/Wire.h"
 #include "video/Pacer.h"
 
@@ -101,6 +102,13 @@ struct HudData {
     double warpAppliedDeg = 0.0;
     bool warpClamped = false;
     double warpMaxDeg = 0.0;        // 钳制的上限（--warp-max-deg，窗口里 [ ] 能调），HUD 印出来
+
+    // 8. 飞行（C17，--fly）：机体的读数、模式，和摇杆此刻的位置（横滚、俯仰，−1 到 1）。不开 --fly 时 flight 是空，
+    //    没有右上角的飞行 OSD。
+    std::optional<flight::Telemetry> flight;
+    bool flightManual = false;
+    float stickRoll = 0.0f;
+    float stickPitch = 0.0f;
 };
 
 class Hud {
@@ -138,6 +146,7 @@ public:
 
 private:
     void drawMainPanel(const HudData& data, float maxHeight);
+    void drawFlightPanel(const HudData& data, float displayWidth);
     void drawInputOverlay(const HudData& data, float displayWidth, float displayHeight);
     void linearizeColors(void);
 

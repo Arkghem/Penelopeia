@@ -36,6 +36,8 @@
 #include "camera/EngineTrack.h"
 #include "camera/Reproject.h"
 #include "Events/O5MKeyboardEvent.h"
+#include "flight/FlightInput.h"
+#include "flight/FlightSim.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
 #include "RHI/O5MInstance.h"
@@ -173,6 +175,12 @@ struct LiveTelemetry {
     std::deque<double> recentGpuWarpMs;
     std::deque<double> recentGpuCompositeMs;
     int64_t nextDepthSampleNs = 0;
+
+    // 飞行（C17，--fly）：每拍更新。不开 --fly 时 flight 是空，HUD 没有飞行那一段。
+    std::optional<flight::Telemetry> flight;
+    bool flightManual = false;
+    float stickRoll = 0.0f;
+    float stickPitch = 0.0f;
 
     bool hasShownFrame = false;
     uint32_t currentChunk = 0;
@@ -342,9 +350,44 @@ struct LiveTelemetry {
             d.warpAppliedDeg = warp->appliedDeg;
             d.warpClamped = warp->clamped;
         }
+        d.flight = flight;
+        d.flightManual = flightManual;
+        d.stickRoll = stickRoll;
+        d.stickPitch = stickPitch;
         return d;
     }
 };
+
+// 飞行的读数给 client_frames.csv（C17）。不在飞时是空，那几列留空。
+std::optional<Metrics::Flight> metricsFlight(const std::optional<flight::Telemetry>& t) {
+    if (!t.has_value()) {
+        return std::nullopt;
+    }
+    Metrics::Flight f;
+    f.t = t->timeS;
+    f.droneX = t->position.x;
+    f.droneY = t->position.y;
+    f.droneZ = t->position.z;
+    f.headingDeg = t->headingDeg;
+    f.rollDeg = t->rollDeg;
+    f.pitchDeg = t->pitchDeg;
+    f.tiltDeg = t->tiltDeg;
+    f.speedMps = t->groundSpeed;
+    f.verticalSpeedMps = t->verticalSpeed;
+    f.altitudeM = t->altitudeM;
+    f.onGround = t->onGround;
+    f.throttle = t->throttle;
+    f.hoverThrottle = t->hoverThrottle;
+    f.volts = t->volts;
+    f.battery = t->battery;
+    f.windX = t->wind.x;
+    f.windY = t->wind.y;
+    f.camSpeedU = t->cameraSpeedU;
+    f.camLagM = t->cameraLagM;
+    f.camSpeedClamps = t->cameraSpeedClamps;
+    f.camTurnClamps = t->cameraTurnClamps;
+    return f;
+}
 
 Metrics::Pose metricsPose(const cam::PoseView& v, const std::optional<cam::Warp>& warp) {
     Metrics::Pose p;
@@ -557,6 +600,29 @@ int run(const Args& args) {
     float mouseDy = 0.0f;
     float overlayMouseDx = 0.0f;
     float overlayMouseDy = 0.0f;
+
+    // 飞行（C17）：--fly 时机体驱动、追尾相机。每拍先把飞行推到现在，再把追尾相机的位姿交给 camera.drive()，
+    // 闭环窗口、重投影和 CSV 走和步行相机同一条路。不开 --fly 就是步行的相机。
+    // 要建在按键的回调以前：M 键切模式。
+    std::optional<flight::FlightSim> flightSim;
+    flight::FlightInput flightInput;
+    bool flightManual = args.manualMode;
+    int64_t flightInputNs = 0;             // 上一拍输入的时刻
+    bool flightScriptStarted = false;
+    int64_t flightScriptStartNs = 0;
+    if (args.fly) {
+        flight::FlightConfig config;
+        config.metersPerU = args.metersPerU;
+        config.mode = flightManual ? flight::Mode::Manual : flight::Mode::Angle;
+        config.wind.enabled = !args.noWind;
+        flightSim.emplace(config);
+        flightInput.reset(flightSim->drone().hoverThrottle());
+        printf("飞行：%s，尺度 %.2f 米每 u，极速 %.2f 米每秒（相机上限的九成扣掉风），风 %s；"
+               "追尾相机跟在机身后 %.1f 米、上 %.1f 米；鼠标 横滚俯仰，W/S 油门，A/D 偏航，M 切换模式，R 重新起飞\n",
+               flightManual ? "手动模式" : "角度模式", args.metersPerU, flightSim->config().topSpeedMps(),
+               args.noWind ? "关" : (args.scriptFlight && !window ? "开（脚本迎着风飞）" : "开"),
+               flightSim->camera().config().distance, flightSim->camera().config().height);
+    }
     if (window) {
         window->getEventBus().addEvent<O5MMouseMovedEvent>([&](const O5MEvent& base) {
             const auto& e = static_cast<const O5MMouseMovedEvent&>(base);
@@ -581,6 +647,12 @@ int run(const Args& args) {
                     break;
                 case O5MKeyboardEvent::Key_Escape:
                     quitRequested = true;
+                    break;
+                case O5MKeyboardEvent::Key_M:            // 飞行：角度和手动模式切换（--fly）
+                    if (flightSim) {
+                        flightManual = !flightManual;
+                        flightSim->setMode(flightManual ? flight::Mode::Manual : flight::Mode::Angle);
+                    }
                     break;
                 case O5MKeyboardEvent::Key_LeftBracket:      // 重投影的钳制：现场减、加 1 度，比较条纹和欠转
                 case O5MKeyboardEvent::Key_RightBracket: {
@@ -633,6 +705,11 @@ int run(const Args& args) {
         .fy = intrinsics.fy,
         .cx = intrinsics.cx,
         .cy = intrinsics.cy,
+        .fly = args.fly,
+        .flightManual = args.manualMode,
+        .metersPerU = args.metersPerU,
+        .windEnabled = args.noWind ? false : true,
+        .topSpeedMps = flightSim ? flightSim->config().topSpeedMps() : 0.0,
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -760,6 +837,11 @@ int run(const Args& args) {
             // 玩家按了 R：相机现在就归零，进到下一轮的基准里。它的 ACK 过一会儿才到，到了不再归一次
             camera.reset(now, track.rollouts());
             appliedStartNs = 0;
+            if (flightSim) {
+                // 新的一次起飞：机体回到追尾相机的前下方悬停，摇杆回中，油门回到悬停值
+                flightSim->reset();
+                flightInput.reset(flightSim->drone().hoverThrottle());
+            }
         }
 
         // 节拍器决策：这一拍要不要换神经帧；顺带记下这一拍是不是欠载后的重复
@@ -795,11 +877,15 @@ int run(const Args& args) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
+                if (flightSim) {
+                    flightSim->reset();       // 引擎重开一轮，也就是新的一次起飞
+                    flightInput.reset(flightSim->drone().hoverThrottle());
+                }
             }
         }
 
         uint16_t heldKeys = window ? readControlKeys(*window) : 0;
-        if (args.scriptKeys && !window) {
+        if (args.scriptKeys && !window && !flightSim) {
             // 照 lingbot play 的脚本（lingbot/play/window.py 的 ScriptedKeys）：从第一个神经帧起的
             // 0.1 秒后开始，每 2.5 秒按 0.4 秒 W
             if (neuralShown > 0 && !scriptStarted) {
@@ -812,7 +898,7 @@ int run(const Args& args) {
                 heldKeys |= wire::keys::kW;
             }
         }
-        if (args.scriptLook && !window && !lookDone) {
+        if (args.scriptLook && !window && !lookDone && !flightSim) {
             // --script-look：第一个神经帧上屏 args.scriptLookDelaySeconds 秒以后（默认 0.1），把相机转到给定的
             // 朝向，到了就不再动。每拍最多转
             // 0.75 度，就是方向键（每秒 45 度）在 60 Hz 下一拍的量，所以看起来和按住方向键一样。给法用鼠标
@@ -840,15 +926,45 @@ int run(const Args& args) {
         }
         lastHeldKeys = heldKeys;
 
-        // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
-        camera.update(now, heldKeys, mouseDx, mouseDy);
+        // 客户端相机走一拍。--fly（C17）：先把飞行推到现在，追尾相机的位姿交给 camera.drive()，键鼠是飞机的摇杆，
+        // 不发给云端。不开 --fly：按键和这一拍攒下的鼠标位移。--poses 时都把窗口里的 4 个相对位姿发出去
+        telemetry.flight.reset();
+        if (flightSim) {
+            const double dt = std::min(static_cast<double>(now - flightInputNs) / static_cast<double>(kNsPerSecond), 0.1);
+            flightInputNs = now;
+            flight::Sticks sticks;
+            if (args.scriptFlight && !window) {
+                // --script-flight：和 --script-look 一样从第一个神经帧上屏起算
+                if (neuralShown > 0 && !flightScriptStarted) {
+                    flightScriptStarted = true;
+                    flightScriptStartNs = now;
+                }
+                const double t = static_cast<double>(now - flightScriptStartNs) / static_cast<double>(kNsPerSecond);
+                const flight::Telemetry tel = flightSim->telemetry();
+                // 风从哪来：定常风的方向反过来
+                const glm::dvec3 from = -flightSim->wind().steadyDirection();
+                sticks = flight::FlightScript().at(flightScriptStarted ? t : 0.0, tel.headingDeg,
+                                                   glm::degrees(std::atan2(from.y, from.x)),
+                                                   flightSim->drone().hoverThrottle());
+            } else {
+                sticks = flightInput.update(dt, heldKeys, mouseDx, mouseDy);
+            }
+            flightSim->advance(now, sticks);
+            camera.drive(now, flightSim->camera().poseEngine());
+            telemetry.flight = flightSim->telemetry();
+            telemetry.flightManual = flightManual;
+            telemetry.stickRoll = static_cast<float>(sticks.roll);
+            telemetry.stickPitch = static_cast<float>(sticks.pitch);
+        } else {
+            camera.update(now, heldKeys, mouseDx, mouseDy);
+        }
         wire::Control control;
         control.seq = ++controlSeq;
         control.tClient = now;
-        control.keys = heldKeys;
+        control.keys = flightSim ? uint16_t{0} : heldKeys;     // 飞行时键鼠是摇杆，不发给云端
         control.bufferDepth = static_cast<uint16_t>(std::min<size_t>(view.count, 65535));
-        control.dx = mouseDx;
-        control.dy = mouseDy;
+        control.dx = flightSim ? 0.0f : mouseDx;
+        control.dy = flightSim ? 0.0f : mouseDy;
         control.flags = (paused ? wire::ctrl::kPause : 0) |
                         ((resetRequested || sendReset) ? wire::ctrl::kReset : 0) |
                         (quitRequested ? wire::ctrl::kQuit : 0);
@@ -1005,7 +1121,8 @@ int run(const Args& args) {
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
             upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
-            snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose, warp));
+            snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose, warp),
+            metricsFlight(telemetry.flight));
 
         Composer::Overlay overlay;
         if (hudVisible) {
@@ -1183,6 +1300,21 @@ int run(const Args& args) {
     } else {
         printf("相机：上屏的帧到玩家相机的转角 p50 %.2f 度，p95 %.2f，最大 %.2f（%zu 个神经帧）\n",
                percentile(poseDeltas, 50), percentile(poseDeltas, 95), poseDeltas.back(), poseDeltas.size());
+    }
+    if (args.fly) {
+        const Metrics::FlightSummary fs = metrics.flightSummary();
+        if (!fs.has) {
+            printf("飞行：没有上屏过画面，没有读数\n");
+        } else {
+            printf("飞行：%s，尺度 %.2f 米每 u，极速 %.2f 米每秒；机体最快 %.2f 米每秒，走了 %.1f 米，离地 %.2f 到 %.2f 米，"
+                   "电量最低 %.1f%%\n",
+                   args.manualMode ? "手动模式" : "角度模式", args.metersPerU,
+                   flightSim ? flightSim->config().topSpeedMps() : 0.0, fs.maxSpeedMps, fs.pathM,
+                   fs.altitudeMinM, fs.altitudeMaxM, 100.0 * fs.minBattery);
+            printf("追尾相机：最快 %.3f u/s，落后目标点最多 %.2f 米，钳住 速度 %llu 步、转向 %llu 步（最后一次起飞以来）\n",
+                   fs.maxCamSpeedU, fs.maxCamLagM, static_cast<unsigned long long>(fs.camSpeedClamps),
+                   static_cast<unsigned long long>(fs.camTurnClamps));
+        }
     }
     const Metrics::GpuSummary gs = metrics.gpuSummary();
     if (!gpuSupport.supported) {

@@ -47,6 +47,12 @@ struct Args {
                                       // 走同一条路；0 是不设
     double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
     double scriptPitchDeg = 0.0;
+    // 飞行（C17，flight/）。不开 --fly 就是步行的相机。
+    bool fly = false;                // 机体驱动、追尾相机：位姿由追尾相机算，隐含 --poses
+    bool manualMode = false;         // --flight-mode manual：杆量是角速度，不自平；默认是角度模式
+    double metersPerU = 0.9;         // --meters-per-u：场景的尺度，极速和相机速度的换算用（长城 0.9，巨石阵 0.58）
+    bool noWind = false;             // --no-wind
+    bool scriptFlight = false;       // 没有窗口时照脚本飞（flight/FlightInput.h 的 FlightScript），要配 --fly
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

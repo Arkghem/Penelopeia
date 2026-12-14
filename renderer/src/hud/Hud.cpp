@@ -214,7 +214,8 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
     if (m_context == nullptr || framebufferExtent.width == 0 || framebufferExtent.height == 0) {
         return;
     }
-    if (!showPanels && !showInputOverlay) {
+    const bool flying = data.flight.has_value();
+    if (!showPanels && !showInputOverlay && !flying) {
         return;
     }
 
@@ -235,6 +236,9 @@ void Hud::build(vk::Extent2D framebufferExtent, float contentScale, float deltaS
     }
     if (showInputOverlay) {
         drawInputOverlay(data, displayW, displayH);
+    }
+    if (flying) {
+        drawFlightPanel(data, displayW);
     }
 
     ImGui::Render();
@@ -467,6 +471,86 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
     ImGui::End();
 }
 
+void Hud::drawFlightPanel(const HudData& data, float displayWidth) {
+    // 右上角的飞行 OSD（C17，--fly）：机体的姿态、速度、高度、油门、电量和追尾相机的状态。它是给玩家看的，
+    // 不跟着调试面板走（H 隐藏调试面板时它留着）；--no-hud 时什么都不画。
+    constexpr float kPanelWidth = 292.0f;      // 放得下最长的一行（中文标签加两个带符号的数）
+    ImGui::SetNextWindowPos(ImVec2(displayWidth - 8.0f, 8.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(kPanelWidth, 0.0f));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (!ImGui::Begin("##PenelopeiaFlight", nullptr, flags)) {
+        ImGui::End();
+        return;
+    }
+    const flight::Telemetry& f = *data.flight;
+    const char* deg = m_hasCjkFont ? "\xc2\xb0" : "";
+    char line[160];
+
+    // 标题：模式和风力
+    const double windSpeed = std::sqrt(f.wind.x * f.wind.x + f.wind.y * f.wind.y);
+    std::snprintf(line, sizeof(line), "%s  |  %s %.1f m/s", data.flightManual ? (m_hasCjkFont ? "手动" : "MANUAL")
+                                                                             : (m_hasCjkFont ? "角度" : "ANGLE"),
+                  m_hasCjkFont ? "风" : "wind", windSpeed);
+    ImGui::TextUnformatted(line);
+    ImGui::Separator();
+
+    // 航向按罗盘报：0 到 360，北是起飞时的朝向，右转是加。世界系的航向是左转为正，所以取负
+    double compass = std::fmod(-f.headingDeg, 360.0);
+    if (compass < 0.0) {
+        compass += 360.0;
+    }
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "航向 %5.1f%s   倾角 %4.1f%s" : "hdg %5.1f%s   tilt %4.1f%s",
+                  compass, deg, f.tiltDeg, deg);
+    ImGui::TextUnformatted(line);
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "俯仰 %+5.1f%s   横滚 %+5.1f%s" : "pitch %+5.1f%s   roll %+5.1f%s",
+                  f.pitchDeg, deg, f.rollDeg, deg);
+    ImGui::TextUnformatted(line);
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "速度 %4.2f m/s   升降 %+5.2f" : "spd %4.2f m/s   vs %+5.2f",
+                  f.groundSpeed, f.verticalSpeed);
+    ImGui::TextUnformatted(line);
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "%s %.2f m" : "%s %.2f m",
+                  f.onGround ? (m_hasCjkFont ? "在地" : "AGL") : (m_hasCjkFont ? "离地" : "alt"), f.altitudeM);
+    ImGui::TextUnformatted(line);
+
+    // 油门：条是此刻的油门，括号里是悬停要的
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "油门 %3.0f%%   悬停 %3.0f%%" : "thr %3.0f%%   hover %3.0f%%",
+                  100.0 * f.throttle, 100.0 * f.hoverThrottle);
+    ImGui::TextUnformatted(line);
+    ImGui::ProgressBar(static_cast<float>(f.throttle), ImVec2(-1.0f, 8.0f), "");
+
+    // 电机：四个电机推力比例的范围
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "电机 %3.0f%% 到 %3.0f%%" : "motors %3.0f-%3.0f%%",
+                  100.0 * f.motorMin, 100.0 * f.motorMax);
+    ImGui::TextUnformatted(line);
+
+    // 电池
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "电池 %.1f V  %.1f A  剩 %3.0f%%" : "batt %.1f V  %.1f A  %3.0f%%",
+                  f.volts, f.amps, 100.0 * f.battery);
+    ImGui::ProgressBar(static_cast<float>(f.battery), ImVec2(-1.0f, 8.0f), "");
+    ImGui::TextUnformatted(line);
+
+    ImGui::Separator();
+    // 追尾相机的状态
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "相机 %.2f u/s   落后 %.2f m" : "cam %.2f u/s   lag %.2f m",
+                  f.cameraSpeedU, f.cameraLagM);
+    ImGui::TextUnformatted(line);
+    std::snprintf(line, sizeof(line), m_hasCjkFont ? "钳制 速度 %llu   转向 %llu" : "clamps spd %llu   trn %llu",
+                  static_cast<unsigned long long>(f.cameraSpeedClamps),
+                  static_cast<unsigned long long>(f.cameraTurnClamps));
+    ImGui::TextUnformatted(line);
+
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
+                       m_hasCjkFont ? "鼠标 横滚/俯仰  W/S 油门  A/D 偏航"
+                                    : "Mouse roll/pitch  W/S throttle  A/D yaw");
+    ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
+                       m_hasCjkFont ? "M 模式  R 重新起飞  H 调试  Esc 退出"
+                                    : "M mode  R takeoff  H debug  Esc Quit");
+    ImGui::End();
+}
+
 void Hud::drawInputOverlay(const HudData& data, float displayWidth, float displayHeight) {
     // 放在右下角，避免和 832x464 窗口里的左上 HUD 栏重叠
     constexpr float kKey = 20.0f;
@@ -520,9 +604,13 @@ void Hud::drawInputOverlay(const HudData& data, float displayWidth, float displa
         dl->AddLine(ImVec2(mc.x, m0.y + 4.0f), ImVec2(mc.x, m1.y - 4.0f), IM_COL32(85, 95, 110, 120));
         dl->AddLine(ImVec2(m0.x + 4.0f, mc.y), ImVec2(m1.x - 4.0f, mc.y), IM_COL32(85, 95, 110, 120));
         const float half = kMouseBox * 0.5f - 4.0f;
-        const float ox = std::clamp(data.mouseDx / 30.0f, -1.0f, 1.0f) * half;
-        const float oy = std::clamp(data.mouseDy / 30.0f, -1.0f, 1.0f) * half;
-        const bool moved = std::fabs(data.mouseDx) > 0.1f || std::fabs(data.mouseDy) > 0.1f;
+        // 步行：这一拍的鼠标位移。飞行：鼠标摇杆此刻的位置（横滚向右、俯仰向前推是正，往前推时小点往上）。
+        const bool flying = data.flight.has_value();
+        const float mx = flying ? data.stickRoll * 30.0f : data.mouseDx;
+        const float my = flying ? -data.stickPitch * 30.0f : data.mouseDy;
+        const float ox = std::clamp(mx / 30.0f, -1.0f, 1.0f) * half;
+        const float oy = std::clamp(my / 30.0f, -1.0f, 1.0f) * half;
+        const bool moved = std::fabs(mx) > 0.1f || std::fabs(my) > 0.1f;
         dl->AddCircleFilled(ImVec2(mc.x + ox, mc.y + oy), moved ? 3.5f : 2.5f,
                             moved ? IM_COL32(68, 200, 255, 255) : IM_COL32(180, 195, 210, 200));
 

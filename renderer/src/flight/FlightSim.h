@@ -34,6 +34,7 @@ struct FlightConfig {
 
 // 给 HUD 和 CSV 的读数。
 struct Telemetry {
+    double timeS = 0.0;              // 从起飞起的物理时间，秒。它是确定的：包线的账按它算，不按提交时刻
     glm::dvec3 position{ 0.0 };      // 世界系，米
     glm::dvec3 velocity{ 0.0 };      // 世界系，米每秒
     double groundSpeed = 0.0;        // 米每秒
