@@ -1,0 +1,28 @@
+00:32:48 mock bridge listening on 127.0.0.1:9017  (832x464 @ 16 fps, 16 frames/chunk, jpeg, gen 1000 ms, jitter 0 ms, replay /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/data/recordings/g1_lake (recorded))
+00:32:48 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
+00:32:51 client ('127.0.0.1', 65033) connected (1 connected)
+00:33:22 client ('127.0.0.1', 65033) disconnected
+00:33:24 client ('127.0.0.1', 65041) connected (1 connected)
+00:33:54 client ('127.0.0.1', 65041) disconnected
+00:33:56 client ('127.0.0.1', 65049) connected (1 connected)
+00:34:26 client ('127.0.0.1', 65049) disconnected
+00:34:28 client ('127.0.0.1', 65061) connected (1 connected)
+00:34:33 client ('127.0.0.1', 65061) disconnected
+00:34:35 client ('127.0.0.1', 65062) connected (1 connected)
+00:34:40 client ('127.0.0.1', 65062) disconnected
+00:34:42 client ('127.0.0.1', 65063) connected (1 connected)
+00:34:47 client ('127.0.0.1', 65063) disconnected
+00:34:49 client ('127.0.0.1', 65064) connected (1 connected)
+00:34:54 client ('127.0.0.1', 65064) disconnected
+00:34:56 client ('127.0.0.1', 65067) connected (1 connected)
+00:35:11 client ('127.0.0.1', 65067) disconnected
+00:35:13 client ('127.0.0.1', 65069) connected (1 connected)
+00:35:27 client ('127.0.0.1', 65069) disconnected
+00:35:29 client ('127.0.0.1', 65074) connected (1 connected)
+00:35:43 client ('127.0.0.1', 65074) disconnected
+00:35:45 client ('127.0.0.1', 65075) connected (1 connected)
+00:36:00 client ('127.0.0.1', 65075) disconnected
+00:36:02 client ('127.0.0.1', 65088) connected (1 connected)
+00:36:16 client ('127.0.0.1', 65088) disconnected
+00:36:18 client ('127.0.0.1', 65090) connected (1 connected)
+00:36:32 client ('127.0.0.1', 65090) disconnected

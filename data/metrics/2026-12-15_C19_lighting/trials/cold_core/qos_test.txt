@@ -1,0 +1,6 @@
+c++ -O3 -DNDEBUG -std=c++20 -arch arm64 -I renderer/src -I /opt/homebrew/include qos_test.cpp renderer/build/libpenelopeia_light.a renderer/build/libpenelopeia_camera.a（仓库根目录下；12 月 15 日 00:41 量，构建 edf2547 的库）
+Tue Dec 15 00:40:59 CST 2026
+up 54 days, 4 hrs, 3 users, load averages: 2.47 2.61 2.72
+紧的循环                                 中位数 0.631  最小 0.564  最大 1.728
+每次睡 60 毫秒                          中位数 2.687  最小 0.577  最大 4.326
+睡 60 毫秒，QoS USER_INITIATED           中位数 2.950  最小 1.406  最大 4.399

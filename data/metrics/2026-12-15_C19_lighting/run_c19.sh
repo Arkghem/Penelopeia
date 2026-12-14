@@ -93,8 +93,8 @@ mkdir -p "$OUT/runs/big_stream_14s"
     > "$OUT/runs/big_stream_14s/stdout.txt" 2>&1
 kill "$MOCK_BIG" 2>/dev/null || true
 
-# 截图：PNG 转成 JPEG（质量 95）留在 images/ 里，再拼一张三种光的机体并排的图
-python3 "$HERE/images.py" "$OUT/images"
+# 截图：PNG 转成 JPEG（质量 95）留在 images/ 里，再拼一张三种光的机体并排的图，量机体顶部、底部的平均色（bands.md）
+python3 "$HERE/images.py" "$OUT/images" | tail -n +2 > "$OUT/bands.md"
 # 表
 python3 "$HERE/analyze.py" "$OUT" | tee "$OUT/summary.md"
 echo "写好了：${OUT}"

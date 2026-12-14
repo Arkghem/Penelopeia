@@ -1,0 +1,18 @@
+Tue Dec 15 00:32:44 CST 2026
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	31%; discharging; 1:25 remaining present: true
+ 0:32  up 54 days,  3:52, 3 users, load averages: 2.31 2.74 2.86
+最近的睡眠：
+2026-12-14 19:10:34 +0800 Sleep               	Entering Sleep state due to 'Sleep Service Back to Sleep':TCPKeepAlive=active Using Batt (Charge:60%) 308 secs  
+2026-12-14 19:15:42 +0800 DarkWake            	DarkWake from Deep Idle [CDNP] : due to smc.sysState.Wake(0x70070000) wifibt SMC.OutboxNotEmpty centauri-alpha E_TKO_NO_RESPONSE ARPT/ Using BATT (Charge:60%) 45 secs   
+2026-12-14 19:16:27 +0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:60%) 415 secs  
+最占 CPU 的八个进程（两次采样，取第二次）：
+PID    %CPU COMMAND         
+167    42.5 WindowServer    
+1109   35.1 BaiduIM         
+18473  14.2 ZCode Helper (Re
+0      5.2  kernel_task     
+536    4.9  WallpaperAerials
+986    3.9  top             
+78020  2.3  CLIP STUDIO     
+35891  1.8  Cherry Studio He
