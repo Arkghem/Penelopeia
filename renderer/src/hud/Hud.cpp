@@ -302,13 +302,20 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
         ImGui::Text("GPU --");
     } else {
         ImGui::Text("GPU %.3f ms (p95 %.3f)", data.gpuFrameMsP50, data.gpuFrameMsP95);
+        // 各段：传（上传）、扭（重投影）、景（场景通道，开着无人机时）、合（合成，包括叠层）
+        char line[128];
+        int used = std::snprintf(line, sizeof line, m_hasCjkFont ? "传 %.3f" : "up %.3f", data.gpuUploadMsP50);
         if (data.hasGpuWarp) {
-            ImGui::Text(m_hasCjkFont ? "传 %.3f  扭 %.3f  合 %.3f" : "up %.3f  wrp %.3f  cmp %.3f",
-                        data.gpuUploadMsP50, data.gpuWarpMsP50, data.gpuCompositeMsP50);
-        } else {
-            ImGui::Text(m_hasCjkFont ? "传 %.3f  合 %.3f" : "up %.3f  cmp %.3f",
-                        data.gpuUploadMsP50, data.gpuCompositeMsP50);
+            used += std::snprintf(line + used, sizeof line - static_cast<size_t>(used),
+                                  m_hasCjkFont ? "  扭 %.3f" : "  wrp %.3f", data.gpuWarpMsP50);
         }
+        if (data.hasGpuScene) {
+            used += std::snprintf(line + used, sizeof line - static_cast<size_t>(used),
+                                  m_hasCjkFont ? "  景 %.3f" : "  scn %.3f", data.gpuSceneMsP50);
+        }
+        std::snprintf(line + used, sizeof line - static_cast<size_t>(used), m_hasCjkFont ? "  合 %.3f" : "  cmp %.3f",
+                      data.gpuCompositeMsP50);
+        ImGui::TextUnformatted(line);
     }
 
     // 3. 播放

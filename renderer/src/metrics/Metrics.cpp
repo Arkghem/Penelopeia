@@ -281,6 +281,9 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
         if (gpu.hasWarp) {
             m_gpuWarpMs.push_back(gpu.warpMs);
         }
+        if (gpu.hasScene) {
+            m_gpuSceneMs.push_back(gpu.sceneMs);
+        }
         m_gpuCompositeMs.push_back(gpu.compositeMs);
         m_gpuFrameMs.push_back(gpu.frameMs);
     }
@@ -292,6 +295,9 @@ Metrics::GpuSummary Metrics::gpuSummary(void) const {
     g.warpedFrames = m_measuredWarpedFrames;
     if (!m_gpuWarpMs.empty()) {
         g.warpMsP50 = percentileCopy(m_gpuWarpMs, 50.0);
+    }
+    if (!m_gpuSceneMs.empty()) {
+        g.sceneMsP50 = percentileCopy(m_gpuSceneMs, 50.0);
     }
     if (m_gpuFrameMs.empty()) {
         return g;
@@ -348,7 +354,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "flight_t,drone_x_m,drone_y_m,drone_z_m,drone_heading_deg,drone_roll_deg,drone_pitch_deg,drone_tilt_deg,"
                "drone_speed_mps,drone_vspeed_mps,drone_alt_m,drone_on_ground,"
                "drone_throttle,drone_hover_throttle,drone_volts,drone_battery,"
-               "wind_x_mps,wind_y_mps,cam_speed_u,cam_lag_m,cam_speed_clamps,cam_turn_clamps\n";
+               "wind_x_mps,wind_y_mps,cam_speed_u,cam_lag_m,cam_speed_clamps,cam_turn_clamps,"
+               // 末尾再加 1 列 gpu_scene_ms（C18，开着无人机时场景通道在 GPU 上的时间，只在量到的拍上有）
+               "gpu_scene_ms\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -416,6 +424,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             } else {
                 out << std::string(22, ',');
             }
+            // 场景通道在 GPU 上的时间（C18）：不开无人机、运行时不支持时间戳、或者结果还没取到时留空
+            out << ',';
+            if (r.hasGpu && r.gpu.hasScene) {
+                out << r.gpu.sceneMs;
+            }
             out << '\n';
         }
     }
@@ -439,7 +452,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                // 飞行（C17）：fly 是 0 时后面 13 列留空
                "fly,flight_mode,meters_per_u,wind,flight_top_speed_mps,flight_max_speed_mps,flight_path_m,"
                "flight_alt_min_m,flight_alt_max_m,flight_min_battery,flight_max_cam_speed_u,flight_max_cam_lag_m,"
-               "flight_speed_clamps,flight_turn_clamps\n";
+               "flight_speed_clamps,flight_turn_clamps,"
+               // 无人机的模型（C18，文件名，不画时留空）和场景通道在 GPU 上的时间的中位数（只在开着无人机的拍上算）
+               "drone_model,gpu_scene_ms_p50\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -524,6 +539,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
         } else {
             out << std::string(13, ',');
         }
+        out << ',' << csvEscape(m_config.droneModel)
+            << ',' << (m_gpuSceneMs.empty() ? "" : formatFixed(percentileCopy(m_gpuSceneMs, 50.0), 4));
         out << '\n';
     }
 

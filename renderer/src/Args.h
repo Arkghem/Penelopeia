@@ -53,6 +53,12 @@ struct Args {
     double metersPerU = 0.9;         // --meters-per-u：场景的尺度，极速和相机速度的换算用（长城 0.9，巨石阵 0.58）
     bool noWind = false;             // --no-wind
     bool scriptFlight = false;       // 没有窗口时照脚本飞（flight/FlightInput.h 的 FlightScript），要配 --fly
+    // 无人机的模型（C18，render/Drone.h）。不给 --drone 就不画无人机。都要配 --fly
+    std::string dronePath;           // --drone：.glb
+    double droneSize = 0.30;         // --drone-size：模型在水平方向最长的一边画成多少米；0 用模型原来的尺寸和位置
+    double droneYawDeg = 0.0;        // --drone-yaw：先绕模型的竖直轴转多少度（机头不朝模型 +z 的）
+    char droneUp = 'y';              // --drone-up y|z：模型的竖直轴是 y（glTF 的规定）还是 z
+    bool noProps = false;            // --no-props：不自己画桨叶和桨盘（模型自己带桨的时候）
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

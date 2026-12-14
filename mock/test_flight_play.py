@@ -9,13 +9,22 @@ flight, and the CSV has to show:
   envelope beat by beat the chase camera moves at most 4 u/s and turns at most 45 deg/s (11.25 deg per 0.25 s),
            counted on the physics clock flight_t; cam_speed_u never passes 4
   reset    --script-reset is a new takeoff mid-air: the drone is back over its rest spot, the camera at the origin,
-           the clamp counters at zero
+           the clamp counters at zero, and the script starts over (the first two seconds are a hover, so the body
+           stays level at the hover throttle after the reset as at the first takeoff)
   columns  client_session.csv says fly = 1 with the flight summary; without --fly the flight columns are blank
            and fly = 0
   args     --script-flight without --fly is refused before anything is started
+  drone    with --drone (C18) the model is drawn where the flight puts the body: a cube built here, black with a
+           magenta emissive, hovering at the rest spot, covers exactly the pixels a pinhole camera at the chase
+           camera's position projects it to (its near face and, seen from above, its top). client_session.csv names
+           the model, the frames have the scene pass's GPU time (blank where the runtime has no timestamps).
+           --drone without --fly is refused
+  reset    from a new takeoff until the new rollout's first frame comes up (about a second) the frames on screen
+           still belong to the old rollout; the body, already back in front of the chase camera, has to be drawn
+           in that rollout's base, i.e. still at the hover spot on screen (beats dumped, three of them read)
 
 A GPU is needed, as for the other renderer tests; without the binary the tests are skipped. Standard library only.
-The flying run is fourteen seconds, the walking one two.
+The flying run is fourteen seconds, the walking one two, the drone ones a second or two.
 
     python3 -m unittest discover -s mock -v
 """
@@ -23,12 +32,15 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import json
 import math
 import os
 import sys
+import struct
 import tempfile
 import unittest
 from pathlib import Path
+import zlib
 
 _HERE = Path(__file__).resolve().parent
 for _p in (_HERE.parent / "protocol", _HERE):
@@ -52,6 +64,10 @@ SESSION_FLIGHT_COLUMNS = (
 )
 FLY_SECONDS = 14.0
 RESET_SECONDS = 10.0
+SCENE_COLUMN = "gpu_scene_ms"        # client_frames.csv 的最后一列：场景通道在 GPU 上的时间，只在开着无人机的拍上有
+SESSION_SCENE_COLUMNS = ("drone_model", "gpu_scene_ms_p50")
+# 湖的内参（camera/Reproject.h），假桥接的 HELLO 不带内参，渲染器用的就是这一组
+LAKE_INTRINSICS = (415.53, 401.85, 415.7778, 231.7867)   # fx, fy, cx, cy
 
 
 def wrap180(deg: float) -> float:
@@ -61,6 +77,115 @@ def wrap180(deg: float) -> float:
 def at_time(row: dict[str, str], origin: dict[str, str]) -> float:
     """Seconds from the origin row's submit time."""
     return (int(row["t_submit_ns"]) - int(origin["t_submit_ns"])) / 1e9
+
+
+def build_cube_glb(path: Path) -> None:
+    """A glTF binary: one cube from -1 to 1 around the origin, twelve triangles, one material. Black, dielectric and
+    fully rough, so the Cook-Torrance part adds a few codes of white at most; the emissive factor is magenta, so
+    every pixel of it comes out magenta whatever the lighting. No textures, no tangents: the importer must do
+    without them, as a real model without a normal map does."""
+    faces = (((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, 0, -1), (-1, 0, 0), (0, 1, 0)),
+             ((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, 1)),
+             ((0, 1, 0), (0, 0, 1), (1, 0, 0)), ((0, -1, 0), (0, 0, -1), (1, 0, 0)))
+    positions, normals, indices = [], [], []
+    for n, t, b in faces:                 # t x b = n, so the four corners go anticlockwise seen from outside
+        for st, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            positions.append(tuple(n[i] + st * t[i] + sb * b[i] for i in range(3)))
+            normals.append(n)
+        k = len(positions) - 4
+        indices += (k, k + 1, k + 2, k, k + 2, k + 3)
+    views = [(0, 288), (288, 288), (576, 72)]
+    doc = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "cube"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
+        "materials": [{"name": "magenta", "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1], "metallicFactor": 0.0,
+                                                                   "roughnessFactor": 1.0},
+                       "emissiveFactor": [1.0, 0.0, 1.0]}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 24, "type": "VEC3",
+                       "min": [-1, -1, -1], "max": [1, 1, 1]},
+                      {"bufferView": 1, "componentType": 5126, "count": 24, "type": "VEC3"},
+                      {"bufferView": 2, "componentType": 5123, "count": 36, "type": "SCALAR"}],
+        "bufferViews": [{"buffer": 0, "byteOffset": off, "byteLength": size, "target": target}
+                        for (off, size), target in zip(views, (34962, 34962, 34963))],
+        "buffers": [{"byteLength": 648}],
+    }
+    js = json.dumps(doc, separators=(",", ":")).encode() + b" " * (-len(json.dumps(doc, separators=(",", ":"))) % 4)
+    blob = (struct.pack("<72f", *[c for p in positions for c in p]) + struct.pack("<72f", *[c for n in normals for c in n])
+            + struct.pack("<36H", *indices))
+    assert len(blob) == 648
+    glb = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)) + struct.pack("<I4s", len(js), b"JSON") + js \
+        + struct.pack("<I4s", len(blob), b"BIN\0") + blob
+    path.write_bytes(glb)
+
+
+def png_pixels(data: bytes) -> tuple[int, int, list[bytes]]:
+    """An 8-bit RGBA, non-interlaced PNG as (width, height, one RGBA row per line), the filters undone."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "不是 PNG"
+    idat, pos, header = bytearray(), 8, None
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        elif kind == b"IEND":
+            break
+        pos += 12 + length
+    width, height, depth, colour, _, _, interlace = header
+    assert (depth, colour, interlace) == (8, 6, 0), header
+    raw = zlib.decompress(bytes(idat))
+    stride = width * 4
+    assert len(raw) == (stride + 1) * height
+    rows, prev, pos = [], bytearray(stride), 0
+    for _ in range(height):
+        kind, line, pos = raw[pos], bytearray(raw[pos + 1:pos + 1 + stride]), pos + 1 + stride
+        for i in range(stride):
+            a = line[i - 4] if i >= 4 else 0
+            b = prev[i]
+            if kind == 1:
+                line[i] = (line[i] + a) & 255
+            elif kind == 2:
+                line[i] = (line[i] + b) & 255
+            elif kind == 3:
+                line[i] = (line[i] + ((a + b) >> 1)) & 255
+            elif kind == 4:
+                c = prev[i - 4] if i >= 4 else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            else:
+                assert kind == 0, kind
+        rows.append(bytes(line))
+        prev = line
+    return width, height, rows
+
+
+def hover_box() -> tuple[tuple[float, float, float, float], float]:
+    """Where the cube at the rest spot lands on an 832x464 target, and how many pixels it covers.
+
+    The body is 2.2 m in front of the chase camera and 0.6 m below it, seen from above, so its near face and its
+    top are visible. The cube is fitted to 0.30 m, so the near face is (2.2 - 0.15) / 0.9 u from the camera and the
+    top's far edge (2.2 + 0.15) / 0.9 u. Pinhole, (u, v) = (cx + fx*x/z, cy + fy*y/z), y down.
+    Returns ((left, right, top, bottom), area)."""
+    fx, fy, cx, cy = LAKE_INTRINSICS
+    half, near, far, centre_y = 0.15 / 0.9, (2.2 - 0.15) / 0.9, (2.2 + 0.15) / 0.9, 0.6 / 0.9
+    width_near, width_far = fx * 2 * half / near, fx * 2 * half / far
+    join, top = cy + fy * (centre_y - half) / near, cy + fy * (centre_y - half) / far
+    box = (cx - width_near / 2, cx + width_near / 2, top, cy + fy * (centre_y + half) / near)
+    return box, width_near * fy * 2 * half / near + (join - top) * (width_near + width_far) / 2   # near face + top's trapezoid
+
+
+def magenta_bbox(pixels: list[bytes]) -> tuple[int, int, int, int, int]:
+    """(left, right + 1, top, bottom + 1, count) of the magenta pixels (the cube's emissive; the test card's purple
+    is 150, 70, 190, so nothing else matches)."""
+    xs, ys = [], []
+    for y, row in enumerate(pixels):
+        for x in range(len(row) // 4):
+            if row[4 * x] > 240 and row[4 * x + 2] > 240 and row[4 * x + 1] < 60:
+                xs.append(x)
+                ys.append(y)
+    return (min(xs), max(xs) + 1, min(ys), max(ys) + 1, len(xs)) if xs else (0, 0, 0, 0, 0)
 
 
 class FlyTests(unittest.IsolatedAsyncioTestCase):
@@ -187,6 +312,14 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                         "重新起飞 0.05 秒以后相机还在原点")
         self.assertLess(float(later["drone_alt_m"]), 1.05)
         self.assertGreater(float(later["drone_alt_m"]), 0.8)
+        # 脚本从头来：头两秒是悬停，机体是平的、油门在悬停值上（没有定点悬停，开着风它会顺着风漂，位置不看）。
+        # 12 月 14 日以前脚本的时钟不清，重新起飞以后照旧按巡航的杆量飞，0.13 秒机头就压到 10 度
+        hovering = [r for r in rows[reset_index:] if 0.03 <= float(r["flight_t"]) <= 1.8]
+        self.assertGreater(len(hovering), 20, "重新起飞以后悬停的那一段有拍")
+        self.assertLess(max(abs(float(r["drone_pitch_deg"])) for r in hovering), 0.5, "悬停时机体是平的")
+        self.assertLess(max(abs(float(r["drone_roll_deg"])) for r in hovering), 0.5)
+        self.assertLess(max(abs(float(r["drone_throttle"]) - float(r["drone_hover_throttle"])) for r in hovering), 0.01,
+                        "悬停时油门在悬停值上")
 
         # 会话
         session = files["client_session.csv"][0]
@@ -212,7 +345,95 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
         self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2)
         self.assertEqual(len(FLIGHT_COLUMNS), 22)
-        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS))
+        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1)
+        self.assertEqual(list(frames[0])[-1], SCENE_COLUMN, f"{SCENE_COLUMN} 在表头的末尾")
+        self.assertTrue(all(r[SCENE_COLUMN] == "" for r in frames), "不开无人机就没有场景通道：留空")
+        for name in SESSION_SCENE_COLUMNS:
+            self.assertIn(name, session)
+        self.assertEqual(session["drone_model"], "")
+        self.assertEqual(session["gpu_scene_ms_p50"], "")
+
+    async def test_drone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            glb, shot = Path(tmp) / "cube_magenta.glb", Path(tmp) / "drone.png"
+            build_cube_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--until-frame", "4",
+                "--screenshot", str(shot), cap=30.0)
+            self.assertEqual(code, 0, out)
+            self.assertIn("无人机：cube_magenta.glb，1 个部件、12 个三角形、1 个材质、0 张贴图；摆到机体上前后 "
+                          "0.300 米、左右 0.300 米、高 0.300 米（比例 0.150）；桨叶按飞行的参数画", out)
+            self.assertTrue(shot.exists(), out)
+            width, height, pixels = png_pixels(shot.read_bytes())
+
+        session = files["client_session.csv"][0]
+        self.assertEqual(session["drone_model"], "cube_magenta.glb")
+        self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
+        rows = [r for r in files["client_frames.csv"] if r["frame_id"]]
+        self.assertTrue(rows)
+        timed = {r[SCENE_COLUMN] != "" for r in rows}
+        # KosmicKrisp 上没有时间戳，整列留空；MoltenVK 上每一拍都有。不许一半有一半没有。汇总的 p50 只算预热以后的拍，
+        # 这一遍不到预热就退出了，所以它是空的（要有就大于 0）
+        self.assertEqual(len(timed), 1, f"{SCENE_COLUMN} 有的拍有、有的拍没有")
+        if session["gpu_scene_ms_p50"]:
+            self.assertTrue(timed.pop(), "汇总的 p50 有了，每拍的列却都是空的")
+            self.assertGreater(float(session["gpu_scene_ms_p50"]), 0.0)
+
+        self.assertEqual((width, height), (832, 464))
+        self.assertAtHover(pixels, "悬停")
+
+    def assertAtHover(self, pixels: list[bytes], where: str) -> None:
+        """The cube covers the pixels hover_box() says: each edge within 4 px, and a solid block (within 3%; the
+        sloped edges lose half a pixel a row)."""
+        found = magenta_bbox(pixels)
+        self.assertNotEqual(found[4], 0, f"{where}：画面上找不到机体")
+        box, area = hover_box()
+        for got, want, name in zip(found[:4], box, ("左", "右", "上", "下")):
+            self.assertAlmostEqual(got, want, delta=4.0, msg=f"{where}：机体的{name}边在画面上 {got}，针孔投影 {want:.1f}")
+        self.assertAlmostEqual(found[4] / area, 1.0, delta=0.03, msg=f"{where}：机体是实心的一块")
+
+    async def test_drone_after_reset(self):
+        first, last, reset_at = 60, 620, 7.5
+        with tempfile.TemporaryDirectory() as tmp:
+            glb, dump = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
+            build_cube_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--script-reset", str(reset_at),
+                "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "9.5", cap=45.0)
+            self.assertEqual(code, 0, out)
+            with open(dump / "beats.csv", newline="") as f:
+                beats = list(csv.DictReader(f))
+            # 重新起飞的那一拍：物理时钟倒退。client_frames.csv 的行就是拍
+            rows = files["client_frames.csv"]
+            flight_t = [float(r["flight_t"]) if r["flight_t"] else None for r in rows]
+            reset_beat = next(i for i in range(1, len(rows)) if flight_t[i] is not None and flight_t[i - 1] is not None
+                              and flight_t[i] < flight_t[i - 1])
+            # 按 R 的时候缓冲里还有上一轮的半块（节拍器 750 毫秒，一块 16 帧一秒），这一块放完、新一轮的首帧才上屏。
+            # 块号和这一拍同一个的拍都是上一轮的帧
+            old_chunk = rows[reset_beat]["chunk"]
+            last_old = max(i for i in range(reset_beat, len(rows)) if rows[i]["chunk"] == old_chunk and rows[i]["frame_id"])
+            self.assertGreaterEqual(last_old - reset_beat, 8, "按 R 以后上一轮的帧还在放：之间有拍")
+            self.assertLess(reset_beat, last, "留图的范围要盖住重新起飞")
+            self.assertLess(last_old, last, "留图的范围要盖住上一轮的帧放完")
+            for beat in sorted({reset_beat + 1, (reset_beat + last_old) // 2, last_old}):
+                path = dump / f"beat_{beat:06d}.png"
+                self.assertTrue(path.exists(), f"第 {beat} 拍没有留图")
+                self.assertTrue(any(int(b["beat"]) == beat for b in beats), f"beats.csv 里没有第 {beat} 拍")
+                _, _, pixels = png_pixels(path.read_bytes())
+                self.assertAtHover(pixels, f"重新起飞以后第 {beat - reset_beat} 拍（上一轮的帧，块 {old_chunk}）")
+
+    async def test_drone_needs_fly(self):
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "cube_magenta.glb"
+            build_cube_glb(glb)
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--drone", str(glb), "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("要配 --fly", (out + err).decode())
 
     async def test_script_flight_needs_fly(self):
         if not RENDERER.exists():

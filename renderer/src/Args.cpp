@@ -66,6 +66,12 @@ const char* kUsage =
     "  --meters-per-u 数    场景的尺度，极速和相机速度的换算用，默认 0.9（长城量到 0.90 到 0.92，巨石阵 0.58）\n"
     "  --no-wind            没有风（默认有：定常 0.6 米/秒加阵风 0.3）\n"
     "  --script-flight      没有窗口时照脚本飞（起飞、加速、巡航、转半圈、飞回来、逆风、落地，44 秒），要配 --fly\n"
+    "  --drone 路径.glb     无人机的模型（glTF 2.0 的 .glb，贴图嵌在里面或者和它放在一个目录），要配 --fly。\n"
+    "                      按背景此刻对应的相机和同一份内参投影，Cook-Torrance 着色；不给就不画\n"
+    "  --drone-size 数      模型在水平方向最长的一边画成多少米，默认 0.30；0 用模型原来的尺寸和位置\n"
+    "  --drone-yaw 度       先绕模型的竖直轴转多少度（机头不朝模型 +z 的），默认 0\n"
+    "  --drone-up y|z       模型的竖直轴：y（glTF 的规定，默认）或 z（按 Blender 的坐标导出、没换的）\n"
+    "  --no-props           不自己画桨叶和桨盘（默认按飞行的参数画四个，跟着电机的转速转）\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
@@ -263,6 +269,19 @@ Args parseArgs(int argc, char** argv) {
             args.noWind = true;
         } else if (arg == "--script-flight") {
             args.scriptFlight = true;
+        } else if (const auto v = valueOf(arg, "drone", i, argc, argv)) {
+            args.dronePath = std::string(*v);
+        } else if (const auto v = valueOf(arg, "drone-size", i, argc, argv)) {
+            args.droneSize = real(*v, "drone-size", 0.0, 10.0);
+        } else if (const auto v = valueOf(arg, "drone-yaw", i, argc, argv)) {
+            args.droneYawDeg = real(*v, "drone-yaw", -360.0, 360.0);
+        } else if (const auto v = valueOf(arg, "drone-up", i, argc, argv)) {
+            if (*v != "y" && *v != "z") {
+                bad("drone-up", "只能是 y 或 z");
+            }
+            args.droneUp = (*v)[0];
+        } else if (arg == "--no-props") {
+            args.noProps = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }
@@ -273,6 +292,9 @@ Args parseArgs(int argc, char** argv) {
     }
     if (!args.fly && (args.scriptFlight || args.manualMode)) {
         throw std::runtime_error(std::string("--script-flight 和 --flight-mode manual 要配 --fly\n\n") + kUsage);
+    }
+    if (!args.dronePath.empty() && !args.fly) {
+        throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);
     }
     return args;
 }

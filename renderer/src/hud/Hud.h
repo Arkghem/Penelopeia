@@ -48,6 +48,9 @@ struct HudData {
     // 重投影通道的时间只在转了的拍上有，最近两秒一拍都没转时 hasGpuWarp 为假
     bool hasGpuWarp = false;
     double gpuWarpMsP50 = 0.0;
+    // 场景通道（开着无人机）的时间同理，最近两秒一拍都没有时 hasGpuScene 为假
+    bool hasGpuScene = false;
+    double gpuSceneMsP50 = 0.0;
 
     // 3. 播放
     double neuralFps = 0.0;
