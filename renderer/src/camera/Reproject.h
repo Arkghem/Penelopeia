@@ -76,4 +76,11 @@ std::optional<Warp> reproject(const glm::dmat4& frameC2w, const glm::dmat4& came
 // 落在源画面之外由调用方判断（和 0、画面的宽高比）。
 std::optional<glm::dvec2> sourcePixel(const Warp& warp, const Intrinsics& k, const glm::dvec2& outPixel);
 
+// 无人机（客户端的三维物体）按“背景此刻对应的相机”投影（render/Drone.h）。frameC2w：上屏的这一帧生成时的
+// 相机；warp：这一拍实际做的重投影，空是没做；cameraPosition：玩家此刻的位置，和 frameC2w 在同一套基准里。
+// 重投影了，背景的朝向是帧的朝向右乘实际转过去的旋转（钳制时只转了一部分）；没重投影，就是帧的朝向。
+// 位置都用玩家此刻的：平移没有重投影，但无人机是客户端自己的东西，按玩家真实的位置画。
+glm::dmat4 backgroundCamera(const glm::dmat4& frameC2w, const std::optional<Warp>& warp,
+                            const glm::dvec3& cameraPosition);
+
 } // namespace cam

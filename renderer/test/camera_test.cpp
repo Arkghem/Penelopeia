@@ -1202,6 +1202,30 @@ int main(int argc, char** argv) {
             EXPECT_SAME(glm::dmat4(diag.rotation), glm::dmat4(want), 1e-12, "钳制是绕原来的那个轴转 10°");
             CHECK(cam::reproject(eye, mat4Of(level(9.0, 0.0)))->clamped == false, "没到上限就不钳");
         }
+
+        // 背景此刻对应的相机（无人机按它投影，cam::backgroundCamera）：没重投影就是帧的朝向；重投影了是帧的朝向
+        // 右乘实际转过去的旋转；位置都是玩家此刻的
+        {
+            const glm::dvec3 playerAt(4.0, 2.0, 9.0);
+            const glm::dmat4 frame = mat4Of(level(20.0, -5.0), glm::dvec3(3.0, 1.0, 7.0));
+            const glm::dmat4 player = mat4Of(level(60.0, -5.0), playerAt);
+            EXPECT_SAME(cam::backgroundCamera(frame, std::nullopt, playerAt), mat4Of(level(20.0, -5.0), playerAt), 1e-12,
+                        "没重投影：帧的朝向、玩家此刻的位置");
+            const cam::Warp clampedWarp = *cam::reproject(frame, player);
+            const glm::dmat4 turned = cam::backgroundCamera(frame, clampedWarp, playerAt);
+            CHECK(clampedWarp.clamped && near(cam::rotationBetweenDeg(frame, turned), clampedWarp.appliedDeg, 1e-9),
+                  "重投影了：从帧的朝向转过去实际转的角度（钳制时只有上限那么多）");
+            CHECK(near(cam::rotationBetweenDeg(frame, player) - cam::rotationBetweenDeg(turned, player),
+                       clampedWarp.appliedDeg, 1e-9),
+                  "转了以后离玩家的朝向近了实际转的那么多");
+            CHECK(glm::length(glm::dvec3(turned[3]) - playerAt) < 1e-12, "位置是玩家此刻的，不是帧的");
+            EXPECT_SAME(cam::backgroundCamera(player, std::nullopt, playerAt), player, 1e-12,
+                        "帧的朝向就是玩家的：背景相机就是玩家的相机");
+            // 帧在玩家的后面（平移了）：朝向照旧是帧的，位置换成玩家的
+            const glm::dmat4 behind = cam::backgroundCamera(frame, std::nullopt, playerAt);
+            CHECK(near(glm::dot(glm::dvec3(behind[2]), glm::normalize(glm::dvec3(frame[2]))), 1.0, 1e-12),
+                  "光轴还是帧的光轴");
+        }
     }
 
     if (g_failures == 0) {
