@@ -86,7 +86,7 @@ struct Hello {
     std::string prompt;
     // 场景的内参 fx, fy, cx, cy，按 width x height 的像素。引擎的六个示例场景内参不一样（湖和长城 fx 415.5，
     // 城堡、小巷、龙 502.9，巨石阵 476.9），桥接按引擎的规则从场景的 intrinsics.npy 换算了带来；flags 的
-    // 第 0 位是 1 时有。重投影和前景都用它。
+    // 第 0 位是 1 时有。重投影用它。
     std::optional<std::array<float, 4>> intrinsics;
 };
 

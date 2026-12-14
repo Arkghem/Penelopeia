@@ -138,15 +138,6 @@ target_include_directories(penelopeia_camera PUBLIC src)
 target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)
 target_compile_options(penelopeia_camera PRIVATE -Wall -Wextra)
 
-# 游戏状态（C3）：信标的布局、信号、显形、定位、计时、胜负、轨迹。纯数学，不开窗口，不依赖 Vulkan。
-# 关掉乘加合并：布局只用乘、加和比较，关了以后同一个种子在 Mac 和 Linux 上摆出来逐位相同（game_test 钉着一个）。
-add_library(penelopeia_game STATIC
-    src/game/Game.cpp
-)
-target_include_directories(penelopeia_game PUBLIC src)
-target_link_libraries(penelopeia_game PUBLIC glm::glm)
-target_compile_options(penelopeia_game PRIVATE -Wall -Wextra -ffp-contract=off)
-
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
@@ -154,10 +145,7 @@ add_executable(penelopeia_renderer
     src/render/BeatDump.cpp
     src/video/TextureRing.cpp
     src/render/Composer.cpp
-    src/render/DepthTarget.cpp
-    src/render/Foreground.cpp
     src/render/GpuTimer.cpp
-    src/render/PostProcess.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
     src/hud/Hud.cpp
@@ -165,7 +153,7 @@ add_executable(penelopeia_renderer
 )
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
-target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera penelopeia_game)
+target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
@@ -245,47 +233,6 @@ target_include_directories(penelopeia_warp_test PRIVATE src)
 target_link_libraries(penelopeia_warp_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
 target_compile_options(penelopeia_warp_test PRIVATE -Wall -Wextra)
 add_test(NAME warp COMMAND penelopeia_warp_test)
-
-# 前景的信标（C1）：轮廓对解析的投影逐像素比，前后关系，半透明，和重投影后的背景对齐。离屏，要显卡。
-add_executable(penelopeia_foreground_test
-    test/foreground_test.cpp
-    src/render/Composer.cpp
-    src/render/DepthTarget.cpp
-    src/render/Foreground.cpp
-    src/render/GpuTimer.cpp
-    src/render/Screenshot.cpp
-    src/render/WarpTarget.cpp
-    src/video/TextureRing.cpp
-)
-target_include_directories(penelopeia_foreground_test PRIVATE src)
-target_link_libraries(penelopeia_foreground_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
-target_compile_options(penelopeia_foreground_test PRIVATE -Wall -Wextra)
-add_test(NAME foreground COMMAND penelopeia_foreground_test)
-
-# 后处理通道（C2）：定位扫描波、低时间呼吸暗角、望远镜目镜遮罩与入梦过渡，逐像素对解析参考。离屏，要显卡。
-add_executable(penelopeia_post_test
-    test/post_test.cpp
-    src/render/Composer.cpp
-    src/render/DepthTarget.cpp
-    src/render/GpuTimer.cpp
-    src/render/PostProcess.cpp
-    src/render/Screenshot.cpp
-    src/video/TextureRing.cpp
-)
-target_include_directories(penelopeia_post_test PRIVATE src)
-target_link_libraries(penelopeia_post_test PRIVATE o5m_core stb penelopeia_video)
-target_compile_options(penelopeia_post_test PRIVATE -Wall -Wextra)
-add_test(NAME post COMMAND penelopeia_post_test)
-
-# 游戏状态的单元测试（C3）：布局、信号、显形、定位、胜负、轨迹、重放、坐标换算。时间、位置和按键由测试给
-add_executable(penelopeia_game_test test/game_test.cpp)
-target_link_libraries(penelopeia_game_test PRIVATE penelopeia_game)
-target_compile_options(penelopeia_game_test PRIVATE -Wall -Wextra)
-add_test(NAME game COMMAND penelopeia_game_test)
-# 整局游戏端到端（C3）：渲染器离屏、脚本的玩家，对着假桥接把赢、超时、两种重开各跑一遍，读 game_session.csv。
-# 要显卡；四遍合起来一分半钟左右
-add_test(NAME game_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_game_play.py)
-set_tests_properties(game_play PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 600)
 
 # 逐拍留图（G3 的第 6 步，render/BeatDump.h）。写盘的那一半不开窗口、不用 GPU：后台线程写 PNG 和 beats.csv，
 # 攒的到了上限要等。端到端那一半要显卡：渲染器离屏对着假桥接留几十拍，PNG、beats.csv 和 client_frames.csv 对得上

@@ -20,13 +20,10 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <limits>
 #include <numeric>
 #include <optional>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -41,7 +38,6 @@
 #include "Events/O5MKeyboardEvent.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
-#include "game/Game.h"
 #include "RHI/O5MInstance.h"
 #include "RHI/O5MSwapchain.h"
 #include "hud/Hud.h"
@@ -51,10 +47,7 @@
 #include "platform/WindowVisibility.h"
 #include "render/BeatDump.h"
 #include "render/Composer.h"
-#include "render/DepthTarget.h"
-#include "render/Foreground.h"
 #include "render/GpuTimer.h"
-#include "render/PostProcess.h"
 #include "render/Screenshot.h"
 #include "render/WarpTarget.h"
 #include "video/DecodeLoop.h"
@@ -72,9 +65,6 @@ constexpr int64_t kTickNs = kNsPerSecond / 60;
 constexpr int64_t kPingIntervalNs = kNsPerSecond / 5;
 // HUD 缓冲深度曲线的采样间隔（10 秒 = 100 点）。
 constexpr int64_t kDepthSampleNs = 100 * kNsPerMs;
-// 游戏（--game）的记录隔多久记一行（换局、定位、结束的那一拍另有）。
-constexpr int64_t kGameRowNs = 100 * kNsPerMs;
-constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
 struct FrameSync {
     vk::raii::CommandBuffer command;
@@ -166,86 +156,6 @@ float queryContentScale(O5MWindow* window, vk::Extent2D extent) {
     }
     // 离屏模式没有系统窗口：>= 1400 宽（例如 1664x928）按 Retina 2 倍缩放，方便截图核对清晰度
     return extent.width >= 1400 ? 2.0f : 1.0f;
-}
-
-// 折到 [−180, 180)：两个朝向差多少度，正号是要向右转
-double bearing180(double deg) {
-    double d = std::fmod(deg + 180.0, 360.0);
-    if (d < 0.0) {
-        d += 360.0;
-    }
-    return d - 180.0;
-}
-
-uint64_t randomSeed() {
-    return std::mt19937_64{ std::random_device{}() }();
-}
-
-// 游戏（--game）的逐拍记录，退出时写 game_session.csv（data/metrics/SCHEMA.md）。和 Metrics 一样只在
-// 内存里攒，退出时一次写出，不让写盘进 60 Hz 的循环。没开 --game 时是空的，不写文件。
-struct GameLog {
-    struct Row {
-        int64_t tNs = 0;
-        uint32_t rollout = 0;
-        uint64_t seed = 0;
-        game::Phase phase = game::Phase::Armed;
-        game::Observation observation;
-        bool fixHeld = false;
-        double x = 0.0;         // 这一轮的基准里相机的位置和视线的水平方向，就是交给游戏状态的那一份
-        double z = 0.0;
-        double forwardX = 0.0;
-        double forwardZ = 0.0;
-    };
-    std::vector<Row> rows;
-    size_t beaconCount = 0;     // 每个信标四列；各局的信标数相同
-    int64_t rowNs = 0;          // 上一行的时刻
-    int rowFixed = 0;           // 上一行时定位了几个
-    game::Phase rowPhase = game::Phase::Armed;
-};
-
-void writeGameLog(const GameLog& log, const std::string& outputDir) {
-    if (log.rows.empty() || outputDir.empty()) {
-        return;
-    }
-    const std::filesystem::path dir(outputDir);
-    std::filesystem::create_directories(dir);
-    const std::filesystem::path path = dir / "game_session.csv";
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        throw std::runtime_error("写不出 " + path.string());
-    }
-    char line[512];
-    out << "t_client_ns,rollout,seed,phase,elapsed_s,remaining_s,x,z,heading_deg,map_x,map_z,signal,signal_bars,"
-           "fixed,fix_prompt,fix_held,distance_walked,home_distance";
-    for (size_t i = 0; i < log.beaconCount; ++i) {
-        std::snprintf(line, sizeof(line), ",b%zu_distance,b%zu_bearing_deg,b%zu_alpha,b%zu_fixed", i, i, i, i);
-        out << line;
-    }
-    out << "\n";
-    for (const GameLog::Row& r : log.rows) {
-        const game::Observation& o = r.observation;
-        int fixed = 0;
-        for (const game::BeaconView& b : o.beacons) {
-            fixed += b.fixed ? 1 : 0;
-        }
-        std::snprintf(line, sizeof(line),
-                      "%lld,%u,%llu,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%d,%d,%d,%d,%.2f,%.3f",
-                      static_cast<long long>(r.tNs), r.rollout, static_cast<unsigned long long>(r.seed),
-                      static_cast<int>(r.phase), o.elapsed, o.remaining, r.x, r.z, o.headingDeg, o.mapX, o.mapZ,
-                      o.signal, o.signalBars, fixed, o.fixPrompt ? 1 : 0, r.fixHeld ? 1 : 0, o.distanceWalked,
-                      o.homeDistance);
-        out << line;
-        for (size_t i = 0; i < log.beaconCount && i < o.beacons.size(); ++i) {
-            const game::BeaconView& b = o.beacons[i];
-            std::snprintf(line, sizeof(line), ",%.3f,%.2f,%.3f,%d", b.distance, b.bearingDeg, b.alpha,
-                          b.fixed ? 1 : 0);
-            out << line;
-        }
-        out << "\n";
-    }
-    if (!out) {
-        throw std::runtime_error("写 " + path.string() + " 没写完");
-    }
 }
 
 // 给 HUD 用的滚动窗口数据（最近 2 秒帧间隔、最近 10 秒缓冲深度、最近 64 帧五段延迟）。
@@ -497,7 +407,7 @@ int run(const Args& args) {
            args.host.c_str(), args.port, hello.scene.c_str(),
            hello.width, hello.height, codecName(hello.codec), streamFps, targetFrames, args.bufferMs);
 
-    // 重投影（B4）和前景（C1）的内参。--intrinsics 给的优先；不给就用 HELLO 带来的，那是桥接按引擎的规则
+    // 重投影（B4）的内参。--intrinsics 给的优先；不给就用 HELLO 带来的，那是桥接按引擎的规则
     // 从场景自己的 intrinsics.npy 换算的（引擎的六个示例场景内参不一样：湖和长城 fx 415.5，城堡、小巷、龙
     // 502.9，巨石阵 476.9）；桥接没带（老版本的桥接）才用引擎 lake 场景的（camera/Reproject.h）。都按
     // 832x464 给，帧不是这个尺寸时照引擎的规则缩放。
@@ -604,84 +514,7 @@ int run(const Args& args) {
     ensureRenderFinished();
 
     TextureRing ring(device, hello.width, hello.height);
-    // 前景的信标（C1，render/Foreground.h）：--beacon 给了才有，开着 --game 时不理。给了，合成通道就带一张
-    // 深度附件，信标对着它画在背景上面；没给，合成和加前景以前是同一条路（不多深度附件，也不多清一次深度）
-    std::vector<fg::Beacon> beacons;
-    if (!args.game) {
-        for (const std::array<double, 3>& xyz : args.beacons) {
-            beacons.push_back(fg::Beacon{ .position = glm::dvec3(xyz[0], xyz[1], xyz[2]) });
-        }
-    }
-    // 游戏状态（C3，game/Game.h）：梦里的测绘，一局盖在一轮生成里。信标的位置由种子定，是客户端的几何，
-    // 画成前景的柱子；位置、朝向和时间每拍由主循环交给它，它给回仪器要的读数和信标的显形。
-    game::Rules gameRules;
-    gameRules.groundHeight = args.groundHeight;
-    if (args.timeLimitSeconds > 0.0) {
-        gameRules.timeLimit = args.timeLimitSeconds;
-    }
-    // 种子：--seed 给了每一局都用它（按 R 是同一个布局），不给每一局随机
-    const auto nextSeed = [&]() { return args.seed.value_or(randomSeed()); };
-    std::optional<game::Game> gameState;
-    if (args.game) {
-        gameState.emplace(nextSeed(), gameRules);
-        printf("游戏：%zu 个信标，离落点 %.0f 到 %.0f u、彼此至少 %.0f u，信号半径 %.0f u，%.0f u 以内显形，"
-               "%.0f u 以内、在视野里时按 F 定位，全部定位以后回到落点 %.0f u 以内提交；限时 %.0f 秒；"
-               "信标的底面在相机下方 %.1f u\n",
-               gameRules.beaconCount, gameRules.beaconMinDistance, gameRules.beaconMaxDistance,
-               gameRules.beaconMinSeparation, gameRules.signalRadius, gameRules.revealDistance,
-               gameRules.fixDistance, gameRules.homeRadius, gameRules.timeLimit, gameRules.groundHeight);
-    }
-    uint32_t gameRounds = 0;         // 开了几局（真正开始过的）
-    GameLog gameLog;
-    // 新的一局：按了 R，或者引擎自己重开了一轮（世界重新梦了一遍，回不去了）。换布局，回到没开始
-    const auto newGame = [&]() {
-        if (gameState) {
-            gameState->restart(nextSeed());
-        }
-    };
-    // 游戏的信标跟着状态走：位置（这一轮的基准里）、显形的不透明度、颜色、亮带。没显形的 alpha 是 0，前景不画。
-    // 全部信标定位完后，额外在落点竖起一根高挑的青白色归航光柱，给回落点交图一个明确的 3D 空间锚点。
-    const auto syncBeacons = [&]() {
-        if (!gameState) {
-            return;
-        }
-        const game::Observation& o = gameState->observation();
-        const bool showHomeSpire = o.allFixed && (o.phase == game::Phase::Playing || o.phase == game::Phase::Won);
-        beacons.resize(o.beacons.size() + (showHomeSpire ? 1 : 0));
-        for (size_t i = 0; i < o.beacons.size(); ++i) {
-            const game::BeaconView& v = o.beacons[i];
-            fg::Beacon& b = beacons[i];
-            b = fg::Beacon{};
-            b.position = gameState->beaconWorld(i);
-            b.alpha = static_cast<float>(v.alpha);
-            b.color = v.color;
-            b.glow = v.glow;
-        }
-        if (showHomeSpire) {
-            fg::Beacon& home = beacons.back();
-            home = fg::Beacon{};
-            home.position = gameState->homeWorld() + glm::dvec3(0.0, gameRules.groundHeight, 0.0);
-            home.height = 11.0;
-            home.halfWidth = 0.28;
-            home.color = game::kHomeColor;
-            home.alpha = o.phase == game::Phase::Won ? 0.95f : 0.85f;
-            home.glow = static_cast<float>(0.6 + 0.4 * std::sin(o.elapsed * 3.5));
-        }
-    };
-    syncBeacons();
-    const auto attachGame = [&](HudData& d, double zoom) {
-        d.telescopeZoom = zoom;
-        d.groundWalk = args.groundWalk;
-        if (gameState) {
-            d.game = &gameState->observation();
-            d.gameTrail = &gameState->trail();
-            d.gameSeed = gameState->seed();
-        }
-    };
-    const bool withForeground = !beacons.empty();
-    Composer composer(device, targetFormat, ring.setLayout(), withForeground);
-    Foreground foreground(device, targetFormat);
-    PostProcess postProcess(device, targetFormat, withForeground);
+    Composer composer(device, targetFormat, ring.setLayout());
     Hud hud(Hud::Init{
         .instance = *instance.getInstance(),
         .physicalDevice = *device.getPhysicalDevice(),
@@ -689,7 +522,6 @@ int run(const Args& args) {
         .queueFamily = device.getQueueFamilyIndex(),
         .queue = *device.getQueue(),
         .colorFormat = targetFormat,
-        .depthFormat = withForeground ? fg::kDepthFormat : vk::Format::eUndefined,
         .minImageCount = std::max(2u, kFramesInFlight),
         .imageCount = std::max(2u, targetImageCount),
         .monoFontPath = args.fontMonoPath,
@@ -700,15 +532,6 @@ int run(const Args& args) {
     // 重投影的中间图（B4）：每个帧槽一张，大小和目标图一样。有窗口时交换链重建要跟着重建。
     std::unique_ptr<WarpTarget> warpTargets = std::make_unique<WarpTarget>(
         device, swapchain ? swapchain->getExtent() : offscreen->extent(), ring.sampler(), kFramesInFlight);
-    // 前景的深度图（C1）：也是每个帧槽一张，大小和目标图一样，跟着中间图一起重建。没有信标时不建。
-    const auto makeDepthTargets = [&]() -> std::unique_ptr<DepthTarget> {
-        if (!withForeground) {
-            return nullptr;
-        }
-        return std::make_unique<DepthTarget>(
-            device, swapchain ? swapchain->getExtent() : offscreen->extent(), kFramesInFlight);
-    };
-    std::unique_ptr<DepthTarget> depthTargets = makeDepthTargets();
     // 交换链按窗口现在的尺寸重建。窗口最小化时尺寸是 0，这时不重建，返回假。
     const auto rebuildSwapchain = [&]() {
         const auto [width, height] = window->getFramebufferSize();
@@ -718,20 +541,18 @@ int run(const Args& args) {
         swapchain->rebuild(vk::Extent2D{ width, height });
         ensureRenderFinished();
         hud.setMinImageCount(swapchain->getImageCount());
-        // 中间图和深度图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
+        // 中间图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
         warpTargets = std::make_unique<WarpTarget>(
             device, swapchain->getExtent(), ring.sampler(), kFramesInFlight);
-        depthTargets = makeDepthTargets();
         return true;
     };
 
     // 3. 本地按键和鼠标位移。
     bool hudVisible = !args.noHud;      // --no-hud：什么都不画
-    bool debugVisible = !args.instrumentsOnly;   // 调试面板和输入叠层；H 开关它。仪器面板（--game）不受影响
+    bool debugVisible = true;           // 调试面板和输入叠层；H 开关它
     bool paused = false;
     bool resetRequested = false;
     bool quitRequested = false;
-    bool rightMouseHeld = false;
     float mouseDx = 0.0f;
     float mouseDy = 0.0f;
     float overlayMouseDx = 0.0f;
@@ -741,12 +562,6 @@ int run(const Args& args) {
             const auto& e = static_cast<const O5MMouseMovedEvent&>(base);
             mouseDx += e.getX();
             mouseDy += e.getY();
-        });
-        window->getEventBus().addEvent<O5MMouseButtonEvent>([&](const O5MEvent& base) {
-            const auto& e = static_cast<const O5MMouseButtonEvent&>(base);
-            if (e.getButton() == O5MMouseButtonEvent::Button_Right) {
-                rightMouseHeld = (e.getAction() == O5MMouseButtonEvent::Pressed);
-            }
         });
         window->getEventBus().addEvent<O5MKeyboardEvent>([&](const O5MEvent& base) {
             const auto& e = static_cast<const O5MKeyboardEvent&>(base);
@@ -779,11 +594,8 @@ int run(const Args& args) {
         });
     }
 
-    // 客户端相机和引擎相机的记录（B2）。--poses 时每条 CONTROL 带相机轨迹在一段窗口上的四等分；
-    // --game 下默认启用 C13 贴地走（groundLock），禁止飞天钻地。
-    cam::Config camConfig;
-    camConfig.groundLock = args.groundWalk;
-    cam::ClientCamera camera(camConfig);
+    // 客户端相机和引擎相机的记录（B2）。--poses 时每条 CONTROL 带相机轨迹在一段窗口上的四等分。
+    cam::ClientCamera camera;
     cam::EngineTrack track;
     track.setFrameLerp(!args.noPoseLerp);     // C15：按视频帧插值位姿，--no-pose-lerp 关掉
     int64_t appliedStartNs = 0;      // 0：还没有窗口被消费过，从相机历史的最开头算
@@ -794,18 +606,13 @@ int run(const Args& args) {
     bool lookStarted = false;
     int64_t lookStartNs = 0;
     bool lookDone = false;
-    // --autoplay：F 一拍按一拍松（游戏状态按上升沿算，按住不放只定位一个）；输赢定了 2 秒以后退出
-    bool autoplayFix = false;
-    int64_t gameEndNs = 0;
-    int64_t previousTickNs = 0;
     int64_t firstFrameNs = 0;        // 第一个神经帧上屏以后的第一拍
     bool scriptResetDone = false;    // --script-reset 只重开一次
 
     // 4. 主循环。
-    // --screenshot 不带 --duration-s 时默认跑 2 秒；--autoplay 例外，等输赢定了它自己退；--dump-beats 例外，
-    // 留到第“止”拍就退（主循环开头查）。两个都不给就一直跑到 Esc，离屏时没有 Esc，所以要给一个
-    const double durationSeconds = (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.autoplay &&
-                                    !args.dumpBeats)
+    // --screenshot 不带 --duration-s 时默认跑 2 秒；--dump-beats 例外，留到第“止”拍就退（主循环开头查）。
+    // 两个都不给就一直跑到 Esc，离屏时没有 Esc，所以要给一个
+    const double durationSeconds = (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.dumpBeats)
                                        ? 2.0
                                        : args.durationSeconds;
     const int64_t startNs = nowNs();
@@ -874,14 +681,11 @@ int run(const Args& args) {
     std::vector<double> poseDeltas;      // 每个上屏的神经帧：它的位姿到玩家相机的转角
     std::vector<double> warpApplied;     // 每个重投影的拍：实际转了多少度
     uint64_t clampedTicks = 0;
-    // 望远镜（C14）当前缩放倍率：有窗口时按住右键平滑升到 2×；离屏由 --script-zoom 给
-    double currentZoom = (!window && !args.noTelescope) ? args.scriptZoom : 1.0;
-    // 重投影（B4）与望远镜（C14）交给合成器的样子。两者都不起作用时返回空指针。
+    // 重投影（B4）交给合成器的样子。不起作用时返回空指针。
     Composer::Warp composerWarp;
     const auto composerWarpOf = [&](const std::optional<cam::Warp>& warp, size_t frameSlot)
         -> const Composer::Warp* {
-        const bool zooming = !args.noWarp && currentZoom > 1.001;
-        if (!warp.has_value() && !zooming) {
+        if (!warp.has_value()) {
             return nullptr;
         }
         const WarpTarget::Slot slot = warpTargets->slot(frameSlot);
@@ -889,82 +693,13 @@ int run(const Args& args) {
         composerWarp.view = slot.view;
         composerWarp.set = slot.set;
         composerWarp.extent = warpTargets->extent();
-        composerWarp.rotation = warp.has_value() ? glm::mat3(warp->rotation) : glm::mat3(1.0f);
+        composerWarp.rotation = glm::mat3(warp->rotation);
         composerWarp.fx = static_cast<float>(intrinsics.fx);
         composerWarp.fy = static_cast<float>(intrinsics.fy);
         composerWarp.cx = static_cast<float>(intrinsics.cx);
         composerWarp.cy = static_cast<float>(intrinsics.cy);
-        composerWarp.zoom = static_cast<float>(currentZoom);
         composerWarp.edgeFadePx = args.warpEdgeFade ? 28.0f : 0.0f;
         return &composerWarp;
-    };
-    // 前景的深度附件：这一拍的帧槽那一张。没有信标时合成通道不带深度附件，给空
-    Composer::Depth composerDepth;
-    const auto composerDepthOf = [&](size_t frameSlot) -> const Composer::Depth* {
-        if (!withForeground) {
-            return nullptr;
-        }
-        const DepthTarget::Slot slot = depthTargets->slot(frameSlot);
-        composerDepth.image = slot.image;
-        composerDepth.view = slot.view;
-        composerDepth.extent = slot.extent;
-        return &composerDepth;
-    };
-    // 前景按“背景此刻对应的相机”投影（render/Foreground.h）。望远镜开镜时焦距同倍放大，
-    // 保证信标与缩放后的背景严丝合缝对齐。
-    const auto composerForegroundOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
-                                          const std::optional<uint32_t>& frameRollout,
-                                          const vk::Extent2D& targetExtent) -> Composer::ForegroundLayer {
-        if (beacons.empty() || !pose.frameC2w.has_value() || !pose.cameraInBase.has_value() ||
-            !frameRollout.has_value() || *frameRollout != camera.rollout()) {
-            return Composer::ForegroundLayer{};
-        }
-        const cam::Intrinsics zoomedIntrinsics{
-            intrinsics.fx * currentZoom,
-            intrinsics.fy * currentZoom,
-            intrinsics.cx,
-            intrinsics.cy,
-        };
-        const fg::Camera fgCamera{
-            cam::foregroundCamera(*pose.frameC2w, warp, glm::dvec3((*pose.cameraInBase)[3])),
-            zoomedIntrinsics,
-        };
-        const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
-        return [&foreground, fgCamera, rect, &beacons](vk::raii::CommandBuffer& cmd) {
-            foreground.record(cmd, fgCamera, rect, beacons);
-        };
-    };
-    // C2 自定义 GLSL 后处理：定位扫描波、交图辉光、低时间呼吸暗角、望远镜目镜与入梦过渡。--no-post 关掉。
-    const auto composerPostOf = [&](int64_t atNs, const vk::Extent2D& targetExtent) -> Composer::PostLayer {
-        if (args.noPost) {
-            return Composer::PostLayer{};
-        }
-        const vk::Rect2D rect = Composer::fitRect(ring.extent(), targetExtent);
-        post::Params p;
-        p.aspect = rect.extent.height > 0
-            ? static_cast<float>(rect.extent.width) / static_cast<float>(rect.extent.height)
-            : 16.0f / 9.0f;
-        p.clockSeconds = static_cast<float>(static_cast<double>(atNs - startNs) / static_cast<double>(kNsPerSecond));
-        p.telescopeBlend = std::clamp(static_cast<float>(currentZoom - 1.0), 0.0f, 1.0f);
-        if (gameState) {
-            const game::Observation& o = gameState->observation();
-            p.fixPulseAge = static_cast<float>(o.fixPulseAge);
-            p.winPulseAge = static_cast<float>(o.winPulseAge);
-            if (o.phase == game::Phase::Playing && o.remaining < 25.0) {
-                p.lowTimeUrgency = std::clamp(static_cast<float>((25.0 - o.remaining) / 25.0), 0.0f, 1.0f);
-            }
-            if (o.phase == game::Phase::Armed) {
-                p.dreamDim = 0.62f;
-            } else if (o.phase == game::Phase::Playing && o.elapsed < 0.6) {
-                p.dreamDim = 0.62f * static_cast<float>(1.0 - o.elapsed / 0.6);
-            }
-        }
-        if (!p.active()) {
-            return Composer::PostLayer{};
-        }
-        return [&postProcess, p](vk::raii::CommandBuffer& cmd) {
-            postProcess.record(cmd, p);
-        };
     };
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
@@ -993,11 +728,6 @@ int run(const Args& args) {
             window->pollEvents();
         }
         const int64_t now = nowNs();
-        // 上一拍有多长（封顶 0.25 秒）：--autoplay 的转向按它给，机器被拖慢时转速不变
-        const double tickSeconds = previousTickNs > 0
-            ? std::clamp(static_cast<double>(now - previousTickNs) / static_cast<double>(kNsPerSecond), 0.0, 0.25)
-            : 1.0 / 60.0;
-        previousTickNs = now;
         if (neuralShown > 0 && firstFrameNs == 0) {
             firstFrameNs = now;
         }
@@ -1008,7 +738,7 @@ int run(const Args& args) {
         if (args.untilFrame > 0 && pacer.shown() != Pacer::kNoFrame && pacer.shown() >= args.untilFrame) {
             break;      // --until-frame：这一帧已经上屏了（上一拍），截图取的就是它
         }
-        if (args.dumpBeats && args.durationSeconds == 0.0 && !args.autoplay && firstFrameTick >= 0 &&
+        if (args.dumpBeats && args.durationSeconds == 0.0 && firstFrameTick >= 0 &&
             static_cast<int64_t>(presented) - 1 - firstFrameTick >= args.dumpBeats->last) {
             break;      // --dump-beats 不带 --duration-s：第“止”拍上屏了（上一拍）就退，最后两拍的读回收尾时读
         }
@@ -1030,7 +760,6 @@ int run(const Args& args) {
             // 玩家按了 R：相机现在就归零，进到下一轮的基准里。它的 ACK 过一会儿才到，到了不再归一次
             camera.reset(now, track.rollouts());
             appliedStartNs = 0;
-            newGame();
         }
 
         // 节拍器决策：这一拍要不要换神经帧；顺带记下这一拍是不是欠载后的重复
@@ -1066,7 +795,6 @@ int run(const Args& args) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
-                newGame();
             }
         }
 
@@ -1110,54 +838,7 @@ int run(const Args& args) {
                 }
             }
         }
-        // F 只在客户端用（定位信标），不发给引擎：有窗口时读键盘，--autoplay 由脚本给
-        bool fixHeld = autoplayFix;
-        if (window) {
-            fixHeld = fixHeld || window->isKeyDown(O5MKeyboardEvent::Key_F);
-        }
-        if (args.autoplay && gameState && gameState->observation().phase == game::Phase::Playing) {
-            // --autoplay：脚本的玩家，只为把整局跑一遍（通关和超时两条路径），照着信标的真值走，不靠信号计。
-            // 目标是第一个没定位的信标，都定位了就回落点。转向照 --script-look 的做法用鼠标位移给，差多少给
-            // 多少、最多一拍能转的量（每秒 45 度乘这一拍的长短），所以落点准、机器被拖慢时转速也不变。
-            // 离目标 2.5 u 以外、差角不到 25 度时按住 W 和 Shift；能定位的时候 F 一拍按一拍松
-            const game::Observation& o = gameState->observation();
-            size_t target = o.beacons.size();
-            for (size_t i = 0; i < o.beacons.size(); ++i) {
-                if (!o.beacons[i].fixed) {
-                    target = i;
-                    break;
-                }
-            }
-            const glm::dvec3 to = target < o.beacons.size() ? gameState->beaconWorld(target) : gameState->homeWorld();
-            const glm::dvec3 from = camera.position();
-            const glm::dvec3 forward = glm::dvec3(camera.pose()[2]);
-            const double dx = to.x - from.x;
-            const double dz = to.z - from.z;
-            const double err = bearing180((std::atan2(dx, dz) - std::atan2(forward.x, forward.z)) * kRadToDeg);
-            const double stepDeg = std::clamp(cam::kDegPerSecond * tickSeconds, 0.0, cam::kSlotMaxDeg);
-            mouseDx += static_cast<float>(std::clamp(err, -stepDeg, stepDeg) / camera.config().mouseDegPerPixel);
-            if (std::sqrt(dx * dx + dz * dz) > 2.5 && std::fabs(err) < 25.0) {
-                heldKeys |= wire::keys::kW | wire::keys::kShift;
-            }
-            if (o.fixPrompt) {
-                autoplayFix = !autoplayFix;
-            }
-        }
         lastHeldKeys = heldKeys;
-
-        // 望远镜（C14）：按住右键平滑切到 2×，同时按倍率压低鼠标灵敏度便于瞄准
-        const double targetZoom = args.noTelescope
-            ? 1.0
-            : (window ? (rightMouseHeld ? 2.0 : 1.0) : args.scriptZoom);
-        currentZoom += (targetZoom - currentZoom) * std::min(1.0, tickSeconds / 0.06);
-        if (std::abs(currentZoom - targetZoom) < 1e-3) {
-            currentZoom = targetZoom;
-        }
-        if (window && currentZoom > 1.001) {
-            const float invZoom = 1.0f / static_cast<float>(currentZoom);
-            mouseDx *= invZoom;
-            mouseDy *= invZoom;
-        }
 
         // 客户端相机走一拍：按键和这一拍攒下的鼠标位移。--poses 时把窗口里的 4 个相对位姿发出去
         camera.update(now, heldKeys, mouseDx, mouseDy);
@@ -1320,70 +1001,6 @@ int run(const Args& args) {
                 ++clampedTicks;
             }
         }
-        // 游戏：这一轮生成的第一个神经帧上屏了（它的位姿已知）才开局，之前不计时。之后每拍把位置、视线、F
-        // 和时刻交给游戏状态，仪器的读数和信标的显形从它回来。上屏的还是上一轮的帧时什么都不做
-        if (gameState) {
-            const std::optional<uint32_t> frameRollout =
-                activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt;
-            const glm::dvec3 forward = glm::dvec3(camera.pose()[2]);
-            const glm::dvec3 position = camera.position();
-            game::View gameView{ position.x, position.z, forward.x, forward.z };
-            const bool inRollout = frameRollout.has_value() && *frameRollout == camera.rollout() &&
-                                   pose.frameC2w.has_value();
-            if (inRollout) {
-                // 画面此刻的朝向（前景按它投影）：信标在不在画面里按它判。画面比视线慢，刚转过头时不算
-                const glm::dvec3 shown = glm::dvec3(cam::foregroundCamera(*pose.frameC2w, warp, position)[2]);
-                gameView.hasViewForward = true;
-                gameView.viewForwardX = shown.x;
-                gameView.viewForwardZ = shown.z;
-            }
-            const double nowSeconds = static_cast<double>(now) / static_cast<double>(kNsPerSecond);
-            if (inRollout && gameState->observation().phase == game::Phase::Armed) {
-                gameState->start(gameView, nowSeconds);
-                ++gameRounds;
-                gameLog.beaconCount = gameState->observation().beacons.size();
-                printf("游戏：第 %u 局开始，种子 %llu，信标在地图上（东，北）", gameRounds,
-                       static_cast<unsigned long long>(gameState->seed()));
-                for (const glm::dvec3& p : gameState->layout().positions) {
-                    printf(" (%.1f, %.1f)", p.x, p.z);
-                }
-                printf("%s\n", gameState->layout().fallback ? "；这是兜底的布局" : "");
-            }
-            const game::Observation& o = gameState->update(
-                gameView, game::Input{ .fixHeld = fixHeld, .telescope = currentZoom > 1.5 }, nowSeconds);
-            int fixed = 0;
-            for (const game::BeaconView& b : o.beacons) {
-                fixed += b.fixed ? 1 : 0;
-            }
-            // 开局、换局、定位、结束的那一拍一定有一行
-            if (o.phase != game::Phase::Armed &&
-                (o.elapsed == 0.0 || now - gameLog.rowNs >= kGameRowNs || fixed != gameLog.rowFixed ||
-                 o.phase != gameLog.rowPhase)) {
-                GameLog::Row& row = gameLog.rows.emplace_back();
-                row.tNs = now;
-                row.rollout = camera.rollout();
-                row.seed = gameState->seed();
-                row.phase = o.phase;
-                row.observation = o;
-                row.fixHeld = fixHeld;
-                row.x = gameView.x;
-                row.z = gameView.z;
-                row.forwardX = gameView.forwardX;
-                row.forwardZ = gameView.forwardZ;
-                gameLog.rowNs = now;
-                gameLog.rowFixed = fixed;
-                gameLog.rowPhase = o.phase;
-            }
-            syncBeacons();
-            // --autoplay：输赢定了以后让结局在画面上停 2 秒（截图取的是它），然后退出
-            if (args.autoplay && (o.phase == game::Phase::Won || o.phase == game::Phase::Lost)) {
-                if (gameEndNs == 0) {
-                    gameEndNs = now;
-                } else if (now - gameEndNs >= 2 * kNsPerSecond) {
-                    quitRequested = true;
-                }
-            }
-        }
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
@@ -1395,7 +1012,6 @@ int run(const Args& args) {
             HudData hudData = telemetry.buildHudData(
                 args, hello, deviceName, streamFps, paused, pacer, view.count, snap,
                 heldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported, reprojectConfig.maxDeg);
-            attachGame(hudData, currentZoom);
             hud.build(target.extent, queryContentScale(window.get(), target.extent),
                       deltaSeconds, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1409,11 +1025,7 @@ int run(const Args& args) {
         const Composer::Readback beatBuffer = dumpBeat ? offscreen->beatReadback(frameSlot) : Composer::Readback{};
         composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, dumpBeat ? &beatBuffer : nullptr,
-                      gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot),
-                      composerDepthOf(frameSlot),
-                      composerForegroundOf(pose, warp,
-                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, target.extent),
-                      composerPostOf(now, target.extent));
+                      gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot));
         if (dumpBeat) {
             BeatDump::Info info;
             info.beat = beat;
@@ -1488,7 +1100,6 @@ int run(const Args& args) {
                 args, hello, deviceName, streamFps, paused, pacer, depth, snap,
                 lastHeldKeys, overlayMouseDx, overlayMouseDy, pose, warp, gpuSupport.supported,
                 reprojectConfig.maxDeg);
-            attachGame(hudData, currentZoom);
             hud.build(offscreen->extent(), queryContentScale(nullptr, offscreen->extent()),
                       1.0f / 60.0f, hudData, debugVisible, debugVisible);
             overlay = [&hud](vk::raii::CommandBuffer& cmd) { hud.record(cmd); };
@@ -1498,10 +1109,7 @@ int run(const Args& args) {
         const Composer::Readback readback = offscreen->readback();
         composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
                       frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
-                      composerWarpOf(warp, frameSlot), composerDepthOf(frameSlot),
-                      composerForegroundOf(pose, warp,
-                          activeFrameMeta ? track.rolloutOf(activeFrameMeta->chunk) : std::nullopt, offscreen->extent()),
-                      composerPostOf(nowNs(), offscreen->extent()));
+                      composerWarpOf(warp, frameSlot));
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }
@@ -1612,25 +1220,6 @@ int run(const Args& args) {
         printf("时钟：RTT 最小 %.2f 毫秒（%u 次），偏移 %.2f 毫秒\n",
                static_cast<double>(*snap.bestRttNs) / kNsPerMs, snap.offsetSamples,
                static_cast<double>(snap.offsetNs) / kNsPerMs);
-    }
-    if (gameState) {
-        // 游戏的汇总说的是最后的一局。开局的那一拍算起，到输赢定了的那一拍
-        const game::Observation& o = gameState->observation();
-        int fixed = 0;
-        for (const game::BeaconView& b : o.beacons) {
-            fixed += b.fixed ? 1 : 0;
-        }
-        const char* outcome = o.phase == game::Phase::Won ? "赢，提交成功"
-            : o.phase == game::Phase::Lost ? "输，时间到了"
-            : o.phase == game::Phase::Playing ? "没打完就退出了" : "没开始";
-        printf("游戏：最后的一局%s（种子 %llu，%zu 个信标里定位了 %d 个），计时 %.1f 秒，走了 %.1f u，"
-               "轨迹 %zu 个点；这次运行一共开了 %u 局\n",
-               outcome, static_cast<unsigned long long>(gameState->seed()), o.beacons.size(), fixed, o.elapsed,
-               o.distanceWalked, gameState->trail().size(), gameRounds);
-        writeGameLog(gameLog, args.metricsDir);
-        if (!gameLog.rows.empty() && !args.metricsDir.empty()) {
-            printf("游戏的记录已写入：%s\n", (std::filesystem::path(args.metricsDir) / "game_session.csv").string().c_str());
-        }
     }
     return 0;
 }

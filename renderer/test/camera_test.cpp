@@ -435,35 +435,6 @@ int main(int argc, char** argv) {
         t += kNsPerSecond;
         stalled.update(t, keys::kW, 0.0f, 0.0f);
         CHECK(stalled.position().z > 0.0 && stalled.position().z < 0.2, "卡住一秒以后的一拍不猛冲");
-
-        // C13 贴地走：俯仰 ±45° 下按 W/A/S/D/Q/E，高度 y 恒为 0，水平步速不受俯仰衰减
-        cam::Config groundCfg;
-        groundCfg.groundLock = true;
-        cam::ClientCamera grounded(groundCfg);
-        t = kStartNs;
-        grounded.update(t, 0, 0, 0);
-        for (int i = 0; i < 60; ++i) {      // 低头 45°
-            t += kTickNs;
-            grounded.update(t, keys::kUp, 0.0f, 0.0f);
-        }
-        CHECK(near(grounded.look().pitchDeg, 45.0, kLoose), "贴地走：先低头 45°");
-        for (int i = 0; i < 60; ++i) {      // 低头同时按 W + E + Q
-            t += kTickNs;
-            grounded.update(t, keys::kW | keys::kE, 0.0f, 0.0f);
-        }
-        CHECK(near(grounded.position().y, 0.0, 1e-12), "贴地走：低头按 W+E 时高度 y 恒为 0");
-        CHECK(near(grounded.position().z, forward.camera.position().z, 1e-6),
-              "贴地走：低头 45° 往前走，水平位移和平视按 W 相同");
-        for (int i = 0; i < 120; ++i) {     // 抬头到 -45° 再按 W + D + Q
-            t += kTickNs;
-            grounded.update(t, keys::kDown, 0.0f, 0.0f);
-        }
-        for (int i = 0; i < 60; ++i) {
-            t += kTickNs;
-            grounded.update(t, keys::kW | keys::kD | keys::kQ, 0.0f, 0.0f);
-        }
-        CHECK(near(grounded.position().y, 0.0, 1e-12) && grounded.position().x > 0.5,
-              "贴地走：抬头 45° 斜走加按 Q，高度 y 依然恒为 0");
     }
 
     // ---- 3. 转向 ----
@@ -1206,29 +1177,6 @@ int main(int argc, char** argv) {
             EXPECT_SAME(glm::dmat4(diag.rotation), glm::dmat4(want), 1e-12, "钳制是绕原来的那个轴转 10°");
             CHECK(cam::reproject(eye, mat4Of(level(9.0, 0.0)))->clamped == false, "没到上限就不钳");
         }
-    }
-
-    // ---- 7. 前景的相机：背景此刻对应的是哪一台 ----
-    {
-        const glm::dmat4 eye(1.0);
-        const glm::dvec3 where(3.0, -1.0, 7.0);
-        const cam::ReprojectConfig free{ .maxDeg = 180.0 };
-        // 没重投影：背景是帧的朝向，位置是玩家此刻的
-        const glm::dmat4 plain = cam::foregroundCamera(eye, std::nullopt, where);
-        EXPECT_SAME(glm::dmat4(glm::dmat3(plain)), eye, 1e-12, "没重投影：前景按帧的朝向投影");
-        CHECK(near(plain[3].x, where.x, 1e-12) && near(plain[3].y, where.y, 1e-12) && near(plain[3].z, where.z, 1e-12),
-              "前景的相机在玩家此刻的位置");
-        // 重投影了（没钳制）：帧的朝向右乘转过去的旋转，就是玩家此刻的朝向
-        const glm::dmat4 frame = mat4Of(level(20.0, -3.0));
-        const glm::dmat4 player = mat4Of(level(-12.5, 7.0));
-        const cam::Warp w = *cam::reproject(frame, player, free);
-        EXPECT_SAME(glm::dmat4(glm::dmat3(cam::foregroundCamera(frame, w, where))), player, 1e-12,
-                    "重投影了：背景的朝向就是玩家此刻的朝向");
-        // 钳制了：要转 40°，只转了 10°，背景停在转到 10° 的地方
-        const cam::Warp clamped = *cam::reproject(eye, mat4Of(level(40.0, 0.0)));
-        const cam::Look stopped = cam::lookOf(cam::foregroundCamera(eye, clamped, where));
-        CHECK(clamped.clamped && near(stopped.yawDeg, cam::ReprojectConfig{}.maxDeg, 1e-9) && near(stopped.pitchDeg, 0.0, 1e-9),
-              "钳制了：背景停在转过 10° 的朝向，前景也按它投影");
     }
 
     if (g_failures == 0) {

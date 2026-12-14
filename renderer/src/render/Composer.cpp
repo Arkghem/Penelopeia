@@ -8,7 +8,6 @@
 #include <string>
 
 #include "RenderGraph/O5MRendergraph.h"
-#include "render/Foreground.h"
 #include "render/WarpTarget.h"
 
 namespace {
@@ -37,11 +36,11 @@ void main() {
 }
 )GLSL";
 
-// 重投影（数学见 camera/Reproject.h）与望远镜（C14）：输出像素 → 玩家相机里的射线（焦距乘以 zoom）
-// → 帧相机里的射线 → 取自神经帧的位置。视口就是保持宽高比的那个矩形，vUV 是矩形里的位置，乘上神经帧的
-// 宽高就是帧坐标系里的像素，那里像素中心在 +0.5，所以连续坐标 u 对应的纹理坐标是 u/宽（不是 (u − 0.5)/宽）。
-// params.y > 0 时，越出源图边界的像素做切向 4 点柔化并平滑暗淡进深色“梦雾”，替代刺眼硬拉伸；
-// params.y == 0 时原样 CLAMP_TO_EDGE（给 warp_test 和 --warp-edge clamp 对照用）。alpha 始终写有效位 inside。
+// 重投影（数学见 camera/Reproject.h）：输出像素 → 玩家相机里的射线 → 帧相机里的射线 → 取自神经帧的位置。
+// 视口就是保持宽高比的那个矩形，vUV 是矩形里的位置，乘上神经帧的宽高就是帧坐标系里的像素，那里像素中心在
+// +0.5，所以连续坐标 u 对应的纹理坐标是 u/宽（不是 (u − 0.5)/宽）。
+// params.x > 0 时，越出源图边界的像素做切向 4 点柔化并平滑暗淡进深色雾（边缘雾化），替代刺眼硬拉伸；
+// params.x == 0 时原样 CLAMP_TO_EDGE（给 warp_test 和 --warp-edge clamp 对照用）。alpha 始终写有效位 inside。
 const char* kWarpFrag = R"GLSL(
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D uFrame;
@@ -53,12 +52,11 @@ layout(push_constant) uniform WarpPush {
     vec4 c2;
     vec4 k;      // fx fy cx cy，神经帧的像素单位；像素中心在 +0.5
     vec4 size;   // 神经帧的宽、高
-    vec4 params; // x: zoom（>= 1），y: edgeFadePx（0 = 硬拉伸，>0 = 梦雾过渡宽）
+    vec4 params; // x: edgeFadePx（0 = 硬拉伸，>0 = 边缘雾化的过渡宽）
 } pc;
 void main() {
     vec2 p = vUV * pc.size.xy;
-    float zoom = max(pc.params.x, 1.0);
-    vec3 ray = vec3((p - pc.k.zw) / (pc.k.xy * zoom), 1.0);
+    vec3 ray = vec3((p - pc.k.zw) / pc.k.xy, 1.0);
     vec3 inFrame = mat3(pc.c0.xyz, pc.c1.xyz, pc.c2.xyz) * ray;
     // 射线落在帧相机的背后时没有来源：给它一个画面外面的坐标
     bool front = inFrame.z > 0.0;
@@ -66,9 +64,9 @@ void main() {
     vec2 uv = src / pc.size.xy;
     vec3 color = texture(uFrame, uv).rgb;
     float inside = step(0.0, src.x) * step(src.x, pc.size.x) * step(0.0, src.y) * step(src.y, pc.size.y);
-    if (pc.params.y > 0.0 && inside < 0.5) {
+    if (pc.params.x > 0.0 && inside < 0.5) {
         vec2 over = max(max(-src, src - pc.size.xy), vec2(0.0));
-        float outDist = front ? length(over) : pc.params.y * 2.5;
+        float outDist = front ? length(over) : pc.params.x * 2.5;
         vec2 halfTexel = vec2(0.5) / pc.size.xy;
         vec2 clampedUv = clamp(uv, halfTexel, vec2(1.0) - halfTexel);
         float spread = min(outDist * 0.25 + 3.0, 18.0);
@@ -79,8 +77,8 @@ void main() {
             texture(uFrame, clamp(clampedUv + vec2( stepUv.x, 0.0), halfTexel, vec2(1.0) - halfTexel)).rgb +
             texture(uFrame, clamp(clampedUv + vec2(-stepUv.x, 0.0), halfTexel, vec2(1.0) - halfTexel)).rgb
         );
-        float fade = smoothstep(0.0, pc.params.y, outDist);
-        float deepFade = smoothstep(0.0, pc.params.y * 2.2, outDist);
+        float fade = smoothstep(0.0, pc.params.x, outDist);
+        float deepFade = smoothstep(0.0, pc.params.x * 2.2, outDist);
         vec3 fog = vec3(0.012, 0.016, 0.024);
         color = mix(mix(color, soft, fade), fog, 0.35 * fade + 0.60 * deepFade);
     }
@@ -95,22 +93,17 @@ struct WarpPush {
     glm::vec4 c2{ 0.0f, 0.0f, 1.0f, 0.0f };
     glm::vec4 k{ 1.0f, 1.0f, 0.0f, 0.0f };
     glm::vec4 size{ 1.0f, 1.0f, 0.0f, 0.0f };
-    glm::vec4 params{ 1.0f, 0.0f, 0.0f, 0.0f };
+    glm::vec4 params{ 0.0f, 0.0f, 0.0f, 0.0f };
 };
 static_assert(sizeof(WarpPush) == 96);
 
 O5MPipelineSpec makePipelineSpec(vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
-                                 const std::vector<vk::PushConstantRange>& pushConstants, bool withDepth) {
+                                 const std::vector<vk::PushConstantRange>& pushConstants) {
     O5MPipelineSpec spec;
     spec.colorFormats = { targetFormat };
     spec.colorBlends = { ColorBlend::Off };
     spec.setLayouts = { textureLayout };
     spec.pushConstants = pushConstants;
-    // 合成通道带深度附件时，全屏的管线也要按带深度附件建（不测不写），动态渲染下同一个 rendering 里的
-    // 管线都得和附件的格式对得上
-    if (withDepth) {
-        spec.depthStencilFormat = fg::kDepthFormat;
-    }
     return spec;
 }
 
@@ -125,17 +118,15 @@ void setRect(vk::raii::CommandBuffer& cmd, const vk::Rect2D& rect) {
 
 } // namespace
 
-Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
-                   bool withDepth)
+Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSetLayout textureLayout)
     : m_device(device),
       m_targetFormat(targetFormat),
-      m_withDepth(withDepth),
       m_vs("penelopeia_fullscreen.vert", vk::ShaderStageFlagBits::eVertex, device),
       m_fs("penelopeia_fullscreen.frag", vk::ShaderStageFlagBits::eFragment, device),
       m_warpFs("penelopeia_warp.frag", vk::ShaderStageFlagBits::eFragment, device),
-      m_pipeline(device, makePipelineSpec(targetFormat, textureLayout, {}, withDepth)),
+      m_pipeline(device, makePipelineSpec(targetFormat, textureLayout, {})),
       m_warpPipeline(device, makePipelineSpec(WarpTarget::kFormat, textureLayout,
-          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) }, false)) {
+          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) })) {
     m_vs.setData(const_cast<char*>(kFullscreenVert), std::strlen(kFullscreenVert) + 1);
     m_fs.setData(const_cast<char*>(kFullscreenFrag), std::strlen(kFullscreenFrag) + 1);
     m_warpFs.setData(const_cast<char*>(kWarpFrag), std::strlen(kWarpFrag) + 1);
@@ -173,9 +164,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     const Target& target, const Overlay& overlay,
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
-                    const Readback* readback, const Timing* timing, const Warp* warp,
-                    const Depth* depth, const ForegroundLayer& foreground,
-                    const PostLayer& post) {
+                    const Readback* readback, const Timing* timing, const Warp* warp) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
     }
@@ -186,17 +175,6 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     const bool warping = warp != nullptr && slot.has_value();
     if (warping && (warp->extent.width != target.extent.width || warp->extent.height != target.extent.height)) {
         throw std::runtime_error("Composer::draw：重投影的中间图要和目标图一样大");
-    }
-    // 深度附件的有无要和构造时一致：管线是按它建的，对不上就是调用方的错
-    if (m_withDepth && depth == nullptr) {
-        throw std::runtime_error("Composer::draw：这个 Composer 带深度附件，每一拍都要给 depth");
-    }
-    if (!m_withDepth && (depth != nullptr || foreground)) {
-        throw std::runtime_error("Composer::draw：这个 Composer 不带深度附件，不能给 depth 或画前景");
-    }
-    if (depth != nullptr &&
-        (depth->extent.width != target.extent.width || depth->extent.height != target.extent.height)) {
-        throw std::runtime_error("Composer::draw：深度图要和目标图一样大");
     }
 
     // 通道边界上的 GPU 时间戳。O5MRendergraph::execute 自己开始录命令缓冲，
@@ -282,7 +260,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             glm::vec4(warp->rotation[2], 0.0f),
             glm::vec4(warp->fx, warp->fy, warp->cx, warp->cy),
             glm::vec4(static_cast<float>(ring.extent().width), static_cast<float>(ring.extent().height), 0.0f, 0.0f),
-            glm::vec4(std::max(warp->zoom, 1.0f), std::max(warp->edgeFadePx, 0.0f), 0.0f, 0.0f),
+            glm::vec4(std::max(warp->edgeFadePx, 0.0f), 0.0f, 0.0f, 0.0f),
         };
         graph.addGraphicPass("warp",
             [&frameInfo, &warpedInfo](O5MPassBuilder& b) {
@@ -313,65 +291,35 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     // 合成：重投影的拍画中间图，按 1:1 铺满整张目标图（黑边已经在中间图里）；其余的拍画神经纹理
     const vk::DescriptorSet drawSet = warping ? warp->set : textureSet;
     const vk::Rect2D blitRect = warping ? vk::Rect2D({ 0, 0 }, target.extent) : drawRect;
-    // 深度附件：每拍清成 1，只在信标之间起作用；画完没有谁再读它，不留
-    const bool hasDepth = depth != nullptr;
-    std::string depthName = "depth";
-    ResourceInfo depthInfo(depthName, hasDepth ? depth->extent : vk::Extent2D{}, fg::kDepthFormat,
-                           ResourceSource::Imported);
-    if (hasDepth) {
-        graph.importTexture(depthName, depth->image, depth->view, fg::kDepthFormat, depth->extent,
-                            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageLayout::eUndefined);
-    }
     graph.addGraphicPass("composite",
-        [&targetInfo, &frameInfo, &warpedInfo, &depthInfo, hasFrame = slot.has_value(), warping, hasDepth,
+        [&targetInfo, &frameInfo, &warpedInfo, hasFrame = slot.has_value(), warping,
          present = target.present](O5MPassBuilder& b) {
             if (warping) {
                 b.read(warpedInfo, TexRead::Sampled);
             } else if (hasFrame) {
                 b.read(frameInfo, TexRead::Sampled);
             }
-            if (hasDepth) {
-                b.write(depthInfo, TexWrite::Depth);
-            }
             b.write(targetInfo, present ? TexWrite::Present : TexWrite::ColorStore);
         },
-        [this, &targetInfo, &depthInfo, targetExtent = target.extent, blitRect, drawRect, clear, drawSet, &overlay,
-         &foreground, &post, hasDepth, uploading, warping, beginFrame, mark]
+        [this, &targetInfo, targetExtent = target.extent, blitRect, clear, drawSet, &overlay,
+         uploading, warping, beginFrame, mark]
         (O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
             if (!uploading && !warping) {
                 // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
                 beginFrame(cmd);
             }
-            vk::ImageView depthView = nullptr;
-            if (hasDepth) {
-                depthView = ctx.getImageView(depthInfo.handle);
-            }
             O5MPipeline::begin(cmd, O5MBeginInfo{
                 .colorViews = { ctx.getImageView(targetInfo.handle) },
-                .depthView = depthView,
                 .extent = targetExtent,
                 .colorClear = clear,
-                .depthStoreOp = vk::AttachmentStoreOp::eDontCare,
             });
             if (drawSet != vk::DescriptorSet(nullptr)) {
                 setRect(cmd, blitRect);
                 m_pipeline.bindPipeline(cmd);
                 m_pipeline.bindDescriptorSet(cmd, drawSet);
                 cmd.draw(3, 1, 0, 0);
-                // 前景和后处理画在背景上面、绘制矩形里；叠层（HUD）画在整张目标图上
-                setRect(cmd, drawRect);
-                if (foreground) {
-                    foreground(cmd);
-                }
-                if (post) {
-                    post(cmd);
-                }
-                setRect(cmd, vk::Rect2D({ 0, 0 }, targetExtent));
-            } else if (post) {
-                setRect(cmd, drawRect);
-                post(cmd);
-                setRect(cmd, vk::Rect2D({ 0, 0 }, targetExtent));
             }
+            // 叠层（HUD）画在整张目标图上
             if (overlay) {
                 overlay(cmd);
             }

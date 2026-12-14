@@ -2,7 +2,7 @@
 
 `data/metrics/` 里存的是实测数据，要进 git。报告里的每个性能数字都要能在这里找到出处，推算值要在报告里标明“估计”。
 
-一次会话一个目录，名字是 `日期_会话名`，例如 `data/metrics/2026-12-07_G1/`。目录里放下面三份 CSV，外加当时的原始输出（命令、日志、`nvidia-smi` 的记录）。渲染器开着 `--game` 时再多一份 `game_session.csv`（第 4 节）。
+一次会话一个目录，名字是 `日期_会话名`，例如 `data/metrics/2026-12-07_G1/`。目录里放下面三份 CSV，外加当时的原始输出（命令、日志、`nvidia-smi` 的记录）。
 
 ## 1. `client_frames.csv`：客户端逐帧
 
@@ -67,7 +67,7 @@ C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这
 | `gpu_warp_ms_p50` | 重投影通道在 GPU 上的时间的中位数，只在重投影的拍上算。一拍都没重投影、或者运行时不支持时间戳查询时留空。B4 起有 |
 | `client_machine`、`client_build` | 客户端机器和渲染器的版本。Mac 上是机型加 CPU，比如 `Mac17,3 (Apple M5)`；Linux 上是发行版加 CPU，比如 `Ubuntu 22.04.5 LTS (AMD Ryzen 9 7950X)` |
 | `warp_max_deg` | 重投影一拍最多转的度数，起步时的值（`--warp-max-deg`，C16 起默认 10）。有窗口时按 `[` `]` 现场调的不记。2026-12-14 起有 |
-| `intrinsics_from`、`fx`、`fy`、`cx`、`cy` | 重投影和前景用的针孔内参，按流的像素（帧不是 832x464 时已经按引擎的规则缩放）。来源三选一：`来自 HELLO（场景自己的）`（桥接按引擎的规则从场景的 `intrinsics.npy` 换算，六个场景不一样，12 月 14 日起桥接都带）、`来自 --intrinsics`、`取自引擎的 lake 场景（桥接的 HELLO 没带）`（老版本的桥接）。2026-12-14 起有 |
+| `intrinsics_from`、`fx`、`fy`、`cx`、`cy` | 重投影用的针孔内参，按流的像素（帧不是 832x464 时已经按引擎的规则缩放）。来源三选一：`来自 HELLO（场景自己的）`（桥接按引擎的规则从场景的 `intrinsics.npy` 换算，六个场景不一样，12 月 14 日起桥接都带）、`来自 --intrinsics`、`取自引擎的 lake 场景（桥接的 HELLO 没带）`（老版本的桥接）。2026-12-14 起有 |
 
 ## 3. `engine_chunks.csv`：引擎逐 chunk
 
@@ -84,31 +84,9 @@ C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这
 | `vram_used_mb`、`vram_total_mb` | |
 | `preset`、`sink_size`、`local_attn_size`、`resolution` | 当时的引擎配置，消融实验靠这几列区分 |
 
-## 4. `game_session.csv`：游戏的逐拍记录
+## 4. `beats.csv`：逐拍留图的索引
 
-渲染器开着 `--game`（梦里的测绘，C3）时才有，和上面三份写在同一个目录。一个运行里开过几局，就在同一个文件里接着记，靠 `rollout` 和 `seed` 分。平常每 0.1 秒一行；开局、定位、结束的那一拍一定有一行（开局那一行 `elapsed_s` 是 0）。没开始的那一段不记。
-
-| 列 | 说明 |
-|---|---|
-| `t_client_ns` | 这一拍的时刻，Mac 的单调时钟纳秒数 |
-| `rollout` | 这一局盖在第几轮生成里，和 `EngineTrack` 数法一样，从 0 数 |
-| `seed` | 布局的种子 |
-| `phase` | 0 没开始，1 进行中，2 赢了，3 输了 |
-| `elapsed_s`、`remaining_s` | 这一局过了多久、离限时还剩多久。结束以后 `elapsed_s` 停在定输赢的那一拍 |
-| `x`、`z` | 玩家此刻的位置，在这一轮生成的基准里（开局站的地方是原点），单位同 `cam_x` |
-| `heading_deg` | 朝向，从北量起、向右为正。北是开局时的朝向 |
-| `map_x`、`map_z` | 玩家在地图上的位置（x 向东、z 向北，落点是原点），u |
-| `signal`、`signal_bars` | 信号计：离最近一个没定位的信标多近，0 到 1；换成了几格（满格 8） |
-| `fixed` | 已经定位了几个信标 |
-| `fix_prompt` | 1 表示这一拍按 F 能定位 |
-| `fix_held` | 1 表示这一拍 F 按着（键盘，或 `--autoplay`） |
-| `distance_walked` | 这一局走了多远，u |
-| `home_distance` | 离落点多远，u |
-| `b<N>_distance`、`b<N>_bearing_deg`、`b<N>_alpha`、`b<N>_fixed` | 每个信标四列，`N` 从 0 数（甲、乙、丙）：水平距离；相对视线的方位差（右为正）；透明度；定位了没有 |
-
-## 5. `beats.csv`：逐拍留图的索引
-
-渲染器的 `--dump-beats 起:止:目录` 写在留图的目录里，每留一拍一行，按拍号排（`renderer/src/render/BeatDump.h`）。同目录的 `beat_NNNNNN.png` 是那一拍上屏的画面（含前景和 HUD，如果开着），8 位 RGBA，窗口多大就多大。
+渲染器的 `--dump-beats 起:止:目录` 写在留图的目录里，每留一拍一行，按拍号排（`renderer/src/render/BeatDump.h`）。同目录的 `beat_NNNNNN.png` 是那一拍上屏的画面（含 HUD，如果开着），8 位 RGBA，窗口多大就多大。
 
 | 列 | 说明 |
 |---|---|
@@ -122,7 +100,7 @@ C15（12 月 14 日）`frame_*` 从“隐帧自己的位姿”变成“记在这
 
 留图的拍不量 GPU 的时间，`client_frames.csv` 里那几拍的 `gpu_*` 留空。G3 起用（`docs/sessions/G3-位姿与稳定.md` 第 6 步），分析的脚本是 `data/metrics/2026-12-13_G3/analyze_turn.py`。
 
-## 6. 命名和约定
+## 5. 命名和约定
 
 - 时间单位：纳秒的列以 `_ns` 结尾，毫秒的列以 `_ms` 结尾，秒的列以 `_s` 结尾。
 - 来自云端的时间戳带 `_srv`，来自 Mac 的不带。

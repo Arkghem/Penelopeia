@@ -48,7 +48,7 @@
 | | `prompt` | 字符串 | |
 | | `intrinsics` | `4 × f32` | `fx, fy, cx, cy`，按 `width × height` 的像素；只在 flags 的 bit 0 是 1 时有 |
 
-**内参**（12 月 14 日加）。引擎的六个示例场景用的不是同一个相机：湖（`lake`）和长城（`wall`）在 832×464 上是 fx 415.530、fy 401.836（水平视场 90°），城堡（`castle`）、小巷（`alley`）、龙（`dragon`）是 fx 502.912、fy 486.338，巨石阵（`stonehenge`）是 fx 476.909、fy 461.192；`cx` 都是 415.778、`cy` 都是 231.785。桥接照引擎自己的换算给：场景的 `intrinsics.npy` 第一行（引擎只用第一行），原图 832×480，缩放到流的尺寸（`get_Ks_transformed`；桥接把这条公式抄在 `bridge.py` 的 `scene_intrinsics` 里，`bridge/check_intrinsics.py` 在引擎的 venv 里对六个场景核过，float32 逐位相同）。渲染器的重投影和前景都用这一组，`--intrinsics` 给了才盖掉它； flags 的 bit 0 是 0（12 月 14 日以前的桥接）时渲染器退回湖的那一组。假桥接带的也是湖的那一组。
+**内参**（12 月 14 日加）。引擎的六个示例场景用的不是同一个相机：湖（`lake`）和长城（`wall`）在 832×464 上是 fx 415.530、fy 401.836（水平视场 90°），城堡（`castle`）、小巷（`alley`）、龙（`dragon`）是 fx 502.912、fy 486.338，巨石阵（`stonehenge`）是 fx 476.909、fy 461.192；`cx` 都是 415.778、`cy` 都是 231.785。桥接照引擎自己的换算给：场景的 `intrinsics.npy` 第一行（引擎只用第一行），原图 832×480，缩放到流的尺寸（`get_Ks_transformed`；桥接把这条公式抄在 `bridge.py` 的 `scene_intrinsics` 里，`bridge/check_intrinsics.py` 在引擎的 venv 里对六个场景核过，float32 逐位相同）。渲染器的重投影用这一组，`--intrinsics` 给了才盖掉它； flags 的 bit 0 是 0（12 月 14 日以前的桥接）时渲染器退回湖的那一组。假桥接带的也是湖的那一组。
 
 ### FRAME（`0x02`，云端到 Mac，每帧一条）
 

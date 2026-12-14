@@ -610,8 +610,8 @@ def build_source(args, out_dir):
                      timing_tsv=str(out_dir / "timing.tsv") if out_dir else None, width=width, height=height,
                      loop=True, control=control, max_chunks_queued=4)
     # The scene's intrinsics go out in HELLO: the six example scenes do not share one camera (lake and wall
-    # fx 415.5, castle/alley/dragon 502.9, stonehenge 476.9), and the renderer's reprojection and foreground
-    # must use the one the model sees
+    # fx 415.5, castle/alley/dragon 502.9, stonehenge 476.9), and the renderer's reprojection must use the
+    # one the model sees
     src.intrinsics = scene_intrinsics(args.action_path or scene_dir, width, height)
     return src, control, torch
 

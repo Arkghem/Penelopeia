@@ -12,7 +12,6 @@
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
-#include "game/Game.h"
 #include "net/Wire.h"
 #include "video/Pacer.h"
 
@@ -102,13 +101,6 @@ struct HudData {
     double warpAppliedDeg = 0.0;
     bool warpClamped = false;
     double warpMaxDeg = 0.0;        // 钳制的上限（--warp-max-deg，窗口里 [ ] 能调），HUD 印出来
-
-    // 8. 游戏（--game）：主循环给指针，为空是没有开，仪器面板不画。面板只读这些（精确的那一层）
-    const game::Observation* game = nullptr;
-    const std::vector<game::TrailPoint>* gameTrail = nullptr;
-    uint64_t gameSeed = 0;
-    double telescopeZoom = 1.0;     // C14 望远镜当前倍率（1.0 = 常态，2.0 = 开镜）
-    bool groundWalk = false;        // C13 贴地走是否开启
 };
 
 class Hud {
@@ -120,9 +112,6 @@ public:
         uint32_t queueFamily = 0;
         vk::Queue queue = nullptr;
         vk::Format colorFormat = vk::Format::eUndefined;
-        // 合成通道带深度附件时（前景，C1）给它的格式：HUD 画在同一个 rendering 里，管线要按同样的附件格式建。
-        // 不带深度附件时留 eUndefined。
-        vk::Format depthFormat = vk::Format::eUndefined;
         uint32_t minImageCount = 2;
         uint32_t imageCount = 2;
         std::string monoFontPath;      // 空：按平台找等宽的字体，都找不到时用 ImGui 的内置字体
@@ -140,7 +129,7 @@ public:
 
     // 组一帧的 ImGui 绘制数据（CPU 侧，不录命令）。
     // framebufferExtent 是像素大小，contentScale 是 Retina 缩放（例如 2.0）。
-    // showPanels、showInputOverlay 管调试面板和底部的输入叠层；data.game 不为空时右上角的仪器面板总是画。
+    // showPanels、showInputOverlay 管调试面板和底部的输入叠层。
     void build(vk::Extent2D framebufferExtent, float contentScale, float deltaSeconds,
                const HudData& data, bool showPanels, bool showInputOverlay);
 
@@ -149,8 +138,6 @@ public:
 
 private:
     void drawMainPanel(const HudData& data, float maxHeight);
-    void drawGamePanel(const HudData& data, float displayWidth);
-    void drawGameOverlay(const HudData& data, float displayWidth, float displayHeight);
     void drawInputOverlay(const HudData& data, float displayWidth, float displayHeight);
     void linearizeColors(void);
 

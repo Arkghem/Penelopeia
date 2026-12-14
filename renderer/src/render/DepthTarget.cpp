@@ -11,9 +11,9 @@ DepthTarget::DepthTarget(O5MDevice& device, vk::Extent2D extent, uint32_t frameS
     m_images.reserve(frameSlots);
     for (uint32_t i = 0; i < frameSlots; ++i) {
         Image image;
-        image.image = device.createImage2D(fg::kDepthFormat, extent, 1, vk::ImageTiling::eOptimal, usage,
+        image.image = device.createImage2D(depth::kFormat, extent, 1, vk::ImageTiling::eOptimal, usage,
                                            vk::MemoryPropertyFlagBits::eDeviceLocal);
-        image.view = device.createImageView2D(*image.image.first, fg::kDepthFormat);
+        image.view = device.createImageView2D(*image.image.first, depth::kFormat);
         m_images.push_back(std::move(image));
     }
 }

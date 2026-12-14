@@ -135,25 +135,22 @@ void ClientCamera::step(int64_t /*nowNs*/, double dt, uint16_t keyBits, float dx
     const auto held = [keyBits](uint16_t bit) { return (keyBits & bit) != 0 ? 1.0 : 0.0; };
 
     // 平移：目标是指令乘步行或奔跑的幅度，弹簧把起步和停步抹圆。顺序是 strafe、vertical、forward。
-    // C13 贴地走（groundLock）：忽略 Q/E 升降，位移按偏航角投影在水平 XZ 平面上，抬头/低头走路不飞天不钻地。
     const double scale = (keyBits & wire::keys::kShift) != 0 ? c.runScale : c.walkScale;
-    const double verticalInput = c.groundLock ? 0.0 : (held(wire::keys::kE) - held(wire::keys::kQ)) * scale;
-    const glm::dvec3 target((held(wire::keys::kD) - held(wire::keys::kA)) * scale, verticalInput,
+    const glm::dvec3 target((held(wire::keys::kD) - held(wire::keys::kA)) * scale,
+                            (held(wire::keys::kE) - held(wire::keys::kQ)) * scale,
                             (held(wire::keys::kW) - held(wire::keys::kS)) * scale);
     const double omega = omegaOf(c.settleSeconds);
     glm::dvec3 travelled(0.0);
     for (int i = 0; i < 3; ++i) {
         travelled[i] = springStep(m_springX[i], m_springV[i], target[i], omega, dt);
     }
-    // 位置沿着这一拍开始时的朝向移动（贴地走时只取水平偏航，自由模式取完整 3D 朝向）。
+    // 位置沿着这一拍开始时的朝向移动。
     // 一拍的位移是“平均轴值 × 这一拍占一个隐帧的比例”，平均轴值按引擎的规则限制模长（最多 1，即每秒 4 u）。
     const glm::dvec3 mean = dt > 0.0
-        ? glm::dvec3(travelled.x, c.groundLock ? 0.0 : -travelled.y, travelled.z) / dt
+        ? glm::dvec3(travelled.x, -travelled.y, travelled.z) / dt
         : glm::dvec3(0.0);
     const glm::dvec3 localMove = bounded(mean) * (dt / kSlotSeconds);
-    const glm::dvec3 moved = c.groundLock
-        ? rotY(glm::radians(m_yawDeg)) * localMove
-        : glm::dvec3(m_pose * glm::dvec4(localMove, 0.0));
+    const glm::dvec3 moved = glm::dvec3(m_pose * glm::dvec4(localMove, 0.0));
 
     // 转向：鼠标的位移直接变成角度，不滞后；方向键按转速走。鼠标的符号同引擎：pitch −= dy。
     double yawStep = static_cast<double>(dx) * c.mouseDegPerPixel +

@@ -199,9 +199,13 @@ class DumpBeatsTests(unittest.IsolatedAsyncioTestCase):
         last_beat = len(frames) - 1 - first
         self.assertGreaterEqual(last_beat, LAST)            # the last dumped beat was shown
         self.assertLess(last_beat, LAST + 4)                # and it stopped right there
-        # client_session.csv times from the end of the 2 s warm-up: this is longer than the first neural frame
-        # (about 1 s after the start) plus 139 beats minus the warm-up, so the run went well past 2 s
-        self.assertGreater(float(session["duration_s"]), 1.0)
+        # The loop ran for the whole range: LAST + 1 beats cannot take less than LAST / 60 s at the 60 Hz pace,
+        # whenever the first neural frame arrived. (It does not: the mock sends a chunk's frames in four groups
+        # over about a second and the pacer starts at 12 buffered frames, so how long the run lasted also depends
+        # on how quickly the renderer finished setting up. 2026-12-14: taking down the startup by 130 ms pushed
+        # session["duration_s"] under the 1.0 s this test used to ask for, with nothing wrong with the dump.)
+        span_s = (int(frames[-1]["t_submit_ns"]) - int(frames[first]["t_submit_ns"])) / 1e9
+        self.assertGreaterEqual(span_s, LAST / 60.0 - 0.02)
         self.assertIn(f"留图：第 {FIRST} 到 {LAST} 拍，写了 {LAST - FIRST + 1} 张", out)
 
 

@@ -57,7 +57,6 @@ struct Config {
     double settleSeconds = 0.25;                 // 平移的弹簧到 98% 用的时间
     double walkScale = kWalkScale;               // 不按 Shift
     double runScale = 1.0;                       // 按 Shift
-    bool groundLock = false;                     // C13 贴地走：平移锁定在水平面（y 恒为 0），忽略 Q/E 升降
 };
 
 // 引擎规划器的单步公式（CameraMotionPlanner.plan_chunk，normalize=False，time_scale=1），

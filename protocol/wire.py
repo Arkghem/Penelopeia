@@ -134,7 +134,7 @@ def encode_hello(width: int, height: int, fps: int, frames_per_chunk: int, codec
                  scene: str = "", prompt: str = "", flags: int = 0, t_send: int | None = None,
                  unix_ms: int | None = None, intrinsics=None) -> bytes:
     """intrinsics: (fx, fy, cx, cy)，按 width x height 的像素。给了就在末尾带上、flags 的第 0 位置 1；
-    渲染器的重投影和前景用它。引擎的六个示例场景内参不一样，所以由桥接按场景给，不让客户端猜。"""
+    渲染器的重投影用它。引擎的六个示例场景内参不一样，所以由桥接按场景给，不让客户端猜。"""
     scene_b, prompt_b = scene.encode("utf-8"), prompt.encode("utf-8")
     k_b = b""
     if intrinsics is not None:

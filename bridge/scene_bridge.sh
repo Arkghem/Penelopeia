@@ -58,7 +58,7 @@ for i in $(seq 1 90); do
         echo "桥接起来了：场景 ${scene}，JPEG 质量 ${quality}，一轮 4093 帧，按键来自客户端；pod 上 ~/${dir}/bridge.log，跑 ${seconds} 秒自己退出"
         echo "Mac 上：  ssh -N -L 9000:127.0.0.1:9000 $POD            # 单独一个终端"
         echo "          renderer/build/penelopeia_renderer --port 9000 --poses --buffer-ms 750 --metrics-dir data/metrics/2026-12-14_manual_<名字>"
-        echo "          （玩游戏加 --game；对照旧的记法加 --no-pose-lerp；窗口里 [ 和 ] 调重投影的上限）"
+        echo "          （对照旧的记法加 --no-pose-lerp；窗口里 [ 和 ] 调重投影的上限）"
         exit 0
     fi
     if pod_ssh "grep -a -q 'Traceback\|bridge: ' \$HOME/$dir/bridge.log" 2>/dev/null; then
