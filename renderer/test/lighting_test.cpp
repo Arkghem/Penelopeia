@@ -6,6 +6,8 @@
 //   4. 亮斑拿掉以后：3 个时间常数内强度降到 5% 以下，方向不变；头一张直接就是原始的估计
 //   5. 铺开的亮带（阴天）：太阳的强度是 0
 //   6. 解算用的时间：832×464 和 1664×928（只看量级，门槛放到清单的 3 倍）
+//   7. 工作线程（light::Worker）：结果和顺序调 Estimator 的逐位相同；像素的所有权交过去；换了基准从这一张重新开始；
+//      排队里最多两张；不 drain 就析构也不挂
 //
 // 清单在 docs/sessions/C19-画面解算光照.md。退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 // 带“[量]”的行是数。
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -290,6 +293,96 @@ void testTiming(void) {
     }
 }
 
+// 7. 工作线程
+void testWorker(void) {
+    const cam::Intrinsics k = cam::scaledTo(cam::kLakeIntrinsics, 832, 464);
+    const uint32_t w = 832, h = 464;
+    Frame withSpot(w, h, glm::dvec3(0.2));
+    for (uint32_t v = 120; v < 160; ++v) {
+        for (uint32_t u = 580; u < 620; ++u) {
+            withSpot.set(u, v, glm::dvec3(1.0));
+        }
+    }
+    Frame without(w, h, glm::dvec3(0.2, 0.3, 0.1));
+    const glm::dmat3 pose(1.0);
+    light::Config config;
+    light::Worker worker(config);
+    light::Estimator sequential(config);
+    CHECK(!worker.current().has_value(), "工作线程：一张都没算完时是空");
+    int64_t now = 5000000000;
+    int64_t solves = 0;
+    for (int i = 0; i < 6; ++i) {
+        const Frame& f = (i % 2 == 0) ? withSpot : without;
+        std::vector<uint8_t> rgba = f.rgba;
+        worker.submit(std::move(rgba), w, h, k, pose, now, 0);
+        CHECK(rgba.empty(), "工作线程：像素的所有权交过去了");
+        sequential.push(f.rgba.data(), w, h, k, pose, now);
+        now += 62500000;
+        ++solves;
+    }
+    worker.drain();
+    const std::optional<light::Estimate> got = worker.current();
+    CHECK(got.has_value(), "工作线程：drain 以后有估计");
+    if (got.has_value()) {
+        const light::Estimate& want = sequential.current();
+        CHECK(got->env0 == want.env0 && got->env1 == want.env1 && got->sunCentroid == want.sunCentroid &&
+              got->sunStrength == want.sunStrength && got->meanLum == want.meanLum,
+              "工作线程：六张交替以后和顺序调 Estimator 的逐位相同");
+    }
+    CHECK(worker.solved() == static_cast<uint64_t>(solves) && worker.dropped() == 0, "工作线程：六张都算了，没有丢");
+
+    // 换了基准（第 1 轮）：估计从这一张重新开始，等于这一张的原始估计
+    {
+        std::vector<uint8_t> rgba = withSpot.rgba;
+        worker.submit(std::move(rgba), w, h, k, pose, now, 1);
+    }
+    worker.drain();
+    const light::Estimate raw = light::estimate(withSpot.rgba.data(), w, h, k, pose, config);
+    CHECK(worker.current().has_value() && worker.current()->env0 == raw.env0 && worker.current()->sunStrength == raw.sunStrength,
+          "工作线程：换了基准以后等于这一张的原始估计");
+    CHECK(worker.solved() == static_cast<uint64_t>(solves) + 1, "工作线程：第七张也算了");
+
+    // 排队里最多两张。两张大图（2000×2000，各 400 万个采样点）把工作线程占住：第一张算完的时候它一定在算第二张，
+    // 这时接连交六张小的，前四张被后面的顶掉，最后两张算
+    {
+        light::Config busy = config;
+        busy.samples = 4000000;
+        light::Worker slow(busy);
+        const cam::Intrinsics bigK = cam::scaledTo(cam::kLakeIntrinsics, 2000, 2000);
+        std::vector<uint8_t> bigA(2000u * 2000u * 4u, 200);
+        std::vector<uint8_t> bigB = bigA;
+        slow.submit(std::move(bigA), 2000, 2000, bigK, pose, now, 0);
+        slow.submit(std::move(bigB), 2000, 2000, bigK, pose, now, 0);
+        for (int i = 0; i < 2000 && slow.solved() < 1; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        CHECK(slow.solved() >= 1, "工作线程：第一张大图算完了");
+        for (int i = 0; i < 6; ++i) {
+            std::vector<uint8_t> rgba = without.rgba;
+            // 每张隔 10 秒：过了 10 个时间常数，估计直接取这一张的
+            slow.submit(std::move(rgba), w, h, k, pose, now + static_cast<int64_t>(i + 1) * 10000000000LL, 0);
+        }
+        slow.drain();
+        // 交了八张：两张大的、六张小的。顶掉的至少四张（六张小的里前四张），算了的至少三张
+        CHECK(slow.solved() + slow.dropped() == 8, "工作线程：算了的加丢的等于交进去的");
+        CHECK(slow.dropped() >= 4, "工作线程：排队里最多两张，后面的把前面的顶掉");
+        CHECK(slow.solved() >= 3, "工作线程：最新的一张永远算");
+        CHECK(slow.current().has_value() &&
+              glm::all(glm::lessThan(glm::abs(slow.current()->env0 - without.at(10, 10)), glm::dvec3(1e-9))),
+              "工作线程：最后一张小的算了（环境光等于它的颜色）");
+        std::printf("[量] 排队：交了 8 张，算了 %llu 张，顶掉 %llu 张\n",
+                    static_cast<unsigned long long>(slow.solved()), static_cast<unsigned long long>(slow.dropped()));
+    }
+
+    // 不 drain 就析构：等正在算的那一张算完，不挂
+    {
+        light::Worker worker2(config);
+        std::vector<uint8_t> rgba = withSpot.rgba;
+        worker2.submit(std::move(rgba), w, h, k, pose, now, 0);
+    }
+    CHECK(true, "工作线程：不 drain 就析构也不挂");
+}
+
 } // namespace
 
 int main(void) {
@@ -299,6 +392,7 @@ int main(void) {
     testTemporal();
     testOvercast();
     testTiming();
+    testWorker();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "[FAIL] lighting: %d/%d checks failed\n", g_failures, g_checks);

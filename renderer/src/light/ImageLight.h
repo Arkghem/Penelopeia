@@ -23,8 +23,17 @@
 //
 // 和片元着色器（render/Drone.cpp）一致的是 drone::Light 的五个量；CPU 版的着色是 drone::shade。改这里的环境光公式
 // 要改那边。
+//
+// 在渲染器里解算放在一条工作线程上（下面的 Worker）：主循环每拍大部分时间在睡，系统把它排在能效核上，在它上面
+// 算 832×464 要 1.5 到 3 毫秒（紧的循环里 0.44 毫秒，12 月 14 日夜里），所以不占节拍。
 
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -91,6 +100,54 @@ private:
     Estimate m_current;
     bool m_started = false;
     int64_t m_lastNs = 0;
+};
+
+// 在一条工作线程上解算的估计器。主循环每上一张新的神经帧调一次 submit() 就走（像素的所有权交过来，解算完丢掉）；
+// current() 随时取最近一次解算完的、已经平滑的估计，一张都没解算完时是空的。所以某一张上屏以后的头一两拍用的还是
+// 上一张的光，差不到一次解算的时间。
+// 排队的不超过两张：工作线程追不上时丢掉最旧的，新的那张永远算。
+// generation 是这一帧所属的那一轮（EngineTrack::rolloutOf）。换了说明基准换了（按 R、引擎重开一轮）：估计从这一张
+// 重新开始，不在两套坐标之间过渡。
+class Worker {
+public:
+    explicit Worker(const Config& config);
+    ~Worker();
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
+
+    // rgba 是解码以后的 8 位 sRGB，w×h，按内参 k（流的像素）；frameToBase、atNs 同 Estimator::push
+    void submit(std::vector<uint8_t>&& rgba, uint32_t w, uint32_t h, const cam::Intrinsics& k,
+                const glm::dmat3& frameToBase, int64_t atNs, uint32_t generation);
+
+    std::optional<Estimate> current() const;
+    // 等到交进来的都解算完（或者丢掉）。析构和测试用
+    void drain();
+    uint64_t solved() const;        // 解算完的张数
+    uint64_t dropped() const;       // 排队里被新的顶掉的张数
+
+private:
+    struct Task {
+        std::vector<uint8_t> rgba;
+        uint32_t w = 0;
+        uint32_t h = 0;
+        cam::Intrinsics k;
+        glm::dmat3 frameToBase{ 1.0 };
+        int64_t atNs = 0;
+        uint32_t generation = 0;
+    };
+
+    void run();
+
+    Config m_config;
+    std::thread m_thread;
+    mutable std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<Task> m_queue;           // 还没开始算的
+    std::optional<Estimate> m_current;
+    uint64_t m_pending = 0;             // 交进来了、还没算完也没丢的（排队里的加上正在算的那一张）
+    uint64_t m_solved = 0;
+    uint64_t m_dropped = 0;
+    bool m_stopping = false;
 };
 
 } // namespace light

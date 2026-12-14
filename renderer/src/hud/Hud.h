@@ -52,6 +52,15 @@ struct HudData {
     bool hasGpuScene = false;
     double gpuSceneMsP50 = 0.0;
 
+    // 无人机的光照（C19，light/ImageLight）：开着无人机、从画面解算时有。飞行 OSD 里印三行
+    bool hasLight = false;
+    bool lightManualSun = false;     // --sun：太阳是手动的
+    double lightEnvLum = 0.0;
+    double lightEnv1Lum = 0.0;
+    double lightSunLum = 0.0;
+    double lightConc = 0.0;
+    double lightMs = 0.0;
+
     // 3. 播放
     double neuralFps = 0.0;
     bool hasFrame = false;

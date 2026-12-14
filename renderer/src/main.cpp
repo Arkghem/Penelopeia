@@ -38,6 +38,7 @@
 #include "Events/O5MKeyboardEvent.h"
 #include "flight/FlightInput.h"
 #include "flight/FlightSim.h"
+#include "light/ImageLight.h"
 #include "Events/O5MMouseEvent.h"
 #include "Platform/O5MWindow.h"
 #include "RHI/O5MInstance.h"
@@ -184,6 +185,10 @@ struct LiveTelemetry {
     bool flightManual = false;
     float stickRoll = 0.0f;
     float stickPitch = 0.0f;
+
+    // 无人机的光照（C19，--drone 且没有 --no-image-light）：每拍更新。不用解算的光时是空，HUD 没有光照那一段
+    std::optional<Metrics::Light> light;
+    bool lightManualSun = false;
 
     bool hasShownFrame = false;
     uint32_t currentChunk = 0;
@@ -362,6 +367,15 @@ struct LiveTelemetry {
         d.flightManual = flightManual;
         d.stickRoll = stickRoll;
         d.stickPitch = stickPitch;
+        d.hasLight = light.has_value();
+        if (light.has_value()) {
+            d.lightManualSun = lightManualSun;
+            d.lightEnvLum = light->envLum;
+            d.lightEnv1Lum = light->env1Lum;
+            d.lightSunLum = light->sunLum;
+            d.lightConc = light->concentration;
+            d.lightMs = light->ms;
+        }
         return d;
     }
 };
@@ -395,6 +409,34 @@ std::optional<Metrics::Flight> metricsFlight(const std::optional<flight::Telemet
     f.camSpeedClamps = t->cameraSpeedClamps;
     f.camTurnClamps = t->cameraTurnClamps;
     return f;
+}
+
+// 一阶的环境光有多大：沿三个轴的斜率各自取了绝对值以后的亮度的和
+double slopeLum(const glm::dmat3& env1) {
+    return light::luminance(glm::abs(env1[0])) + light::luminance(glm::abs(env1[1])) +
+           light::luminance(glm::abs(env1[2]));
+}
+
+// 从画面解算的光照给 client_frames.csv（C19）。不用解算的光时是空，那几列留空。太阳的四列记的是解算出来的太阳；
+// --sun 时着色用的是手动的太阳（会话的 CSV 里 light_source 是 image+sun）
+std::optional<Metrics::Light> metricsLight(const std::optional<light::Estimate>& e) {
+    if (!e.has_value()) {
+        return std::nullopt;
+    }
+    Metrics::Light l;
+    l.envLum = light::luminance(e->env0);
+    l.env1Lum = slopeLum(e->env1);
+    const double length = glm::length(e->sunCentroid);
+    if (length > 1e-9) {
+        const glm::dvec3 d = e->sunCentroid / length;
+        l.sunX = d.x;
+        l.sunY = d.y;
+        l.sunZ = d.z;
+    }
+    l.sunLum = light::luminance(e->sunColour) * e->sunStrength;
+    l.concentration = e->concentration;
+    l.ms = static_cast<double>(e->nanoseconds) * 1e-6;
+    return l;
 }
 
 Metrics::Pose metricsPose(const cam::PoseView& v, const std::optional<cam::Warp>& warp) {
@@ -661,6 +703,19 @@ int run(const Args& args) {
                info.sizeMeters.x, info.sizeMeters.y, info.sizeMeters.z, info.scale,
                props.enabled ? "按飞行的参数画，跟着电机的转速转" : "不画（--no-props）");
     }
+
+    // 从画面解算的光照（C19）：每上一张新的神经帧算一次，在一条工作线程上（light::Worker）。--no-image-light 用 C18 的
+    // 占位光，是对照
+    std::unique_ptr<light::Worker> imageLight;
+    if (drone && !args.noImageLight) {
+        light::Config lightConfig;
+        lightConfig.tau = args.lightTau;
+        imageLight = std::make_unique<light::Worker>(lightConfig);
+        printf("光照：从上屏的神经帧里解算，环境光是一阶球谐，平滑的时间常数 %.2f 秒；太阳%s\n", args.lightTau,
+               args.hasSun ? "手动给（--sun），环境光仍然解算" : "是亮斑的质心");
+    } else if (drone) {
+        printf("光照：固定的占位光（--no-image-light）\n");
+    }
     if (window) {
         window->getEventBus().addEvent<O5MMouseMovedEvent>([&](const O5MEvent& base) {
             const auto& e = static_cast<const O5MMouseMovedEvent&>(base);
@@ -749,6 +804,8 @@ int run(const Args& args) {
         .windEnabled = args.noWind ? false : true,
         .topSpeedMps = flightSim ? flightSim->config().topSpeedMps() : 0.0,
         .droneModel = drone ? drone->info().name : std::string(),
+        .lightSource = !drone ? std::string()
+                              : (args.noImageLight ? "fixed" : (args.hasSun ? "image+sun" : "image")),
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -823,6 +880,8 @@ int run(const Args& args) {
     };
     // 无人机（C18）交给合成器的样子。不画无人机、或者不在飞时返回空指针，合成器走原来的路。
     Composer::Scene composerScene;
+    // 这一刻解算完的光照（C19）：每拍从工作线程取一次；用固定的光、或者一张都还没解算完时是空
+    std::optional<light::Estimate> lightEstimate;
     const auto composerSceneOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
                                      size_t frameSlot, const vk::Extent2D& targetExtent) -> const Composer::Scene* {
         if (!drone || !flightSim) {
@@ -846,10 +905,19 @@ int run(const Args& args) {
         glm::dmat4 bodyInFlight(toEngine * glm::mat3_cast(state.attitude));
         bodyInFlight[3] = glm::dvec4(flight::toEnginePos(state.position, args.metersPerU), 1.0);
         const glm::dmat4 bodyInBase = cameraInBase * glm::inverse(camera.pose()) * bodyInFlight;
-        // 灯光（C19 以前的占位）：在背景相机的坐标里定，画面怎么转它都跟着
+        // 灯光：从画面解算的（C19；--sun 换掉太阳）在基准的坐标里，是按上屏那一帧的位姿换过来的，所以画面怎么转
+        // 它都不动。--no-image-light 是 C18 的占位光，在背景相机的坐标里定，跟着画面转
+        drone::Light light = lightEstimate.has_value() ? drone::lightFrom(*lightEstimate)
+                                                       : drone::defaultLight(backgroundCamera);
+        if (imageLight && args.hasSun) {
+            light.toSun = glm::normalize(glm::vec3(static_cast<float>(args.sunX), static_cast<float>(args.sunY),
+                                                   static_cast<float>(args.sunZ)));
+            light.sun = glm::vec3(static_cast<float>(args.sunStrength));
+        }
+        // 内参按 832×464 给，setFrame 按绘制的区域缩放；intrinsics 已经缩到流的像素上了，不能再缩一次
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
-        drone->setFrame(frameSlot, backgroundCamera, intrinsics, drawRect.extent.width, drawRect.extent.height,
-                        drone::defaultLight(backgroundCamera));
+        drone->setFrame(frameSlot, backgroundCamera, sourceIntrinsics, drawRect.extent.width, drawRect.extent.height,
+                        light);
         composerScene.targets = sceneTargets.get();
         composerScene.frameSlot = frameSlot;
         composerScene.record = [&drone, body = bodyInBase, metresPerU = args.metersPerU, motors = state.motor,
@@ -857,6 +925,20 @@ int run(const Args& args) {
             drone->record(cmd, frameSlot, body, metresPerU, motors, flightT);
         };
         return &composerScene;
+    };
+    // 新的一张神经帧要上屏了：把它的像素交给工作线程去解算光照（C19；像素传给纹理环以后就没有别人用了，所有权
+    // 一起交过去，解算完丢掉）。方向按这一帧自己的位姿（ACK 回显的）换到那一帧所属那一轮的基准里，无人机也在这个
+    // 坐标里画；位姿未知的帧（连上以后的第一个 chunk）按玩家此刻的相机
+    const auto pushLight = [&](VideoFrame& frame, int64_t atNs) {
+        if (!imageLight) {
+            return;
+        }
+        const cam::PoseView framePose = cam::poseView(camera, track, frame.chunk, frame.idx);
+        const glm::dmat3 frameToBase = framePose.frameC2w.has_value()
+            ? glm::dmat3(*framePose.frameC2w) : glm::dmat3(camera.pose());
+        const std::optional<uint32_t> rollout = track.rolloutOf(frame.chunk);
+        imageLight->submit(std::move(frame.rgba), hello.width, hello.height, intrinsics, frameToBase, atNs,
+                           rollout.value_or(0));
     };
     uint64_t presented = 0;
     uint64_t hiddenTicks = 0;
@@ -1166,6 +1248,7 @@ int run(const Args& args) {
             upload = true;
             telemetry.recordNeuralShown(*pendingFrame, pendingDequeueNs, submitNs,
                                         snap.bestRttNs.has_value(), snap.offsetNs);
+            pushLight(*pendingFrame, submitNs);      // 像素已经传上去了，rgba 从这里起归工作线程
             activeFrameMeta = std::move(*pendingFrame);
             activeFrameMeta->rgba.clear();
             activeFrameMeta->rgba.shrink_to_fit();
@@ -1201,12 +1284,16 @@ int run(const Args& args) {
                 ++clampedTicks;
             }
         }
+        // 光照（C19）：取这一刻解算完的估计，给这一拍的着色、CSV 和 HUD。用固定的光时是空，那几列留空、HUD 没有那一段
+        lightEstimate = imageLight ? imageLight->current() : std::nullopt;
+        telemetry.light = metricsLight(lightEstimate);
+        telemetry.lightManualSun = args.hasSun;
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
             upload, isUnderrunRepeat, pacer.stats(), frameBuffer->overflowed(),
             snap.bestRttNs.has_value(), snap.offsetNs, serverDropped, metricsPose(pose, warp),
-            metricsFlight(telemetry.flight));
+            metricsFlight(telemetry.flight), telemetry.light);
 
         Composer::Overlay overlay;
         if (hudVisible) {
@@ -1282,6 +1369,7 @@ int run(const Args& args) {
         if (pendingFrame.has_value()) {
             activeSlot = ring.stage(*pendingFrame);
             upload = true;
+            pushLight(*pendingFrame, nowNs());
             // 画面换成了这一帧，它的位姿也要跟着换：重投影按“上屏的是哪一帧”来算
             activeFrameMeta = std::move(*pendingFrame);
             activeFrameMeta->rgba.clear();
@@ -1400,6 +1488,11 @@ int run(const Args& args) {
                    fs.maxCamSpeedU, fs.maxCamLagM, static_cast<unsigned long long>(fs.camSpeedClamps),
                    static_cast<unsigned long long>(fs.camTurnClamps));
         }
+    }
+    if (imageLight) {
+        imageLight->drain();
+        printf("光照：从画面解算，工作线程解算 %llu 张，排队里顶掉 %llu 张\n",
+               static_cast<unsigned long long>(imageLight->solved()), static_cast<unsigned long long>(imageLight->dropped()));
     }
     const Metrics::GpuSummary gs = metrics.gpuSummary();
     if (!gpuSupport.supported) {

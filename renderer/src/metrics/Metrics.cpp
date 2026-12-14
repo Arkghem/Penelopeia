@@ -164,12 +164,13 @@ std::optional<size_t> Metrics::recordRefresh(int64_t tSubmitNs, const VideoFrame
                                             const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                                             bool hasOffset, int64_t offsetNs,
                                             std::optional<uint32_t> serverDroppedChunks, const Pose& pose,
-                                            const std::optional<Flight>& flight) {
+                                            const std::optional<Flight>& flight, const std::optional<Light>& light) {
     std::optional<size_t> rowIndex;
     if (frame != nullptr) {
         FrameRow row;
         row.pose = pose;
         row.flight = flight;
+        row.light = light;
         row.frameId = static_cast<uint64_t>(frame->chunk) * frame->stride + frame->idx;
         row.chunk = frame->chunk;
         row.idx = frame->idx;
@@ -284,6 +285,9 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
         if (gpu.hasScene) {
             m_gpuSceneMs.push_back(gpu.sceneMs);
         }
+        if (row.light.has_value()) {
+            m_lightMs.push_back(row.light->ms);
+        }
         m_gpuCompositeMs.push_back(gpu.compositeMs);
         m_gpuFrameMs.push_back(gpu.frameMs);
     }
@@ -355,8 +359,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "drone_speed_mps,drone_vspeed_mps,drone_alt_m,drone_on_ground,"
                "drone_throttle,drone_hover_throttle,drone_volts,drone_battery,"
                "wind_x_mps,wind_y_mps,cam_speed_u,cam_lag_m,cam_speed_clamps,cam_turn_clamps,"
-               // 末尾再加 1 列 gpu_scene_ms（C18，开着无人机时场景通道在 GPU 上的时间，只在量到的拍上有）
-               "gpu_scene_ms\n";
+               // 末尾再加 1 列 gpu_scene_ms（C18，开着无人机时场景通道在 GPU 上的时间，只在量到的拍上上），
+               // 和从画面解算的光照的 8 列（C19，开着无人机、用解算的光时每拍都有）
+               "gpu_scene_ms,light_env_lum,light_env1_lum,light_sun_x,light_sun_y,light_sun_z,light_sun_lum,light_conc,light_ms\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -429,6 +434,14 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             if (r.hasGpu && r.gpu.hasScene) {
                 out << r.gpu.sceneMs;
             }
+            // 从画面解算的光照（C19）：不开无人机、或者用固定的光时补上 8 个空字段
+            if (r.light.has_value()) {
+                const Light& l = *r.light;
+                out << ',' << l.envLum << ',' << l.env1Lum << ',' << l.sunX << ',' << l.sunY << ',' << l.sunZ
+                    << ',' << l.sunLum << ',' << l.concentration << ',' << l.ms;
+            } else {
+                out << ",,,,,,,,";
+            }
             out << '\n';
         }
     }
@@ -453,8 +466,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "fly,flight_mode,meters_per_u,wind,flight_top_speed_mps,flight_max_speed_mps,flight_path_m,"
                "flight_alt_min_m,flight_alt_max_m,flight_min_battery,flight_max_cam_speed_u,flight_max_cam_lag_m,"
                "flight_speed_clamps,flight_turn_clamps,"
-               // 无人机的模型（C18，文件名，不画时留空）和场景通道在 GPU 上的时间的中位数（只在开着无人机的拍上算）
-               "drone_model,gpu_scene_ms_p50\n";
+               // 无人机的模型（C18，文件名，不画时留空）、场景通道在 GPU 上的时间的中位数（只在开着无人机的拍上算），
+               // 光照的来源（C19）和解算时间的中位数（用解算的光时才有）
+               "drone_model,gpu_scene_ms_p50,light_source,light_ms_p50\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -540,7 +554,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             out << std::string(13, ',');
         }
         out << ',' << csvEscape(m_config.droneModel)
-            << ',' << (m_gpuSceneMs.empty() ? "" : formatFixed(percentileCopy(m_gpuSceneMs, 50.0), 4));
+            << ',' << (m_gpuSceneMs.empty() ? "" : formatFixed(percentileCopy(m_gpuSceneMs, 50.0), 4))
+            << ',' << csvEscape(m_config.lightSource)
+            << ',' << (m_lightMs.empty() ? "" : formatFixed(percentileCopy(m_lightMs, 50.0), 4));
         out << '\n';
     }
 

@@ -42,6 +42,7 @@ public:
         bool windEnabled = false;
         double topSpeedMps = 0.0;         // 按包线定的极速（空速）
         std::string droneModel;           // 无人机的模型（C18），文件名；空：不画无人机
+        std::string lightSource;          // 无人机的光照（C19）：image（从画面解算）、image+sun（解算加手动的太阳）、fixed（占位的固定光）；空：不画无人机
     };
 
     // 飞行的读数（--fly），每个有画面的拍记一份，见 SCHEMA.md 的 client_frames.csv。不开 --fly 时是空，那几列留空。
@@ -116,13 +117,26 @@ public:
     // 每次显示刷新提交时调用。返回这一行在 client_frames.csv 里的序号（从 0 数），
     // 之后用 recordGpu 把 GPU 的时间补进这一行；还没画面、没记行时返回空。
     // repeated 仅在欠载后重复上一帧时为 true；16->60 Hz 速率换算不算欠载。
+    // 从画面解算的光照（C19，light/ImageLight），SCHEMA.md 的 client_frames.csv 末尾八列。开着无人机、用解算的光时每拍都有
+    struct Light {
+        double envLum = 0.0;            // 各向同性的环境光的亮度
+        double env1Lum = 0.0;           // 一阶项的大小：沿三个轴的斜率各自取分量绝对值以后的亮度的和
+        double sunX = 0.0;              // 太阳在基准里的方向（已归一）；没有太阳时三个都是 0
+        double sunY = 0.0;
+        double sunZ = 0.0;
+        double sunLum = 0.0;            // 太阳的辐亮度的亮度
+        double concentration = 0.0;     // 最新一张神经帧里亮斑的集中度
+        double ms = 0.0;                // 最新一次解算用了多少毫秒
+    };
+
     std::optional<size_t> recordRefresh(int64_t tSubmitNs, const VideoFrame* frame, int64_t tDequeueNs,
                                         size_t depthAtDequeue, size_t currentDepth,
                                         bool isNewNeuralFrame, bool repeated,
                                         const Pacer::Stats& pacerStats, size_t bufferOverflowed,
                                         bool hasOffset, int64_t offsetNs,
                                         std::optional<uint32_t> serverDroppedChunks, const Pose& pose,
-                                        const std::optional<Flight>& flight = std::nullopt);
+                                        const std::optional<Flight>& flight = std::nullopt,
+                                        const std::optional<Light>& light = std::nullopt);
 
     // 把一拍的 GPU 时间补进 recordRefresh 返回的那一行。GPU 的结果比提交晚两拍才取得到。
     // 行号超出范围时什么都不做。
@@ -191,6 +205,7 @@ private:
         bool hasGpu = false;
         Gpu gpu;
         std::optional<Flight> flight;
+        std::optional<Light> light;
     };
 
 
@@ -227,6 +242,7 @@ private:
     std::vector<double> m_gpuUploadMs;
     std::vector<double> m_gpuWarpMs;
     std::vector<double> m_gpuSceneMs;
+    std::vector<double> m_lightMs;          // 预热以后每拍记下的解算时间（最新一次的）
     std::vector<double> m_gpuCompositeMs;
     std::vector<double> m_gpuFrameMs;
 

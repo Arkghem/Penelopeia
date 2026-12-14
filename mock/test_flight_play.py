@@ -64,8 +64,12 @@ SESSION_FLIGHT_COLUMNS = (
 )
 FLY_SECONDS = 14.0
 RESET_SECONDS = 10.0
-SCENE_COLUMN = "gpu_scene_ms"        # client_frames.csv 的最后一列：场景通道在 GPU 上的时间，只在开着无人机的拍上有
+SCENE_COLUMN = "gpu_scene_ms"        # client_frames.csv 倒数第九列：场景通道在 GPU 上的时间，只在开着无人机的拍上有
 SESSION_SCENE_COLUMNS = ("drone_model", "gpu_scene_ms_p50")
+# 末尾八列（C19）：从画面解算的光照，开着无人机、没有 --no-image-light 时每拍都有（解算还没完的头一两拍留空）
+LIGHT_COLUMNS = ("light_env_lum", "light_env1_lum", "light_sun_x", "light_sun_y", "light_sun_z", "light_sun_lum",
+                 "light_conc", "light_ms")
+SESSION_LIGHT_COLUMNS = ("light_source", "light_ms_p50")
 # 湖的内参（camera/Reproject.h），假桥接的 HELLO 不带内参，渲染器用的就是这一组
 LAKE_INTRINSICS = (415.53, 401.85, 415.7778, 231.7867)   # fx, fy, cx, cy
 
@@ -189,7 +193,7 @@ def magenta_bbox(pixels: list[bytes]) -> tuple[int, int, int, int, int]:
 
 
 class FlyTests(unittest.IsolatedAsyncioTestCase):
-    async def run_renderer(self, *args: str, cap: float = 40.0):
+    async def run_renderer(self, *args: str, cap: float = 40.0, config: mock.Config | None = None):
         """Start a mock, run the renderer once.
 
         Returns (return code, stdout+stderr, the CSV files as dicts of lists, and for each file the number of fields
@@ -199,7 +203,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             if os.environ.get("PENELOPEIA_REQUIRE_BINARY"):
                 self.fail(f"{RENDERER} 不存在：渲染器没有构建")
             self.skipTest("渲染器没有构建：先按 AGENTS.md 里的命令构建它")
-        server = mock.MockServer(mock.Config())
+        server = mock.MockServer(config or mock.Config())
         port = await server.start(port=0)
         with tempfile.TemporaryDirectory() as tmp:
             proc = await asyncio.create_subprocess_exec(
@@ -345,13 +349,18 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
         self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2)
         self.assertEqual(len(FLIGHT_COLUMNS), 22)
-        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1)
-        self.assertEqual(list(frames[0])[-1], SCENE_COLUMN, f"{SCENE_COLUMN} 在表头的末尾")
+        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1 + len(LIGHT_COLUMNS))
+        self.assertEqual(list(frames[0])[len(frames[0]) - len(LIGHT_COLUMNS) - 1], SCENE_COLUMN, f"{SCENE_COLUMN} 在光照的八列前面")
         self.assertTrue(all(r[SCENE_COLUMN] == "" for r in frames), "不开无人机就没有场景通道：留空")
         for name in SESSION_SCENE_COLUMNS:
             self.assertIn(name, session)
         self.assertEqual(session["drone_model"], "")
         self.assertEqual(session["gpu_scene_ms_p50"], "")
+        self.assertTrue(all(r[name] == "" for r in frames for name in LIGHT_COLUMNS), "不开无人机就没有光照的解算：留空")
+        for name in SESSION_LIGHT_COLUMNS:
+            self.assertIn(name, session)
+        self.assertEqual(session["light_source"], "")
+        self.assertEqual(session["light_ms_p50"], "")
 
     async def test_drone(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -381,6 +390,75 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((width, height), (832, 464))
         self.assertAtHover(pixels, "悬停")
+
+        # 光照（C19）：默认从画面解算，解算在一条工作线程上，退出时打一行
+        self.assertIn("光照：从上屏的神经帧里解算", out)
+        self.assertIn("光照：从画面解算，工作线程解算 ", out)
+        self.assertEqual(session["light_source"], "image")
+        self.assertTrue(self.seenLight(files["client_frames.csv"])["full"], "四个神经帧里有一拍带着解算的光")
+
+    def seenLight(self, rows: list[dict[str, str]]) -> dict[str, bool]:
+        """光照的八列每一拍要么都有、要么都留空（解算还没完的头一两拍）；返回两种情况各见没见到。"""
+        seen = {"blank": False, "full": False}
+        for r in rows:
+            if not r["t_submit_ns"]:
+                continue
+            blank = [r[name] == "" for name in LIGHT_COLUMNS]
+            self.assertEqual(len(set(blank)), 1, f"光照的八列每拍要么都有、要么都留空（帧 {r['frame_id']}）")
+            seen["blank" if blank[0] else "full"] = True
+        return seen
+
+    async def test_light_controls(self):
+        """--no-image-light 是占位的固定光；--sun 手动给太阳，--light-tau 改平滑的时间常数；两个都要配 --drone。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "cube_magenta.glb"
+            build_cube_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--no-wind", "--drone", str(glb), "--no-image-light", "--until-frame", "3", cap=30.0)
+            self.assertEqual(code, 0, out)
+            self.assertIn("光照：固定的占位光（--no-image-light）", out)
+            self.assertNotIn("工作线程解算", out)
+            self.assertEqual(files["client_session.csv"][0]["light_source"], "fixed")
+            self.assertEqual(files["client_session.csv"][0]["light_ms_p50"], "")
+            self.assertTrue(all(r[name] == "" for r in files["client_frames.csv"] for name in LIGHT_COLUMNS))
+
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--no-wind", "--drone", str(glb), "--sun", "0.3,-0.4,-0.5,3", "--light-tau", "0.25",
+                "--until-frame", "3", cap=30.0)
+            self.assertEqual(code, 0, out)
+            self.assertIn("太阳手动给（--sun），环境光仍然解算", out)
+            self.assertIn("平滑的时间常数 0.25 秒", out)
+            self.assertEqual(files["client_session.csv"][0]["light_source"], "image+sun")
+            self.assertTrue(self.seenLight(files["client_frames.csv"])["full"], "三个神经帧里有一拍带着解算的光")
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        # 写错了的 --sun，和不配 --drone 的 --sun、--no-image-light：都在连桥接以前退出
+        for extra, message in ((("--sun", "1,2"), "要有 x,y,z"), (("--sun", "0,0,0"), "零向量"),
+                               (("--sun", "1,0,0,-1"), "负的"), (("--sun", "0,1,0"), "要配 --drone"),
+                               (("--no-image-light",), "要配 --drone")):
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--fly", *extra, "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+            self.assertEqual(proc.returncode, 2, (out + err).decode())
+            self.assertIn(message, (out + err).decode())
+
+    async def test_drone_big_stream(self):
+        """流是 1664x928 的、窗口还是 832x464：机体的大小不变。12 月 14 日夜里查出来 setFrame 拿到的内参已经缩到流的
+        像素上、它又按绘制的区域缩了一次，流不是 832x464 时机体会大一倍（那以前只有 832x464 的流，没有看出来）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb, shot = Path(tmp) / "cube_magenta.glb", Path(tmp) / "drone.png"
+            build_cube_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--until-frame", "4",
+                "--screenshot", str(shot), cap=30.0, config=mock.Config(width=1664, height=928))
+            self.assertEqual(code, 0, out)
+            self.assertTrue(shot.exists(), out)
+            width, height, pixels = png_pixels(shot.read_bytes())
+        self.assertEqual((width, height), (832, 464))
+        self.assertAtHover(pixels, "流 1664x928、窗口 832x464")
+        self.assertTrue(self.seenLight(files["client_frames.csv"])["full"], "1664x928 的流也解算了")
 
     def assertAtHover(self, pixels: list[bytes], where: str) -> None:
         """The cube covers the pixels hover_box() says: each edge within 4 px, and a solid block (within 3%; the

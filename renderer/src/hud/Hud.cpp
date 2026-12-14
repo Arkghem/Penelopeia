@@ -548,6 +548,20 @@ void Hud::drawFlightPanel(const HudData& data, float displayWidth) {
                   static_cast<unsigned long long>(f.cameraTurnClamps));
     ImGui::TextUnformatted(line);
 
+    // 光照（C19）：从上屏的神经帧里解算的环境光和太阳，解算花的时间
+    if (data.hasLight) {
+        ImGui::Separator();
+        std::snprintf(line, sizeof(line), m_hasCjkFont ? "光照 环境 %.2f   斜率 %.2f" : "light env %.2f  slope %.2f",
+                      data.lightEnvLum, data.lightEnv1Lum);
+        ImGui::TextUnformatted(line);
+        std::snprintf(line, sizeof(line), m_hasCjkFont ? "太阳 %.2f   集中 %.2f%s" : "sun %.2f  conc %.2f%s",
+                      data.lightSunLum, data.lightConc,
+                      data.lightManualSun ? (m_hasCjkFont ? "  手动" : "  manual") : "");
+        ImGui::TextUnformatted(line);
+        std::snprintf(line, sizeof(line), m_hasCjkFont ? "解算 %.2f ms" : "solve %.2f ms", data.lightMs);
+        ImGui::TextUnformatted(line);
+    }
+
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",
                        m_hasCjkFont ? "鼠标 横滚/俯仰  W/S 油门  A/D 偏航"

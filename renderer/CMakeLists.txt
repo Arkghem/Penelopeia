@@ -158,7 +158,9 @@ add_library(penelopeia_light STATIC
     src/light/ImageLight.cpp
 )
 target_include_directories(penelopeia_light PUBLIC src)
-target_link_libraries(penelopeia_light PUBLIC glm::glm penelopeia_camera)
+# 解算在一条工作线程上（light::Worker）。macOS 上不需要额外的库，Linux 上要
+find_package(Threads REQUIRED)
+target_link_libraries(penelopeia_light PUBLIC glm::glm penelopeia_camera Threads::Threads)
 target_compile_options(penelopeia_light PRIVATE -Wall -Wextra)
 
 # 无人机的网格管线（C18）：场景图（RGBA16F 加深度）、glTF 的模型、Cook-Torrance 的管线、桨叶和桨盘。

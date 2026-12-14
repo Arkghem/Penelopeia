@@ -260,4 +260,89 @@ const Estimate& Estimator::push(const uint8_t* rgba, uint32_t w, uint32_t h, con
     return m_current;
 }
 
+// ---- Worker ----
+
+Worker::Worker(const Config& config) : m_config(config), m_thread([this] { run(); }) {}
+
+Worker::~Worker() {
+    {
+        const std::lock_guard lock(m_mutex);
+        m_stopping = true;
+    }
+    m_cv.notify_all();
+    m_thread.join();
+}
+
+void Worker::submit(std::vector<uint8_t>&& rgba, uint32_t w, uint32_t h, const cam::Intrinsics& k,
+                    const glm::dmat3& frameToBase, int64_t atNs, uint32_t generation) {
+    {
+        const std::lock_guard lock(m_mutex);
+        // 排队的不超过两张：工作线程追不上（机器被占着）时丢掉最旧的
+        while (m_queue.size() >= 2) {
+            m_queue.pop_front();
+            --m_pending;
+            ++m_dropped;
+        }
+        m_queue.push_back(Task{ std::move(rgba), w, h, k, frameToBase, atNs, generation });
+        ++m_pending;
+    }
+    m_cv.notify_one();
+}
+
+std::optional<Estimate> Worker::current() const {
+    const std::lock_guard lock(m_mutex);
+    return m_current;
+}
+
+void Worker::drain() {
+    std::unique_lock lock(m_mutex);
+    m_cv.wait(lock, [this] { return m_pending == 0; });
+}
+
+uint64_t Worker::solved() const {
+    const std::lock_guard lock(m_mutex);
+    return m_solved;
+}
+
+uint64_t Worker::dropped() const {
+    const std::lock_guard lock(m_mutex);
+    return m_dropped;
+}
+
+void Worker::run() {
+    Estimator estimator(m_config);
+    uint32_t generation = 0;
+    bool started = false;
+    for (;;) {
+        Task task;
+        {
+            std::unique_lock lock(m_mutex);
+            m_cv.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
+            if (m_queue.empty()) {
+                return;         // 要停了，而且没有排队的
+            }
+            task = std::move(m_queue.front());
+            m_queue.pop_front();
+        }
+        try {
+            // 换了基准：估计从这一张重新开始
+            if (!started || task.generation != generation) {
+                estimator.reset();
+                started = true;
+                generation = task.generation;
+            }
+            estimator.push(task.rgba.data(), task.w, task.h, task.k, task.frameToBase, task.atNs);
+        } catch (const std::exception&) {
+            // 法方程是奇异的（画面不是正常的帧）：留着上一回的估计
+        }
+        task.rgba.clear();
+        task.rgba.shrink_to_fit();
+        const std::lock_guard lock(m_mutex);
+        m_current = estimator.current();
+        ++m_solved;
+        --m_pending;
+        m_cv.notify_all();
+    }
+}
+
 } // namespace light

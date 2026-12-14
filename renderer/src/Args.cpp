@@ -72,6 +72,10 @@ const char* kUsage =
     "  --drone-yaw 度       先绕模型的竖直轴转多少度（机头不朝模型 +z 的），默认 0\n"
     "  --drone-up y|z       模型的竖直轴：y（glTF 的规定，默认）或 z（按 Blender 的坐标导出、没换的）\n"
     "  --no-props           不自己画桨叶和桨盘（默认按飞行的参数画四个，跟着电机的转速转）\n"
+    "  --no-image-light    无人机的灯光用固定的占位光（对照）。默认从上屏的神经帧里解算：环境光是一阶球谐，太阳是亮斑的质心\n"
+    "  --sun x,y,z,强度    手动给太阳：基准里指向太阳的方向（x 右、y 下、z 前）和辐亮度（白的），环境光仍然从画面解算。\n"
+    "                      例：--sun -0.5,0.5,-0.7,2.0\n"
+    "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
@@ -282,6 +286,40 @@ Args parseArgs(int argc, char** argv) {
             args.droneUp = (*v)[0];
         } else if (arg == "--no-props") {
             args.noProps = true;
+        } else if (arg == "--no-image-light") {
+            args.noImageLight = true;
+        } else if (const auto v = valueOf(arg, "light-tau", i, argc, argv)) {
+            args.lightTau = real(*v, "light-tau", 0.0, 60.0);
+        } else if (const auto v = valueOf(arg, "sun", i, argc, argv)) {
+            // x,y,z[,强度]
+            std::array<double, 4> n = { 0.0, 0.0, 0.0, args.sunStrength };
+            size_t start = 0;
+            int count = 0;
+            for (; count < 4; ++count) {
+                const size_t comma = v->find(',', start);
+                const std::string_view item = comma == std::string_view::npos ? v->substr(start) : v->substr(start, comma - start);
+                n[static_cast<size_t>(count)] = real(item, "sun", -1e3, 1e3);
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                start = comma + 1;
+            }
+            if (count < 2 || count > 3) {
+                bad("sun", "要有 x,y,z 三个数，或者再加一个强度");
+            }
+            args.sunX = n[0];
+            args.sunY = n[1];
+            args.sunZ = n[2];
+            if (count == 3) {
+                args.sunStrength = n[3];
+                if (!(args.sunStrength >= 0.0)) {
+                    bad("sun", "强度不能是负的");
+                }
+            }
+            if (args.sunX * args.sunX + args.sunY * args.sunY + args.sunZ * args.sunZ < 1e-12) {
+                bad("sun", "方向不能是零向量");
+            }
+            args.hasSun = true;
         } else {
             throw std::runtime_error("不认识的参数「" + std::string(arg) + "」\n\n" + kUsage);
         }
@@ -295,6 +333,9 @@ Args parseArgs(int argc, char** argv) {
     }
     if (!args.dronePath.empty() && !args.fly) {
         throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);
+    }
+    if (args.dronePath.empty() && (args.noImageLight || args.hasSun)) {
+        throw std::runtime_error(std::string("--no-image-light 和 --sun 要配 --drone\n\n") + kUsage);
     }
     return args;
 }

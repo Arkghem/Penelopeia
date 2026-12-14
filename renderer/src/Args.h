@@ -59,6 +59,15 @@ struct Args {
     double droneYawDeg = 0.0;        // --drone-yaw：先绕模型的竖直轴转多少度（机头不朝模型 +z 的）
     char droneUp = 'y';              // --drone-up y|z：模型的竖直轴是 y（glTF 的规定）还是 z
     bool noProps = false;            // --no-props：不自己画桨叶和桨盘（模型自己带桨的时候）
+
+    // 无人机的光照（C19）。都要配 --drone
+    bool noImageLight = false;       // --no-image-light：用固定的占位灯光（对照）；默认从上屏的神经帧里解算
+    bool hasSun = false;             // --sun：手动给太阳（环境光仍然从画面解算）
+    double sunX = 0.0;               // 基准的坐标里指向太阳的方向（x 右、y 下、z 前，重新起飞时的朝向）
+    double sunY = 0.0;
+    double sunZ = 1.0;
+    double sunStrength = 2.0;        // 太阳的辐亮度（白的）
+    double lightTau = 0.5;           // --light-tau：光照在时间上平滑的时间常数，秒
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。
