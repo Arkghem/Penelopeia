@@ -58,6 +58,7 @@ struct Args {
     double metersPerU = 0.9;         // --meters-per-u：场景的尺度，极速和相机速度的换算用（长城 0.9，巨石阵 0.58）
     bool noWind = false;             // --no-wind
     bool scriptFlight = false;       // 没有窗口时照脚本飞（flight/FlightInput.h 的 FlightScript），要配 --fly
+    bool flightFixedStep = false;    // --flight-fixed-step：离屏的脚本飞行按拍走（每拍正好 1/60 秒），两次运行同一拍上的状态相同
     // 无人机的模型（C18，render/Drone.h）。不给 --drone 就不画无人机。都要配 --fly
     std::string dronePath;           // --drone 路径：.glb；路径不给是默认的模型 kDefaultDroneModel
     bool droneIsDefault = false;     // --drone 没给路径

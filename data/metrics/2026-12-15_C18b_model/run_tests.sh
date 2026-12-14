@@ -7,6 +7,8 @@
 #
 # 用法：bash run_tests.sh
 set -euo pipefail
+# 验证层的消息在标准输出上（12 月 15 日做 C20 后半时查明：起先只数标准错误，恒为 0；存下来的输出整个搜过，确实一条也没有），
+# 这里把两个流合在一起数。
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -24,12 +26,14 @@ trap 'rm -rf "$TMP"' EXIT
     echo "# penelopeia_drone_test，$(date '+%Y-%m-%d %H:%M')，$(sysctl -n hw.model)（$(sysctl -n machdep.cpu.brand_string)，macOS $(sw_vers -productVersion)）"
     echo "# 构建：$(git describe --always --dirty)；两个运行时都开验证层"
     echo "# MoltenVK，开验证层"
-    "$BUILD/penelopeia_drone_test" 2> "$TMP/mv.err" | tee "$TMP/mv.out"
-    echo "验证层的消息：$(count_vuid "$TMP/mv.err") 条"
+    "$BUILD/penelopeia_drone_test" > "$TMP/mv.out" 2>&1
+    cat "$TMP/mv.out"
+    echo "验证层的消息：$(count_vuid "$TMP/mv.out") 条"
     echo
     echo "# KosmicKrisp（VK_ICD_FILENAMES=${KK}），开验证层"
-    VK_ICD_FILENAMES="$KK" "$BUILD/penelopeia_drone_test" 2> "$TMP/kk.err" | tee "$TMP/kk.out"
-    echo "验证层的消息：$(count_vuid "$TMP/kk.err") 条"
+    VK_ICD_FILENAMES="$KK" "$BUILD/penelopeia_drone_test" > "$TMP/kk.out" 2>&1
+    cat "$TMP/kk.out"
+    echo "验证层的消息：$(count_vuid "$TMP/kk.out") 条"
 } > "$HERE/drone_test.txt"
 
 for runtime in moltenvk kosmickrisp; do

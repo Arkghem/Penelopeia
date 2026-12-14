@@ -711,6 +711,8 @@ int run(const Args& args) {
     int64_t flightInputNs = 0;             // 上一拍输入的时刻
     bool flightScriptStarted = false;
     int64_t flightScriptStartNs = 0;
+    int64_t flightClockNs = 0;            // --flight-fixed-step：按拍走的时钟，每拍加一拍
+    int64_t flightClockStartNs = 0;       // 这一次起飞的起点（重新起飞时脚本从 0 秒重走）
     if (args.fly) {
         flight::FlightConfig config;
         config.metersPerU = args.metersPerU;
@@ -1318,8 +1320,15 @@ int run(const Args& args) {
                 if (neuralShown > 0 && !flightScriptStarted) {
                     flightScriptStarted = true;
                     flightScriptStartNs = now;
+                    flightClockStartNs = flightClockNs;
                 }
-                const double t = static_cast<double>(now - flightScriptStartNs) / static_cast<double>(kNsPerSecond);
+                // --flight-fixed-step：时钟按拍走，每拍正好 1/60 秒。按墙上的钟走时两次运行差几十毫秒，同一帧上机体的位置和
+                // 相机的朝向就不一样，带不带一个效果的两张没法逐像素比
+                if (args.flightFixedStep && flightScriptStarted) {
+                    flightClockNs += kTickNs;
+                }
+                const double t = static_cast<double>(args.flightFixedStep ? flightClockNs - flightClockStartNs : now - flightScriptStartNs)
+                    / static_cast<double>(kNsPerSecond);
                 const flight::Telemetry tel = flightSim->telemetry();
                 // 风从哪来：定常风的方向反过来
                 const glm::dvec3 from = -flightSim->wind().steadyDirection();
@@ -1329,7 +1338,7 @@ int run(const Args& args) {
             } else {
                 sticks = flightInput.update(dt, heldKeys, mouseDx, mouseDy);
             }
-            flightSim->advance(now, sticks);
+            flightSim->advance(args.flightFixedStep ? flightClockNs : now, sticks);     // drive 还是按真的钟：位姿窗口的时间戳要和别处一致
             camera.drive(now, flightSim->camera().poseEngine());
             telemetry.flight = flightSim->telemetry();
             telemetry.flightManual = flightManual;

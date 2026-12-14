@@ -66,6 +66,8 @@ const char* kUsage =
     "  --meters-per-u 数    场景的尺度，极速和相机速度的换算用，默认 0.9（长城量到 0.90 到 0.92，巨石阵 0.58）\n"
     "  --no-wind            没有风（默认有：定常 0.6 米/秒加阵风 0.3）\n"
     "  --script-flight      没有窗口时照脚本飞（起飞、加速、巡航、转半圈、飞回来、逆风、落地，44 秒），要配 --fly\n"
+    "  --flight-fixed-step  离屏的脚本飞行按拍走：每拍正好 1/60 秒，脚本的时刻和物理都按它算，两次运行在同一拍上的状态\n"
+    "                      逐位相同（带不带一个效果的两张截图、两段留图能逐像素比）。要配 --script-flight\n"
     "  --drone [路径.glb]   无人机的模型（glTF 2.0 的 .glb，贴图嵌在里面或者和它放在一个目录），要配 --fly。\n"
     "                      按背景此刻对应的相机和同一份内参投影，Cook-Torrance 着色；不给 --drone 就不画。\n"
     "                      路径不给是默认的模型 assets/drone/inspire2.glb（DJI Inspire 2，不进仓库，\n"
@@ -286,6 +288,8 @@ Args parseArgs(int argc, char** argv) {
             args.noWind = true;
         } else if (arg == "--script-flight") {
             args.scriptFlight = true;
+        } else if (arg == "--flight-fixed-step") {
+            args.flightFixedStep = true;
         } else if (arg == "--drone" || arg.rfind("--drone=", 0) == 0) {
             // 路径可以不给：不给是默认的模型。下一个参数以 - 开头（或者没有了）就当没给
             if (arg.size() > 8) {                    // "--drone=" 是 8 个字符
@@ -382,6 +386,9 @@ Args parseArgs(int argc, char** argv) {
     }
     if (!args.fly && (args.scriptFlight || args.manualMode)) {
         throw std::runtime_error(std::string("--script-flight 和 --flight-mode manual 要配 --fly\n\n") + kUsage);
+    }
+    if (args.flightFixedStep && !args.scriptFlight) {
+        throw std::runtime_error(std::string("--flight-fixed-step 要配 --script-flight\n\n") + kUsage);
     }
     if (!args.dronePath.empty() && !args.fly) {
         throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);
