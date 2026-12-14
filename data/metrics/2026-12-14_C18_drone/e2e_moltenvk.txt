@@ -1,0 +1,13 @@
+# mock/test_flight_play.py 全部，2026-12-14 23:04，MoltenVK，构建 451169b-dirty
+test_drone (test_flight_play.FlyTests.test_drone) ... ok
+test_drone_after_reset (test_flight_play.FlyTests.test_drone_after_reset) ... Executing <Task finished name='Task-16' coro=<FlyTests.test_drone_after_reset() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:395> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.328 seconds
+ok
+test_drone_needs_fly (test_flight_play.FlyTests.test_drone_needs_fly) ... ok
+test_fly (test_flight_play.FlyTests.test_fly) ... ok
+test_script_flight_needs_fly (test_flight_play.FlyTests.test_script_flight_needs_fly) ... ok
+test_walk_has_blank_flight_columns (test_flight_play.FlyTests.test_walk_has_blank_flight_columns) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 27.722s
+
+OK

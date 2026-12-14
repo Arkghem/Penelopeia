@@ -56,5 +56,16 @@ run shot_headwind --fly --script-flight --window 1664x928 --duration-s 40 --unti
     --screenshot "$OUT/images/headwind_34s.png"
 "$ROOT/renderer/build/penelopeia_flight_test" > "$OUT/flight_test.txt" 2>&1
 
+# 两张截图是给人看 HUD 的，转成 JPEG（质量 95），PNG 不进 git
+python3 - "$OUT/images" <<'EOF2'
+import os, sys
+from PIL import Image
+for name in sorted(os.listdir(sys.argv[1])):
+    if name.endswith(".png"):
+        path = os.path.join(sys.argv[1], name)
+        Image.open(path).convert("RGB").save(path[:-4] + ".jpg", quality=95)
+        os.remove(path)
+EOF2
+
 python3 "$HERE/analyze.py" "$OUT" | tee "$OUT/summary.txt"
-echo "写好了：$OUT（逐拍的 CSV 在 script_wind/ 和 script_nowind/，截图在 images/）"
+echo "写好了：${OUT}（逐拍的 CSV 在 script_wind/ 和 script_nowind/，截图（JPEG）在 images/）"

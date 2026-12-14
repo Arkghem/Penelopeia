@@ -1,6 +1,6 @@
-# penelopeia_drone_test，2026-12-14 22:21，Mac（Apple M5，macOS 26.6）
-# 构建：80f0578（提交以前的工作区，含 C18 的 Drone、SceneTarget、Composer 的场景通道）
-# MoltenVK 1.4.1，开验证层（PENELOPEIA_GPU_TEST_VALIDATE=1）
+# penelopeia_drone_test，2026-12-14 23:04，Mac17,3（Apple M5，macOS 26.6）
+# 构建：451169b-dirty；两个运行时都开验证层
+# MoltenVK，开验证层
 设备：Apple M5
 GPU 时间戳：支持
 轮廓：画出来 4355 个像素，像素中心的射线碰得到长方体的 4355 个（碰得到却没画的 0 个），结论确定的像素 385782 个，其中不对的 0 个
@@ -12,8 +12,9 @@ GPU 时间戳：支持
 背景：最上面 60 行开不开场景的差最多 0 个灰阶，超过 1 的像素 0 个
 桨：停着亮的像素 852，转起来 1837，多出来的 988
 [PASS] drone: 34 checks
+验证层的消息：0 条
 
-# KosmicKrisp（Mesa 26.2.0-devel，VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json），开验证层
+# KosmicKrisp（VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json），开验证层
 设备：Apple M5
 GPU 时间戳：这个运行时不支持，第 9 项跳过
 轮廓：画出来 4355 个像素，像素中心的射线碰得到长方体的 4355 个（碰得到却没画的 0 个），结论确定的像素 385782 个，其中不对的 0 个
@@ -25,3 +26,4 @@ GPU 时间戳：这个运行时不支持，第 9 项跳过
 背景：最上面 60 行开不开场景的差最多 0 个灰阶，超过 1 的像素 0 个
 桨：停着亮的像素 852，转起来 1837，多出来的 988
 [PASS] drone: 32 checks
+验证层的消息：0 条

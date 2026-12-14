@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """核对 2026-12-14_B3_pacer/RESULTS.md 里的数：对着两遍回放的 client_session.csv、pacer_test.txt、
-diag_1213/pacer_depth.txt、diag_1214/pacer_depth.txt、machine_state.txt 和 images/。最后一行应是 MISSING: 0。"""
+diag_1213/pacer_depth.txt、diag_1214/pacer_depth.txt、pacer_depth.txt（晚上空着时重量的那一遍）、machine_state.txt
+和 images/。最后一行应是 MISSING: 0。"""
 import csv
 import os
 import re
@@ -87,6 +88,37 @@ def main():
              and min(b for _, b in after) == 13 and max(b for _, b in after) == 14)
     else:
         need("12 月 14 日的诊断里有按秒的深度", False)
+
+    # 12 月 14 日晚上机器空着时重量的那一遍
+    night = open(os.path.join(HERE, "pacer_depth.txt"), encoding="utf-8").read()
+    for token in ("451169b；fps_mean 60.00；欠载 0，欠载重复 0 拍",     # 文件里连着构建号；正文里分开写
+                  "上屏 803 神经帧（15.4 fps），收到 816，解出 816，失败 0",
+                  "0:1/11/0 1:0/8/0 2:0/9/0 3:2/10/0",
+                  "22:5/14/0 23:4/14/0 24:2/11/0 25:3/12/0 26:4/12/0 27:4/13/0 28:5/14/0",
+                  "46:4/14/0 47:2/11/0 48:3/12/0 49:4/12/0 50:4/13/0 51:8/9/0"):
+        need(f"晚上那一遍的 pacer_depth.txt 里有「{token[:30]}」", token in night)
+        need(f"正文提到「{token[:30]}」", token in text or (token.startswith("451169b；") and "`451169b`" in text and token[len("451169b；"):] in text))
+    need("晚上那一遍没有欠载重复的段", "欠载重复的段（起秒 止秒 拍数）：\n深度" in night)
+    need("正文写了深度不到 10 的秒只有 1、2、51", "深度不到 10 的连续的秒（逗号隔开的是分开的几段）：1、2、51" in night and "`1、2、51`" in text)
+    depth = re.search(r"^秒:缓冲最小/最大/重复拍\n(.*)$", night, re.M)
+    if depth:
+        cells = {}
+        for item in depth.group(1).split():       # 每一项是“秒:最低/最高/重复拍”
+            sec, rest = item.split(":")
+            low, high, repeat = rest.split("/")
+            cells[int(sec)] = (int(low), int(high), int(repeat))
+        for name, span in (("重开前的稳态（秒 7 到 22）", range(7, 23)), ("第一次重开以后（秒 28 到 45）", range(28, 46))):
+            need(f"{name}最低 5 到 6、最高 14 到 15、没有重复拍",
+                 all(sec in cells for sec in span) and min(a for sec, (a, b, c) in cells.items() if sec in span) == 5
+                 and max(a for sec, (a, b, c) in cells.items() if sec in span) == 6
+                 and min(b for sec, (a, b, c) in cells.items() if sec in span) == 14
+                 and max(b for sec, (a, b, c) in cells.items() if sec in span) == 15
+                 and sum(c for sec, (a, b, c) in cells.items() if sec in span) == 0)
+        need("重开时最低到 2、最高到 11，只在 24 和 47 秒", sorted(sec for sec, (a, b, c) in cells.items() if a <= 2 and sec > 3) == [24, 47]
+             and sorted(sec for sec, (a, b, c) in cells.items() if b <= 11 and 7 <= sec < 50) == [24, 47])
+    else:
+        need("晚上那一遍有按秒的深度", False)
+    need("正文写了重开那一秒的读数", "最高的深度从 14 掉到 11、最低的到 2，只有一秒，4 秒以后回到 `5/14`" in text)
 
     for m in missing:
         print("MISSING:", m)

@@ -1,0 +1,11 @@
+# mock/test_flight_play.py 里带无人机的三条，2026-12-14 23:05，KosmicKrisp（VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/libkosmickrisp_icd.json），构建 451169b-dirty
+test_drone (test_flight_play.FlyTests.test_drone) ... Executing <Task finished name='Task-2' coro=<FlyTests.test_drone() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:356> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.102 seconds
+ok
+test_drone_after_reset (test_flight_play.FlyTests.test_drone_after_reset) ... Executing <Task finished name='Task-16' coro=<FlyTests.test_drone_after_reset() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:395> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.333 seconds
+ok
+test_drone_needs_fly (test_flight_play.FlyTests.test_drone_needs_fly) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 11.394s
+
+OK

@@ -1,0 +1,8 @@
+Mon Dec 14 22:53:11 CST 2026
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	62%; discharging; 3:02 remaining present: true
+22:53  up 54 days,  2:12, 3 users, load averages: 3.67 3.03 3.10
+最近的睡眠：
+2026-12-14 19:10:34 +0800 Sleep               	Entering Sleep state due to 'Sleep Service Back to Sleep':TCPKeepAlive=active Using Batt (Charge:60%) 308 secs  
+2026-12-14 19:15:42 +0800 DarkWake            	DarkWake from Deep Idle [CDNP] : due to smc.sysState.Wake(0x70070000) wifibt SMC.OutboxNotEmpty centauri-alpha E_TKO_NO_RESPONSE ARPT/ Using BATT (Charge:60%) 45 secs   
+2026-12-14 19:16:27 +0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:60%) 415 secs  
