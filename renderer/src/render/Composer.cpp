@@ -620,11 +620,14 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     // 合成：场景的拍画场景图；重投影的拍画中间图；都按 1:1 铺满整张目标图。其余的拍画神经纹理。
     // 开着后处理（C20）时画的是“场景 + 泛光，色调映射”
     graph.addGraphicPass("composite",
-        [&targetInfo, &frameInfo, &warpedInfo, &sceneColorInfo, &bloomInfos, postScene, hasFrame = slot.has_value(), warping, scene, posting,
-         present = target.present](O5MPassBuilder& b) {
+        [&targetInfo, &frameInfo, &warpedInfo, &sceneColorInfo, &bloomInfos, &blurInfo, postScene, hasFrame = slot.has_value(), warping, scene,
+         posting, blurring, present = target.present](O5MPassBuilder& b) {
             if (posting) {
                 b.read(*postScene, TexRead::Sampled);
                 b.read(bloomInfos[PostChain::kDownLevels], TexRead::Sampled);
+            } else if (blurring) {
+                // 开着动态模糊、不开后处理（逐像素的测试走这条）：合成画的是模糊图，要声明读它，次序才排在模糊通道之后
+                b.read(blurInfo, TexRead::Sampled);
             } else if (scene) {
                 b.read(sceneColorInfo, TexRead::Sampled);
             } else if (warping) {

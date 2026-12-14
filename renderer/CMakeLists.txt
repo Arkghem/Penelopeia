@@ -334,6 +334,23 @@ target_include_directories(penelopeia_post_test PRIVATE src)
 target_link_libraries(penelopeia_post_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera penelopeia_drone)
 target_compile_options(penelopeia_post_test PRIVATE -Wall -Wextra)
 add_test(NAME post COMMAND penelopeia_post_test)
+
+# 动态模糊（C20 的后半）：背景按旋转的位移和拖影的长度对解析的、无人机（正对着相机的立方体）的拖影对 CPU 的同一套采样、
+# 零速度的一拍和不做模糊逐字节相同、时间戳。走真的 Composer::draw，离屏，要显卡
+add_executable(penelopeia_motion_test
+    test/motion_test.cpp
+    src/render/Composer.cpp
+    src/render/PostChain.cpp
+    src/render/MotionChain.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_motion_test PRIVATE src)
+target_link_libraries(penelopeia_motion_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera penelopeia_drone)
+target_compile_options(penelopeia_motion_test PRIVATE -Wall -Wextra)
+add_test(NAME motion COMMAND penelopeia_motion_test)
 set_tests_properties(dump_beats PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 120)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。

@@ -1109,9 +1109,16 @@ int run(const Args& args) {
         }
         // 内参按绘制区域缩放，主点加上绘制矩形左上角的偏移：和 Drone::setFrame 的像素是同一套
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
-        const cam::Intrinsics k = cam::scaledTo(sourceIntrinsics, drawRect.extent.width, drawRect.extent.height);
+        cam::Intrinsics k = cam::scaledTo(sourceIntrinsics, drawRect.extent.width, drawRect.extent.height);
+        k.cx += drawRect.offset.x;
+        k.cy += drawRect.offset.y;
+        if (droneMoving) {
+            // 机体中心的位移，给背景的拖影当第一步的猜测（MotionUniforms 的 centre）
+            const glm::vec2 centre = motion::centreVelocity(uniforms, k);
+            uniforms.centre = glm::vec4(centre, 0.0f, 0.0f);
+        }
         composerMotion = Composer::Motion{ motionChain.get(), frameSlot, MotionPush{
-            glm::vec4(k.fx, k.fy, k.cx + drawRect.offset.x, k.cy + drawRect.offset.y),
+            glm::vec4(k.fx, k.fy, k.cx, k.cy),
             glm::vec4(static_cast<float>(targetExtent.width), static_cast<float>(targetExtent.height),
                       static_cast<float>(beat % 16777215u), static_cast<float>(args.motionSamples)),
             glm::vec4(static_cast<float>(args.motionMaxPx), static_cast<float>(drone::kNearPlane), rotating ? 1.0f : 0.0f,

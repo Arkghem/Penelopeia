@@ -2,15 +2,23 @@
 
 // 动态模糊（C20 的后半）：每个帧槽一张 RGBA16F 的模糊图（和场景图一样大）、描述符集和一拍的参数；CPU 版的数学给测试对拍。
 //
-// 位置：场景通道之后、泛光之前，在线性的 HDR 上做（泛光和色调映射跟在后面，读的是这张模糊图）。每个输出像素沿
-// “现在 → 快门打开时”的线段取 N 个点平均（N 是 samples，每点用像素和拍号的哈希抖动，去条带），采样器是线性过滤、
-// 边缘夹住；位移有上限（maxPx），超了按比例缩。
+// 位置：场景通道之后、泛光之前，在线性的 HDR 上做（泛光和色调映射跟在后面，读的是这张模糊图）。
+//
+// 位移 v 的定义：这一点在快门打开时的屏幕位置减去现在的（“从哪里拖过来”）。曝光期间经过像素 p 的是现在位于
+// p − v·s（s 从 0 到 1）的点，所以每个输出像素在现在的画面里沿位移的反方向取 N 个点平均（N 是 samples，每点用像素和
+// 拍号的哈希抖动，去条带），采样器是线性过滤、边缘夹住；位移有上限（maxPx），超了按比例缩。
 //
 // 位移从哪里来：
 //   背景  没有深度，只做旋转：相机从“快门打开时”转到“现在”的相对旋转 R（MotionPush 的 r0、r1、r2），像素的射线转回
-//         那时的相机再投回屏幕，差就是这一点从哪里拖过来（motion::backgroundVelocity）。平移不做。
+//         那时的相机再投回屏幕，差就是位移（motion::backgroundVelocity）。平移不做。纯旋转下位移和深度无关，所以相机
+//         转的时候无人机上的点也用它。
 //   无人机 不另写速度图。场景通道的深度图就是它的掩膜（背景不写深度，是 1.0）：从深度反推这一点在相机里的位置，换到
-//         机体的坐标（这一拍的机体位姿），按“快门打开时”的机体位姿放回去，再用那时的相机投影一次（MotionUniforms）。
+//         机体的坐标（这一拍的机体位姿），按“快门打开时”的机体位姿放回去，再用那时的相机投影一次（MotionUniforms，
+//         motion::droneVelocity）。
+//   拖影  无人机身后（运动的反方向）的背景像素在曝光期间被它盖过，也要采到它。现在位于 q 的点在 s 时经过 p 的条件
+//         是 q = p − v·s，所以背景的像素也是沿位移的反方向找：先按机体中心的位移（MotionUniforms 的 centre）猜一个落点，
+//         没落在无人机上再按它的两倍猜一次（离相机近的部分在屏幕上走得比中心快，快不到一倍）；落在无人机上就用那一点
+//         自己的位移再算一次，还在无人机上才采它。
 //
 // 着色器和下面的 CPU 版是同一套采样，改一处要改另一处。
 //
@@ -66,17 +74,41 @@ struct MotionUniforms {
     glm::mat4 baseToCamOpen{ 1.0f };    // 基准 → 快门打开时的相机
     glm::mat4 baseToBodyNow{ 1.0f };    // 基准 → 这一刻的机体（米；Drone::record 的机体矩阵的逆）
     glm::mat4 bodyToBaseOpen{ 1.0f };   // 快门打开时的机体（米） → 基准
+    glm::vec4 centre{ 0.0f };           // xy：机体中心（原点）的位移（像素，没有按上限缩），给背景的拖影当第一步的猜测
 };
+static_assert(sizeof(MotionUniforms) == 272);
+
+namespace motion {
+
+// 着色器里无人机那一段的 CPU 版：像素 pixel（连续坐标）上深度是 depth 的点，在快门打开时的屏幕位置减去现在的位置。
+// 内参 k 和 near 跟 push constant 里的是同一套（k 按目标图的像素）。射线转到相机后面时是空
+std::optional<glm::vec2> droneVelocity(const MotionUniforms& uniforms, const cam::Intrinsics& k, const glm::vec2& pixel,
+                                       float depth, float near);
+// 机体中心（原点）的位移，给 MotionUniforms::centre 用；射线转到相机后面时是 0
+glm::vec2 centreVelocity(const MotionUniforms& uniforms, const cam::Intrinsics& k);
+
+} // namespace motion
 
 // 模糊通道的片元着色器（MotionChain.cpp；顶点着色器是 Composer 的全屏三角形）
 extern const char* kMotionFrag;
 
 // CPU 版的一拍，给测试对拍。scene 是场景图（线性 RGB，按行存），输出同样的一张。
-// droneVelocity：这个像素是不是无人机，是的话它的位移（像素，目标图的坐标）；空指针是整幅背景。
-// rotating、droneMoving 是假时对应的位移一律是 0（和着色器一样）。
+// drone 是空指针时整幅都是背景；不是空指针时按它给的深度和位移做无人机那一段：
+//   depth(像素)            这个像素的深度（着色器里是 texelFetch 深度图，连续坐标先夹到图里再取整）
+//   velocity(像素, 深度)   无人机上的一点的位移（motion::droneVelocity）；背景是空
+//   moving                 无人机动没动（MotionPush 的 params.w）；false 时无人机上的点也只用相机的旋转
+//   centre、near           MotionUniforms 的 centre 和 push 里的近平面
+// rotating 是假时背景的位移是 0（和着色器一样）。
+struct DroneField {
+    bool moving = false;
+    glm::vec2 centre{ 0.0f };
+    float near = 0.05f;
+    std::function<float(const glm::vec2& pixel)> depth;
+    std::function<std::optional<glm::vec2>(const glm::vec2& pixel, float depth)> velocity;
+};
 post::Image motionBlur(const post::Image& scene, uint32_t width, uint32_t height, const glm::dmat3& openToNow,
-                       const cam::Intrinsics& k, uint32_t beat, const motion::Config& config, bool rotating, bool droneMoving,
-                       const std::function<std::optional<glm::vec2>(uint32_t x, uint32_t y)>& droneVelocity);
+                       const cam::Intrinsics& k, uint32_t beat, const motion::Config& config, bool rotating,
+                       const DroneField* drone);
 
 class MotionChain {
 public:
