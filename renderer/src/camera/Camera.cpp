@@ -123,11 +123,32 @@ void ClientCamera::update(int64_t nowNs, uint16_t keys, float dx, float dy) {
     const double dt = std::clamp(static_cast<double>(nowNs - m_lastNs) / kNsPerSecond, 0.0, 0.1);
     m_lastNs = nowNs;
     step(nowNs, dt, keys, dx, dy);
+    record(nowNs);
+}
+
+void ClientCamera::record(int64_t nowNs) {
     m_history.push_back(Sample{ nowNs, m_pose });
     while (m_history.size() > kMaxSamples ||
            (m_history.size() > 2 && m_history.front().tNs < nowNs - kHistoryNs)) {
         m_history.pop_front();
     }
+}
+
+void ClientCamera::drive(int64_t nowNs, const glm::dmat4& c2w) {
+    if (!m_started) {
+        reset(nowNs);       // 第一拍只记起点
+        return;
+    }
+    m_lastNs = nowNs;
+    m_pose = c2w;
+    const Look look = lookOf(c2w);
+    m_yawDeg = look.yawDeg;
+    m_pitchDeg = look.pitchDeg;
+    // 步行的那套状态不用了：axes() 报零。
+    m_springX = glm::dvec3(0.0);
+    m_springV = glm::dvec3(0.0);
+    m_turnRate = glm::dvec2(0.0);
+    record(nowNs);
 }
 
 void ClientCamera::step(int64_t /*nowNs*/, double dt, uint16_t keyBits, float dx, float dy) {

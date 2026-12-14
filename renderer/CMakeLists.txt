@@ -138,6 +138,19 @@ target_include_directories(penelopeia_camera PUBLIC src)
 target_link_libraries(penelopeia_camera PUBLIC penelopeia_net glm::glm)
 target_compile_options(penelopeia_camera PRIVATE -Wall -Wextra)
 
+# 飞行动力学内核（C17）：四旋翼刚体、飞控（外环、角速度的 PID、混合）、风、追尾相机和把它们装起来的外壳。
+# 纯数学，不开窗口；追尾相机的输出交给 ClientCamera::drive。
+add_library(penelopeia_flight STATIC
+    src/flight/Quadrotor.cpp
+    src/flight/FlightController.cpp
+    src/flight/ChaseCamera.cpp
+    src/flight/Wind.cpp
+    src/flight/FlightSim.cpp
+)
+target_include_directories(penelopeia_flight PUBLIC src)
+target_link_libraries(penelopeia_flight PUBLIC glm::glm)
+target_compile_options(penelopeia_flight PRIVATE -Wall -Wextra)
+
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
@@ -186,6 +199,11 @@ endif()
 add_executable(penelopeia_camera_test test/camera_test.cpp)
 target_link_libraries(penelopeia_camera_test PRIVATE penelopeia_camera)
 target_compile_options(penelopeia_camera_test PRIVATE -Wall -Wextra)
+# 飞行：混合器、悬停、爬升和极速的解析解、电机、电池、风、角度和手动两种模式、重新起飞、逐位重放、
+# 60 秒随机输入的包线。不开窗口、不用 GPU；对着相机的库核换算和每 0.25 秒的转角。
+add_executable(penelopeia_flight_test test/flight_test.cpp)
+target_link_libraries(penelopeia_flight_test PRIVATE penelopeia_flight penelopeia_camera)
+target_compile_options(penelopeia_flight_test PRIVATE -Wall -Wextra)
 # GPU 时间戳：先校准时间戳本身（支持、量纲、开销），再量 Composer 的各个通道。离屏，要显卡。
 # 运行时不支持时间戳查询时测试自己跳过。
 add_executable(penelopeia_gpu_timer_test
@@ -217,6 +235,7 @@ else()
 endif()
 add_test(NAME pacer COMMAND penelopeia_pacer_test)
 add_test(NAME camera COMMAND penelopeia_camera_test)
+add_test(NAME flight COMMAND penelopeia_flight_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
 add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
 add_test(NAME gpu_timer COMMAND penelopeia_gpu_timer_test)

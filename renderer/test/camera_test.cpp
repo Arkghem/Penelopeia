@@ -639,6 +639,31 @@ int main(int argc, char** argv) {
         const glm::dmat4 beforeHistory = product(longWalk.camera.windowPoses(kStartNs, longWalk.endNs));
         CHECK(near(beforeHistory[3].z, 4.0, 1e-6),
               "窗口比历史长：每段平移被限到 1，8 秒的四等分是 4 段，乘起来是 4 个单位");
+
+        // 外部驱动（C17 的追尾相机走 drive）：位姿由外面给，历史、窗口和 reset 都和步行的相机同一条路
+        cam::ClientCamera driven;
+        int64_t tDrive = kStartNs;
+        driven.drive(tDrive, glm::dmat4(1.0));
+        CHECK(isIdentity(driven.pose()) && driven.historyStartNs() == kStartNs, "drive：第一拍只记起点");
+        const int64_t tDrive0 = tDrive;
+        for (int i = 0; i < 60; ++i) {
+            tDrive += kTickNs;
+            driven.drive(tDrive, cam::deltaFromAxes(cam::Axes{ .forward = 1.0, .yaw = 1.0 }, (i + 1) / 60.0));
+        }
+        const glm::dmat4 flown = cam::deltaFromAxes(cam::Axes{ .forward = 1.0, .yaw = 1.0 }, 1.0);
+        EXPECT_SAME(driven.pose(), flown, 1e-9, "drive：位姿就是外面给的那个");
+        EXPECT_SAME(product(driven.windowPoses(tDrive0, tDrive)), flown, 1e-9, "drive：窗口的乘积是首尾的相对变换");
+        CHECK(near(driven.look().yawDeg, 45.0, 1e-9) && near(driven.look().pitchDeg, 0.0, 1e-9),
+              "drive：朝向拆成 yaw、pitch");
+        CHECK(near(driven.axes().forward, 0.0) && near(driven.axes().yaw, 0.0) && near(driven.axes().strafe, 0.0),
+              "drive：axes() 报零");
+        for (const glm::dmat4& pose : driven.windowPoses(tDrive0, tDrive)) {
+            CHECK(glm::length(glm::dvec3(pose[3])) <= 1.0 + 1e-12 && cam::rotationDeg(glm::dmat3(pose)) <= cam::kSlotMaxDeg + 1e-9,
+                  "drive：窗口里的每一段都被 limit 在引擎的界内");
+        }
+        driven.reset(tDrive);
+        driven.drive(tDrive + kTickNs, glm::dmat4(1.0));
+        CHECK(isIdentity(driven.pose()) && driven.historyStartNs() == tDrive, "drive：reset 以后从单位矩阵接着走");
     }
 
     // ---- 5. 引擎相机的记录 ----

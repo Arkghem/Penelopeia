@@ -70,6 +70,10 @@ public:
     // 一拍。keys 是 wire::keys 的位；dx、dy 是这一拍里鼠标移动的像素数。
     void update(int64_t nowNs, uint16_t keys, float dx, float dy);
 
+    // 一拍，位姿由外面给（C17 的追尾相机）。历史照记，闭环窗口和重投影从这里取，和步行的相机走同一条路；
+    // 朝向拆成 yaw、pitch 给 HUD 和 CSV。c2w 要是没有滚转的，否则拆出来的朝向不准。
+    void drive(int64_t nowNs, const glm::dmat4& c2w);
+
     // 回到锚点位姿（一轮生成从这里开始），历史也从这一刻重新开始。
     // rollout 是新一轮的编号，和 EngineTrack 的数法一样。它和相机现在所在的基准不同时，归零前的
     // 位姿记下来：poseInBase 靠它把相机换算回之前各轮的基准里。
@@ -117,6 +121,7 @@ private:
     static constexpr int64_t kHistoryNs = 8 * kNsPerSecond;
 
     void step(int64_t nowNs, double dt, uint16_t keys, float dx, float dy);
+    void record(int64_t nowNs);      // 把此刻的位姿记进历史，太老的丢掉
 
     Config m_config;
     glm::dmat4 m_pose{ 1.0 };                         // 旋转在左上 3×3，位置在第四列
