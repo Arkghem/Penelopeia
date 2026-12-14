@@ -373,6 +373,16 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session["gpu_bloom_ms_p50"], "")
         self.assertIn("后处理：关", out)
 
+    def timedColumns(self, out: str, rows: list[dict[str, str]], bloom: bool = True):
+        """量到时间的拍上场景通道有数，泛光的列按 bloom；没量到时间（KosmicKrisp）时 GPU 的列全留空。"""
+        timed = "GPU 时间戳：支持" in out
+        withGpu = [r for r in rows if r["gpu_frame_ms"]]
+        self.assertEqual(bool(withGpu), timed, "支持时间戳的运行时上应有量到时间的拍")
+        self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [timed] * len(withGpu))
+        self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [timed and bloom] * len(withGpu))
+        if not bloom:
+            self.assertTrue(all(r[POST_COLUMNS[0]] == "" for r in rows), "--no-post：泛光的列留空")
+
     async def test_post_columns(self):
         """后处理（C20）：开着无人机时默认开（--no-post 关），不画无人机时 --post 才开；--no-tonemap 只留泛光。
         这么短的运行还没过会话的预热，汇总里的 p50 是空的（设计如此），所以看每一拍。"""
@@ -389,10 +399,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session["drone_model"], "cube_magenta.glb")
             self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
             # KosmicKrisp 上没有时间戳，GPU 的列都留空；量到时间的拍上场景通道和泛光都有
-            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
-            self.assertGreater(len(withGpu), 0)
-            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu))
-            self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [True] * len(withGpu))
+            self.timedColumns(out, files["client_frames.csv"])
 
             code, out, files, widths = await self.run_renderer(
                 "--fly", "--no-wind", "--drone", str(glb), "--no-post", "--until-frame", "4", cap=30.0)
@@ -401,9 +408,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("后处理：关", out)
             self.assertEqual(session["post"], "0")
             self.assertEqual(session["drone_model"], "cube_magenta.glb")
-            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
-            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu), "--no-post 还有场景通道")
-            self.assertTrue(all(r[POST_COLUMNS[0]] == "" for r in files["client_frames.csv"]), "--no-post：泛光的列留空")
+            self.timedColumns(out, files["client_frames.csv"], bloom=False)
 
             code, out, files, widths = await self.run_renderer("--poses", "--post", "--duration-s", "2", cap=20.0)
             self.assertEqual(code, 0, out)
@@ -411,10 +416,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("后处理：开", out)
             self.assertEqual(session["post"], "1")
             self.assertEqual(session["drone_model"], "", "--post 不需要无人机")
-            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
-            self.assertGreater(len(withGpu), 0)
-            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu), "--post：场景通道也有了（只画背景）")
-            self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [True] * len(withGpu))
+            self.timedColumns(out, files["client_frames.csv"])
 
         if not RENDERER.exists():
             self.skipTest("渲染器没有构建")

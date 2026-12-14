@@ -76,7 +76,7 @@ def sheet60(root, out):
         x = i * (w + pad)
         sheetImage.paste(im.resize((832, 464)), (x, 0))
         # 机体在加速中，位置各次略有不同：裁一块大一点的
-        sheetImage.paste(im.crop((700, 440, 700 + 400, 440 + 260)), (x + 200, 474))
+        sheetImage.paste(im.crop((660, 560, 660 + 400, 560 + 260)), (x + 200, 474))
     sheetImage.save(os.path.join(root, "images", out), quality=92)
     return sheetImage.size
 

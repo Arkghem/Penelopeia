@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """C20：把几遍运行的 client_session.csv 汇总成表（summary.md）。节拍的 A/B（ab/）和 1664x928 的两遍（big/）。
-帧率不到 59.99 或者有欠载的运行在表后面标出来。只用标准库。
+帧率不到 59.98 或者有欠载的运行在表后面标出来（判据是“60.00 上下”，C19 的 A/B 是 59.98 到 60.02）。只用标准库。
 
 用法：python3 analyze.py [数据目录]     默认本目录"""
 import csv
@@ -44,10 +44,10 @@ def main():
                 lines.append(f"| `{folder}/{name}` | 没有client_session.csv | | | | | | | | |")
                 continue
             lines.append(row(f"{folder}/{name}", s))
-            if float(s["fps_mean"]) < 59.99 or s["underruns"] != "0":
+            if float(s["fps_mean"]) < 59.98 or s["underruns"] != "0":
                 flagged.append(name)
     lines.append("")
-    lines.append("帧率不到 59.99 或者有欠载的运行：" + (", ".join(f"`{n}`" for n in flagged) if flagged else "没有"))
+    lines.append("帧率不到 59.98 或者有欠载的运行：" + (", ".join(f"`{n}`" for n in flagged) if flagged else "没有"))
     text = "\n".join(lines) + "\n"
     with open(os.path.join(root, "summary.md"), "w", encoding="utf-8") as f:
         f.write(text)

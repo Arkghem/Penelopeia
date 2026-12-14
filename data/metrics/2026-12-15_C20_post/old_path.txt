@@ -1,0 +1,14 @@
+# 老路不变：penelopeia_warp_test、penelopeia_gpu_timer_test、penelopeia_drone_test 在 Composer 里加了后处理的通道以后，2026-12-15 01:34
+# 构建：d480749；MoltenVK，开验证层
+[PASS] warp: 42 checks
+383 项检查，0 项失败
+[PASS] drone: 36 checks
+
+# 不用 GPU 的：相机、飞行、光照
+[PASS] camera: 1237 checks
+[PASS] flight: 104 checks
+[PASS] lighting: 82 checks
+
+# KosmicKrisp 上的老路
+[PASS] warp: 37 checks
+[PASS] drone: 34 checks

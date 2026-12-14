@@ -128,6 +128,10 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | 截图停在第 22 个神经帧，不是要的第 60 个 | 试跑的输出“神经帧 22” | AI 助手 | `--screenshot` 不带 `--duration-s` 默认跑 2 秒；截图的运行加上 `--duration-s 10` 做上限 |
 | 单元测试里三处期望写错 | `penelopeia_lighting_test` 改完估计器以后 | AI 助手 | “方向相同”用 `acos` 的夹角小于 1e-9 度，在 1 附近精度不够，放到 1e-3；合成图的“地平线”取在 186 行，而上下两半是按光轴（地平面）分的，改到 233；平滑的余量按两头相差的 6% 算（3 个时间常数剩 4.98%） |
 
+| 第 0 级降采样图没有描述符集 | `PostChain` 接进 `Composer::draw` 的第一遍 | AI 助手 | 起先只给 down1 到 down3 建了“一张图”的描述符集，以为 down0 只被升采样那一对用；开验证层跑一遍，`vkCmdBindDescriptorSets` 报空句柄。给四级都建上 |
+| 一条命令的 heredoc 没闭合 | 写 `renderer/test/post_test.cpp` 的时候 | AI 助手 | 草稿和一段思考文字被写进了测试文件；下一步看到文件内容不对，用干净的版本覆盖，再编、再跑 |
+| 升采样的期望次序写反 | `penelopeia_post_test` 第 4 项 | AI 助手 | 小图在数组里是 up0、up1、up2（up0 最大），期望按从小到大写了；把各级的数打出来看，GPU 是对的 |
+| 拿在转的一帧比背景 | C20 的试跑 | AI 助手 | 第 60 个神经帧相机在转，两次运行的重投影不同，背景到处差 1；换成悬停的第 12 个神经帧（背景逐字节相同）才量得干净 |
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
 ## 4. 关键提示词
@@ -348,3 +352,9 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
   - AI 助手在这一段里自己出的错和纠正：见上面“手动解决的工程问题”里这一天的后七行。其中两条是向本人报了不准的数（一阶项的系数差多少、没有方向光的时间占多少），都在下一条消息里当面更正了。
   - 本人在这一段里做的：没有新的输入。等本人的：挑模型的候选、C19 的两处改法行不行、带窗口飞一飞（定转向时背景落后受不受得了、无人机的大小、解算的光照看着行不行）、提案里占位的默认值、开 Docker Desktop、定从 Mac 怎么连目标机器。
   - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-15_C19_lighting/`；`docs/sessions/C19-画面解算光照.md`；`docs/游戏提案.md`；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
+- 第十八段（C20 的前半：HDR 后处理链，泛光和色调映射；01:00 到 02:00，在 `foreground` 上）：按本人批准的计划做，比排期早两天。本人没有新的输入。机器不空（Steam 的客户端 `steam_osx` 100%、`WindowServer` 约 40%、输入法约 30%），每一遍都是 60 帧上下、欠载 0，照量了，快照留在数据目录里。
+  - AI 助手做的：`renderer/src/render/PostChain.{h,cpp}`，`Composer::draw` 的 7 个泛光通道和合成的色调映射，`--post`、`--no-post`、`--bloom-threshold`、`--bloom-knee`、`--bloom-strength`、`--no-tonemap`，GPU 时间戳 `kBloomEnd`，CSV 的 `gpu_bloom_ms` 和会话的 `post`、`gpu_bloom_ms_p50`，HUD 的“泛”，清单 `docs/sessions/C20-后处理链.md`（判据先定）。提交 `d480749` 和数据的那一个。
+  - AI 助手做的核对：`penelopeia_post_test`（色调映射对 CPU 和输入、7 张小图对 CPU 的同一套核、均匀的一幅每一级对期望、泛光是 0 时逐字节相同、时间戳；MoltenVK 53 项、KosmicKrisp 48 项，验证层各 0 条）；老的三个 GPU 测试照旧；端到端 `mock/test_flight_play.py` 加 `test_post_columns`（9 条，两个运行时上各过）；数据在 `data/metrics/2026-12-15_C20_post/`（`RESULTS.md`、`check_numbers.py` MISSING: 0）。
+  - AI 助手替本人做的判断（等本人确认）：**后处理默认开着**，虽然它会改背景（悬停那一帧默认配置下 91.86% 的背景像素变了，只开色调映射时最亮的一半最多暗 14 个灰阶）；加 `--no-tonemap` 让“只要泛光”可选；色调映射照 Khronos 的原式但去掉减 offset 的一步；泛光 4 级（计划里写 5 级）、不做暗角和色差（它们会改背景的每一个像素）。
+  - 本人在这一段里做的：没有新的输入。等本人的：后处理要不要默认开、阈值和强度；挑模型的候选、C19 的两处改法、带窗口飞一飞、提案里占位的默认值、开 Docker Desktop、定从 Mac 怎么连目标机器。
+  - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-15_C20_post/`；`docs/sessions/C20-后处理链.md`；`docs/游戏提案.md`；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
