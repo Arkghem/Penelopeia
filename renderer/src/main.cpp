@@ -179,6 +179,7 @@ struct LiveTelemetry {
     std::deque<double> recentGpuWarpMs;
     std::deque<double> recentGpuSceneMs;
     std::deque<double> recentGpuBloomMs;
+    std::deque<double> recentGpuMotionMs;
     std::deque<double> recentGpuCompositeMs;
     int64_t nextDepthSampleNs = 0;
 
@@ -221,6 +222,9 @@ struct LiveTelemetry {
         }
         if (gpu.hasBloom) {
             pushCapped(recentGpuBloomMs, gpu.bloomMs, 120);
+        }
+        if (gpu.hasMotion) {
+            pushCapped(recentGpuMotionMs, gpu.motionMs, 120);
         }
     }
 
@@ -301,6 +305,8 @@ struct LiveTelemetry {
             d.gpuSceneMsP50 = d.hasGpuScene ? medianOf(recentGpuSceneMs) : 0.0;
             d.hasGpuBloom = !recentGpuBloomMs.empty();
             d.gpuBloomMsP50 = d.hasGpuBloom ? medianOf(recentGpuBloomMs) : 0.0;
+            d.hasGpuMotion = !recentGpuMotionMs.empty();
+            d.gpuMotionMsP50 = d.hasGpuMotion ? medianOf(recentGpuMotionMs) : 0.0;
         }
 
         if (recentNeuralTimesNs.size() >= 2) {
@@ -637,6 +643,9 @@ int run(const Args& args) {
     std::unique_ptr<Drone> drone;         // 无人机的模型（C18），--drone 才有；声明在这里是因为交换链重建时要认它
     // 后处理（C20）：泛光的各级小图。开着无人机时默认开，--no-post 关；不画无人机时 --post 才开
     const bool usePost = args.post || (!args.dronePath.empty() && !args.noPost);
+    // 动态模糊（C20 的后半）：跟着后处理（--no-post 全关）；--shutter-deg 0 和 --no-motion-blur 关
+    const bool useMotion = usePost && !args.noMotionBlur && args.shutterDeg > 0.0;
+    std::unique_ptr<MotionChain> motionChain;
     std::unique_ptr<PostChain> postChain;
     const post::Config postConfig{ static_cast<float>(args.bloomThreshold), static_cast<float>(args.bloomKnee),
                                    static_cast<float>(args.bloomStrength), !args.noToneMap };
@@ -645,10 +654,22 @@ int run(const Args& args) {
         sceneTargets = (drone || usePost)
             ? std::make_unique<SceneTarget>(device, extent, ring.sampler(), kFramesInFlight) : nullptr;
         postChain.reset();
+        motionChain.reset();
         if (usePost && sceneTargets) {
+            // 开着动态模糊时泛光和合成通道读的是模糊图，描述符集指向它；不开时是场景图
             std::vector<vk::ImageView> views;
-            for (size_t i = 0; i < kFramesInFlight; ++i) {
-                views.push_back(sceneTargets->slot(i).colorView);
+            if (useMotion) {
+                std::vector<vk::ImageView> depthViews;
+                for (size_t i = 0; i < kFramesInFlight; ++i) {
+                    views.push_back(sceneTargets->slot(i).colorView);
+                    depthViews.push_back(sceneTargets->slot(i).depthView);
+                }
+                motionChain = std::make_unique<MotionChain>(device, extent, ring.sampler(), kFramesInFlight, views, depthViews);
+                views = motionChain->views();
+            } else {
+                for (size_t i = 0; i < kFramesInFlight; ++i) {
+                    views.push_back(sceneTargets->slot(i).colorView);
+                }
             }
             postChain = std::make_unique<PostChain>(device, extent, ring.sampler(), kFramesInFlight, views);
         }
@@ -765,6 +786,11 @@ int run(const Args& args) {
                args.bloomKnee, args.bloomStrength,
                args.noToneMap ? "，不做色调映射（--no-tonemap）"
                               : "和色调映射（PBR Neutral 的高光压缩，0.76 以下原样）");
+        printf("动态模糊：%s\n", useMotion
+            ? (std::string("开，快门 ") + std::to_string(static_cast<int>(args.shutterDeg)) + " 度、每个像素 " +
+               std::to_string(args.motionSamples) + " 个采样点、位移的上限 " + std::to_string(static_cast<int>(args.motionMaxPx)) +
+               " 像素（背景按相机的旋转算，无人机按深度和两拍的位姿算）").c_str()
+            : (args.noMotionBlur ? "关（--no-motion-blur）" : "关（快门是 0）"));
     } else {
         printf("后处理：关\n");
     }
@@ -859,6 +885,7 @@ int run(const Args& args) {
         .lightSource = !drone ? std::string()
                               : (args.noImageLight ? "fixed" : (args.hasSun ? "image+sun" : "image")),
         .post = usePost,
+        .motionBlur = useMotion,
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -902,6 +929,10 @@ int run(const Args& args) {
             gpu.hasBloom = true;
             gpu.bloomMs = *bl;
         }
+        if (const std::optional<double> mo = t->motionMs()) {
+            gpu.hasMotion = true;
+            gpu.motionMs = *mo;
+        }
         gpu.compositeMs = t->compositeMs().value_or(0.0);
         gpu.frameMs = t->frameMs();
         if (gpuRow[frameSlot].has_value()) {
@@ -939,8 +970,13 @@ int run(const Args& args) {
     Composer::Scene composerScene;
     // 这一刻解算完的光照（C19）：每拍从工作线程取一次；用固定的光、或者一张都还没解算完时是空
     std::optional<light::Estimate> lightEstimate;
+    // 动态模糊（C20 的后半）要这一拍的这几样（composerMotionOf 用，记到 motionState 里）：玩家此刻的相机和无人机画的时候
+    // 用的相机（都在上屏那一帧所属那一轮的基准里），机体和“飞行的世界系 → 基准”的变换
+    glm::dmat4 sceneCameraInBase, sceneBackgroundCamera, sceneFlightToBase, sceneBodyInFlight;
+    bool sceneHasBody = false;
     const auto composerSceneOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
                                      size_t frameSlot, const vk::Extent2D& targetExtent) -> const Composer::Scene* {
+        sceneHasBody = false;
         if (!sceneTargets || (drone && !flightSim)) {
             return nullptr;
         }
@@ -952,6 +988,8 @@ int run(const Args& args) {
         const glm::dmat4 backgroundCamera = pose.frameC2w.has_value()
             ? cam::backgroundCamera(*pose.frameC2w, warp, cameraAt)
             : cameraInBase;
+        sceneCameraInBase = cameraInBase;
+        sceneBackgroundCamera = backgroundCamera;
         composerScene.targets = sceneTargets.get();
         composerScene.frameSlot = frameSlot;
         // 不画无人机、只要后处理（--post）：场景通道只画背景
@@ -969,6 +1007,9 @@ int run(const Args& args) {
         glm::dmat4 bodyInFlight(toEngine * glm::mat3_cast(state.attitude));
         bodyInFlight[3] = glm::dvec4(flight::toEnginePos(state.position, args.metersPerU), 1.0);
         const glm::dmat4 bodyInBase = cameraInBase * glm::inverse(camera.pose()) * bodyInFlight;
+        sceneFlightToBase = cameraInBase * glm::inverse(camera.pose());
+        sceneBodyInFlight = bodyInFlight;
+        sceneHasBody = true;
         // 灯光：从画面解算的（C19；--sun 换掉太阳）在基准的坐标里，是按上屏那一帧的位姿换过来的，所以画面怎么转
         // 它都不动。--no-image-light 是 C18 的占位光，在背景相机的坐标里定，跟着画面转
         drone::Light light = lightEstimate.has_value() ? drone::lightFrom(*lightEstimate)
@@ -982,6 +1023,104 @@ int run(const Args& args) {
             drone->record(cmd, frameSlot, body, metresPerU, motors, flightT);
         };
         return &composerScene;
+    };
+    // 动态模糊（C20 的后半）交给合成器的样子。不开时返回空指针。
+    // 上一拍的位姿记在 motionState 里；换了基准（上屏的那一帧换了轮）、相机跳了一下（按 R、换轮）的那一拍不做。
+    // 快门打开时的位姿在上一拍到这一拍之间按快门的比例插值。背景的位移按玩家相机的旋转算；无人机的按它画的时候用的
+    // 相机（背景此刻对应的相机）和机体的位姿算。什么都没动的那一拍两个旗子都是 0，整拍原样拷贝，逐字节不变
+    struct MotionState {
+        bool has = false;
+        std::optional<uint32_t> rollout;          // 上一拍上屏的那一帧属于哪一轮；空是位姿未知
+        glm::dmat4 cameraInBase{ 1.0 };           // 玩家此刻的相机（上一拍的）
+        glm::dmat4 backgroundCamera{ 1.0 };       // 无人机画的时候用的相机（上一拍的）
+        glm::dmat4 bodyInFlight{ 1.0 };           // 机体在飞行的世界系里的位姿（上一拍的）
+        bool hasBody = false;
+    } motionState;
+    Composer::Motion composerMotion;
+    const auto composerMotionOf = [&](uint32_t chunk, size_t frameSlot, const vk::Extent2D& targetExtent,
+                                      uint32_t beat) -> const Composer::Motion* {
+        if (!motionChain) {
+            return nullptr;
+        }
+        const std::optional<uint32_t> rollout = track.rolloutOf(chunk);
+        const double shutter = std::clamp(args.shutterDeg, 0.0, 360.0) / 360.0;
+        // 两拍之间是连续的：同一轮、相机的位置没跳（一拍最多走 0.07 u）
+        const bool continuous = motionState.has && motionState.rollout == rollout
+            && glm::length(glm::dvec3(sceneCameraInBase[3] - motionState.cameraInBase[3])) < 0.2;
+        // 两拍之间的旋转取快门的那一段：R = 现在 · 上一拍的转置 把那时的相机坐标换到现在的；按角度的比例缩
+        const auto exposure = [shutter](const glm::dmat3& now, const glm::dmat3& before, double cutDeg, bool& turned) {
+            const glm::dmat3 total = now * glm::transpose(before);
+            const double deg = cam::rotationDeg(total);
+            turned = false;
+            if (!(deg > 0.01) || deg >= cutDeg) {
+                return glm::dmat3(1.0);          // 没转（不到 0.01 度），或者跳了一下
+            }
+            const glm::dquat q = glm::normalize(glm::quat_cast(total));
+            turned = true;
+            return glm::mat3_cast(glm::angleAxis(glm::radians(deg * shutter), glm::axis(q)));
+        };
+        bool rotating = false;
+        const glm::dmat3 playerExposure = continuous
+            ? exposure(glm::dmat3(sceneCameraInBase), glm::dmat3(motionState.cameraInBase), 5.0, rotating) : glm::dmat3(1.0);
+        // 无人机：画它用的相机和机体，各取快门打开时的位姿
+        glm::dmat4 cameraOpen = sceneBackgroundCamera, bodyOpen = sceneBodyInFlight;
+        bool droneMoving = false;
+        if (continuous) {
+            bool cameraTurned = false, bodyTurned = false;
+            const glm::dmat3 cameraExposure = exposure(glm::dmat3(sceneBackgroundCamera),
+                                                       glm::dmat3(motionState.backgroundCamera), 5.0, cameraTurned);
+            const glm::dmat3 cameraOpenRotation = glm::dmat3(sceneBackgroundCamera) * cameraExposure;
+            cameraOpen = sceneBackgroundCamera;
+            cameraOpen[0] = glm::dvec4(glm::dvec3(cameraOpenRotation[0]), 0.0);
+            cameraOpen[1] = glm::dvec4(glm::dvec3(cameraOpenRotation[1]), 0.0);
+            cameraOpen[2] = glm::dvec4(glm::dvec3(cameraOpenRotation[2]), 0.0);
+            cameraOpen[3] = glm::dvec4(glm::mix(glm::dvec3(sceneBackgroundCamera[3]),
+                                                glm::dvec3(motionState.backgroundCamera[3]), shutter), 1.0);
+            bool moved = rotating || cameraTurned;
+            if (sceneHasBody && motionState.hasBody) {
+                const glm::dmat3 bodyExposure = exposure(glm::dmat3(sceneBodyInFlight), glm::dmat3(motionState.bodyInFlight),
+                                                        180.0, bodyTurned);
+                const glm::dmat3 bodyOpenRotation = glm::dmat3(sceneBodyInFlight) * bodyExposure;
+                bodyOpen = sceneBodyInFlight;
+                bodyOpen[0] = glm::dvec4(glm::dvec3(bodyOpenRotation[0]), 0.0);
+                bodyOpen[1] = glm::dvec4(glm::dvec3(bodyOpenRotation[1]), 0.0);
+                bodyOpen[2] = glm::dvec4(glm::dvec3(bodyOpenRotation[2]), 0.0);
+                bodyOpen[3] = glm::dvec4(glm::mix(glm::dvec3(sceneBodyInFlight[3]), glm::dvec3(motionState.bodyInFlight[3]), shutter), 1.0);
+                // 机体挪了多少：换到屏幕上不到 0.01 个像素的算没动（悬停时的微小抖动不糊）
+                const double distance = std::max(glm::length(glm::dvec3(sceneBackgroundCamera[3] - sceneFlightToBase[3])), 0.1);
+                moved = moved || bodyTurned
+                    || glm::length(glm::dvec3(sceneBodyInFlight[3] - motionState.bodyInFlight[3])) > 0.01 * distance / intrinsics.fx;
+            }
+            droneMoving = moved;
+        }
+        MotionUniforms uniforms;              // 机体不动时是单位矩阵，着色器不读它（旗子是 0）
+        if (droneMoving) {
+            // 和 Drone::record 一样：机体的矩阵乘上 1 / 米每 u（米换成 u）
+            const auto scaled = [&](glm::dmat4 m) {
+                for (int column = 0; column < 3; ++column) {
+                    m[column] *= 1.0 / args.metersPerU;
+                }
+                return m;
+            };
+            uniforms.camToBaseNow = glm::mat4(sceneBackgroundCamera);
+            uniforms.baseToCamOpen = glm::mat4(glm::inverse(cameraOpen));
+            uniforms.baseToBodyNow = glm::mat4(glm::inverse(scaled(sceneFlightToBase * sceneBodyInFlight)));
+            uniforms.bodyToBaseOpen = glm::mat4(scaled(sceneFlightToBase * bodyOpen));
+        }
+        // 内参按绘制区域缩放，主点加上绘制矩形左上角的偏移：和 Drone::setFrame 的像素是同一套
+        const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
+        const cam::Intrinsics k = cam::scaledTo(sourceIntrinsics, drawRect.extent.width, drawRect.extent.height);
+        composerMotion = Composer::Motion{ motionChain.get(), frameSlot, MotionPush{
+            glm::vec4(k.fx, k.fy, k.cx + drawRect.offset.x, k.cy + drawRect.offset.y),
+            glm::vec4(static_cast<float>(targetExtent.width), static_cast<float>(targetExtent.height),
+                      static_cast<float>(beat % 16777215u), static_cast<float>(args.motionSamples)),
+            glm::vec4(static_cast<float>(args.motionMaxPx), static_cast<float>(drone::kNearPlane), rotating ? 1.0f : 0.0f,
+                      droneMoving ? 1.0f : 0.0f),
+            glm::vec4(glm::vec3(playerExposure[0]), 0.0f), glm::vec4(glm::vec3(playerExposure[1]), 0.0f),
+            glm::vec4(glm::vec3(playerExposure[2]), 0.0f) } };
+        motionChain->setUp(frameSlot, uniforms);
+        motionState = MotionState{ true, rollout, sceneCameraInBase, sceneBackgroundCamera, sceneBodyInFlight, sceneHasBody };
+        return &composerMotion;
     };
     // 后处理（C20）交给合成器的样子。不开时返回空指针。
     Composer::Post composerPost;
@@ -1379,10 +1518,14 @@ int run(const Args& args) {
         // 留图的拍带着读回通道，不量 GPU 的时间（带读回通道的那一帧不代表常规帧，render/Composer.h）
         const bool dumpBeat = beatDump && beatDump->wants(beat);
         const Composer::Readback beatBuffer = dumpBeat ? offscreen->beatReadback(frameSlot) : Composer::Readback{};
+        // 先问场景（它记下这一拍的位姿），再问动态模糊（要用上一拍和这一拍的），所以不写在参数里
+        const Composer::Scene* sceneSpec = composerSceneOf(pose, warp, frameSlot, target.extent);
+        const Composer::Motion* motionSpec = composerMotionOf(activeFrameMeta ? activeFrameMeta->chunk : 0, frameSlot, target.extent,
+                                                              static_cast<uint32_t>(presented));
         composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, dumpBeat ? &beatBuffer : nullptr,
                       gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot),
-                      composerSceneOf(pose, warp, frameSlot, target.extent), composerPostOf(frameSlot));
+                      sceneSpec, composerPostOf(frameSlot), motionSpec);
         if (dumpBeat) {
             BeatDump::Info info;
             info.beat = beat;
@@ -1465,10 +1608,12 @@ int run(const Args& args) {
         device.getDevice().resetFences(*frame.fence);
         frame.command.reset();
         const Composer::Readback readback = offscreen->readback();
+        const Composer::Scene* shotScene = composerSceneOf(pose, warp, frameSlot, offscreen->extent());
+        const Composer::Motion* shotMotion = composerMotionOf(activeFrameMeta ? activeFrameMeta->chunk : 0, frameSlot, offscreen->extent(),
+                                                             static_cast<uint32_t>(presented));
         composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
                       frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
-                      composerWarpOf(warp, frameSlot), composerSceneOf(pose, warp, frameSlot, offscreen->extent()),
-                      composerPostOf(frameSlot));
+                      composerWarpOf(warp, frameSlot), shotScene, composerPostOf(frameSlot), shotMotion);
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }

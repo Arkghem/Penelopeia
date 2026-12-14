@@ -75,6 +75,8 @@ PropPivot findPropPivot(const std::vector<O5MModelNode>& nodes, int32_t partRow,
 // 位置（机体的坐标，米）落在哪个电机的角上：0 前右、1 后右、2 后左、3 前左（和 flight::torqueFromThrust 同一个布局）
 int motorAt(const glm::dvec3& positionInBody);
 // 桨每秒转多少弧度（视觉上的，电机满转速时），转角的正负和反扭矩一致：顺时针的电机（0、2）从上往下看往顺时针转
+// 顶点着色器的近平面（u）：深度是线性的 (z − 近平面)/z，动态模糊（C20 的后半）从深度反推位置要用同一个数
+constexpr double kNearPlane = 0.05;
 constexpr double kSpinRadPerSec = 80.0;
 // 下一拍的转角：motors 是四个电机的转速（0 到 1），dt 是物理时钟走过的时间
 std::array<double, 4> advancePropAngle(const std::array<double, 4>& angle, const std::array<double, 4>& motors, double dt);

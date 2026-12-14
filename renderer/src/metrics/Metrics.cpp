@@ -288,6 +288,9 @@ void Metrics::recordGpu(size_t rowIndex, const Gpu& gpu) {
         if (gpu.hasBloom) {
             m_gpuBloomMs.push_back(gpu.bloomMs);
         }
+        if (gpu.hasMotion) {
+            m_gpuMotionMs.push_back(gpu.motionMs);
+        }
         if (row.light.has_value()) {
             m_lightMs.push_back(row.light->ms);
         }
@@ -308,6 +311,9 @@ Metrics::GpuSummary Metrics::gpuSummary(void) const {
     }
     if (!m_gpuBloomMs.empty()) {
         g.bloomMsP50 = percentileCopy(m_gpuBloomMs, 50.0);
+    }
+    if (!m_gpuMotionMs.empty()) {
+        g.motionMsP50 = percentileCopy(m_gpuMotionMs, 50.0);
     }
     if (m_gpuFrameMs.empty()) {
         return g;
@@ -369,7 +375,9 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                // 和从画面解算的光照的 8 列（C19，开着无人机、用解算的光时每拍都有）
                "gpu_scene_ms,light_env_lum,light_env1_lum,light_sun_x,light_sun_y,light_sun_z,light_sun_lum,light_conc,light_ms,"
                // 末尾再加 1 列 gpu_bloom_ms（C20，开着后处理时泛光的 7 个通道在 GPU 上的时间，只在量到的拍上有）
-               "gpu_bloom_ms\n";
+               "gpu_bloom_ms,"
+               // 末尾再加 1 列 gpu_motion_ms（C20 的后半，开着动态模糊时模糊通道在 GPU 上的时间，只在量到的拍上有）
+               "gpu_motion_ms\n";
         for (const FrameRow& r : m_frameRows) {
             out << r.frameId << ','
                 << r.chunk << ','
@@ -455,6 +463,11 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             if (r.hasGpu && r.gpu.hasBloom) {
                 out << r.gpu.bloomMs;
             }
+            // 动态模糊（C20 的后半）：不开、运行时不支持时间戳、或者结果还没取到时留空
+            out << ',';
+            if (r.hasGpu && r.gpu.hasMotion) {
+                out << r.gpu.motionMs;
+            }
             out << '\n';
         }
     }
@@ -481,7 +494,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                "flight_speed_clamps,flight_turn_clamps,"
                // 无人机的模型（C18，文件名，不画时留空）、场景通道在 GPU 上的时间的中位数（只在开着无人机的拍上算），
                // 光照的来源（C19）和解算时间的中位数（用解算的光时才有）
-               "drone_model,gpu_scene_ms_p50,light_source,light_ms_p50,post,gpu_bloom_ms_p50\n";
+               "drone_model,gpu_scene_ms_p50,light_source,light_ms_p50,post,gpu_bloom_ms_p50,motion_blur,gpu_motion_ms_p50\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -571,7 +584,10 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << ',' << csvEscape(m_config.lightSource)
             << ',' << (m_lightMs.empty() ? "" : formatFixed(percentileCopy(m_lightMs, 50.0), 4))
             << ',' << (m_config.post ? 1 : 0)
-            << ',' << (m_gpuBloomMs.empty() ? "" : formatFixed(percentileCopy(m_gpuBloomMs, 50.0), 4));
+            << ',' << (m_gpuBloomMs.empty() ? "" : formatFixed(percentileCopy(m_gpuBloomMs, 50.0), 4))
+            // 动态模糊（C20 的后半）：开没开，模糊通道在 GPU 上的时间的中位数（只在开着又量到的拍上算）
+            << ',' << (m_config.motionBlur ? 1 : 0)
+            << ',' << (m_gpuMotionMs.empty() ? "" : formatFixed(percentileCopy(m_gpuMotionMs, 50.0), 4));
         out << '\n';
     }
 

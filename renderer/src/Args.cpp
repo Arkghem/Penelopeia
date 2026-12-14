@@ -86,6 +86,9 @@ const char* kUsage =
     "  --bloom-threshold x 泛光的软阈值的起点（线性的亮度），默认 0.8；--bloom-knee x 膝的宽，默认 0.4；\n"
     "                      --bloom-strength x 加到场景上的比例，默认 0.15\n"
     "  --no-tonemap        后处理只留泛光，不做色调映射（默认做 PBR Neutral 的高光压缩：最大的通道到 0.76 以上的像素压暗一点，白从 255 到 241）\n"
+    "  --shutter-deg x     动态模糊的快门角度：180 是两拍之间的一半，0 是关；默认 180\n"
+    "  --motion-samples n  沿拖影取几个点，默认 8；--motion-max-px x 位移的上限（像素），默认 40\n"
+    "  --no-motion-blur    关掉动态模糊（对照）\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
@@ -315,6 +318,21 @@ Args parseArgs(int argc, char** argv) {
             args.noPost = true;
         } else if (arg == "--no-tonemap") {
             args.noToneMap = true;
+        } else if (arg == "--no-motion-blur") {
+            args.noMotionBlur = true;
+        } else if (const auto v = valueOf(arg, "shutter-deg", i, argc, argv)) {
+            args.shutterDeg = real(*v, "shutter-deg", 0.0, 360.0);
+            args.motionGiven = true;
+        } else if (const auto v = valueOf(arg, "motion-samples", i, argc, argv)) {
+            const double n = real(*v, "motion-samples", 1.0, 64.0);
+            if (n != std::floor(n)) {
+                throw std::runtime_error("--motion-samples 要是整数\n");
+            }
+            args.motionSamples = static_cast<int>(n);
+            args.motionGiven = true;
+        } else if (const auto v = valueOf(arg, "motion-max-px", i, argc, argv)) {
+            args.motionMaxPx = real(*v, "motion-max-px", 0.0, 1000.0);
+            args.motionGiven = true;
         } else if (const auto v = valueOf(arg, "bloom-threshold", i, argc, argv)) {
             args.bloomThreshold = real(*v, "bloom-threshold", 0.0, 64.0);
         } else if (const auto v = valueOf(arg, "bloom-knee", i, argc, argv)) {
@@ -385,6 +403,9 @@ Args parseArgs(int argc, char** argv) {
     const bool postOn = args.post || (!args.dronePath.empty() && !args.noPost);
     if (args.noToneMap && !postOn) {
         throw std::runtime_error(std::string("--no-tonemap 要后处理开着（--drone，或者 --post）\n\n") + kUsage);
+    }
+    if (args.motionGiven && (args.noMotionBlur || !postOn)) {
+        throw std::runtime_error(std::string("--shutter-deg、--motion-samples、--motion-max-px 要动态模糊开着（后处理开着，没有 --no-motion-blur）\n\n") + kUsage);
     }
     return args;
 }

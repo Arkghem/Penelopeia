@@ -48,15 +48,23 @@ std::optional<double> GpuTimer::Times::sceneMs(void) const {
     return since(afterWarp(), Mark::kSceneEnd);
 }
 
+std::optional<double> GpuTimer::Times::motionMs(void) const {
+    return since(Mark::kSceneEnd, Mark::kMotionEnd);
+}
+
 std::optional<double> GpuTimer::Times::bloomMs(void) const {
-    return since(Mark::kSceneEnd, Mark::kBloomEnd);
+    const Mark from = ns[static_cast<size_t>(Mark::kMotionEnd)].has_value() ? Mark::kMotionEnd : Mark::kSceneEnd;
+    return since(from, Mark::kBloomEnd);
 }
 
 std::optional<double> GpuTimer::Times::compositeMs(void) const {
-    // 合成从它前面最近的那个标记起算：泛光之后、场景通道之后，没有就是重投影之后、上传之后、帧的开头
+    // 合成从它前面最近的那个标记起算：泛光之后、模糊通道之后、场景通道之后，没有就是重投影之后、上传之后、帧的开头
     Mark from = afterWarp();
     if (ns[static_cast<size_t>(Mark::kSceneEnd)].has_value()) {
         from = Mark::kSceneEnd;
+    }
+    if (ns[static_cast<size_t>(Mark::kMotionEnd)].has_value()) {
+        from = Mark::kMotionEnd;
     }
     if (ns[static_cast<size_t>(Mark::kBloomEnd)].has_value()) {
         from = Mark::kBloomEnd;

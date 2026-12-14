@@ -19,6 +19,9 @@ flight, and the CSV has to show:
            camera's position projects it to (its near face and, seen from above, its top). client_session.csv names
            the model, the frames have the scene pass's GPU time (blank where the runtime has no timestamps).
            --drone without --fly is refused
+  motion   with the post chain on (C20 second half) motion blur is on too (--no-motion-blur off, --no-post off,
+           --shutter-deg 0 off): a beat where nothing moves is byte-identical with it off; the frames carry
+           gpu_motion_ms where the GPU time was read; bad values and values without the effect on are refused
   props    with --drone and no path (C18b) the default model is assets/drone/inspire2.glb at 0.70 m; when the file
            is missing the renderer refuses to start and says how to get it. In a model whose parts hang under a node
            named like a propeller and centred on it (the pivot), those parts turn with the motor the pivot maps to,
@@ -78,6 +81,8 @@ SESSION_LIGHT_COLUMNS = ("light_source", "light_ms_p50")
 # 末尾一列（C20）：泛光的 7 个通道在 GPU 上的时间，只在开着后处理、量到时间的拍上有；会话记后处理开没开
 POST_COLUMNS = ("gpu_bloom_ms",)
 SESSION_POST_COLUMNS = ("post", "gpu_bloom_ms_p50")
+MOTION_COLUMNS = ("gpu_motion_ms",)          # C20 的后半：动态模糊的通道，只在开着又量到时间的拍上有
+SESSION_MOTION_COLUMNS = ("motion_blur", "gpu_motion_ms_p50")
 # 湖的内参（camera/Reproject.h），假桥接的 HELLO 不带内参，渲染器用的就是这一组
 LAKE_INTRINSICS = (415.53, 401.85, 415.7778, 231.7867)   # fx, fy, cx, cy
 
@@ -379,9 +384,10 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
         self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2)
         self.assertEqual(len(FLIGHT_COLUMNS), 22)
-        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1 + len(LIGHT_COLUMNS) + len(POST_COLUMNS))
-        self.assertEqual(list(frames[0])[len(frames[0]) - len(LIGHT_COLUMNS) - len(POST_COLUMNS) - 1], SCENE_COLUMN,
-                         f"{SCENE_COLUMN} 在光照的八列和泛光的一列前面")
+        self.assertEqual(widths["client_frames.csv"][0],
+                         37 + len(FLIGHT_COLUMNS) + 1 + len(LIGHT_COLUMNS) + len(POST_COLUMNS) + len(MOTION_COLUMNS))
+        self.assertEqual(list(frames[0])[len(frames[0]) - len(LIGHT_COLUMNS) - len(POST_COLUMNS) - len(MOTION_COLUMNS) - 1],
+                         SCENE_COLUMN, f"{SCENE_COLUMN} 在光照的八列、泛光的一列和动态模糊的一列前面")
         self.assertTrue(all(r[SCENE_COLUMN] == "" for r in frames), "不开无人机就没有场景通道：留空")
         for name in SESSION_SCENE_COLUMNS:
             self.assertIn(name, session)
@@ -392,23 +398,31 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(name, session)
         self.assertEqual(session["light_source"], "")
         self.assertEqual(session["light_ms_p50"], "")
-        self.assertEqual(list(frames[0])[-1], POST_COLUMNS[0], "最后一列是 gpu_bloom_ms")
         self.assertTrue(all(r[name] == "" for r in frames for name in POST_COLUMNS), "不开后处理就没有泛光：留空")
         for name in SESSION_POST_COLUMNS:
             self.assertIn(name, session)
         self.assertEqual(session["post"], "0")
         self.assertEqual(session["gpu_bloom_ms_p50"], "")
         self.assertIn("后处理：关", out)
+        self.assertEqual(list(frames[0])[-1], MOTION_COLUMNS[0], "最后一列是 gpu_motion_ms")
+        self.assertTrue(all(r[name] == "" for r in frames for name in MOTION_COLUMNS), "不开后处理就没有动态模糊：留空")
+        for name in SESSION_MOTION_COLUMNS:
+            self.assertIn(name, session)
+        self.assertEqual(session["motion_blur"], "0")
+        self.assertEqual(session["gpu_motion_ms_p50"], "")
 
-    def timedColumns(self, out: str, rows: list[dict[str, str]], bloom: bool = True):
-        """量到时间的拍上场景通道有数，泛光的列按 bloom；没量到时间（KosmicKrisp）时 GPU 的列全留空。"""
+    def timedColumns(self, out: str, rows: list[dict[str, str]], bloom: bool = True, motion: bool = True):
+        """量到时间的拍上场景通道有数，泛光的列按 bloom、动态模糊的按 bloom 和 motion；没量到时间（KosmicKrisp）时 GPU 的列全留空。"""
         timed = "GPU 时间戳：支持" in out
         withGpu = [r for r in rows if r["gpu_frame_ms"]]
         self.assertEqual(bool(withGpu), timed, "支持时间戳的运行时上应有量到时间的拍")
         self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [timed] * len(withGpu))
         self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [timed and bloom] * len(withGpu))
+        self.assertEqual([r[MOTION_COLUMNS[0]] != "" for r in withGpu], [timed and bloom and motion] * len(withGpu))
         if not bloom:
             self.assertTrue(all(r[POST_COLUMNS[0]] == "" for r in rows), "--no-post：泛光的列留空")
+        if not (bloom and motion):
+            self.assertTrue(all(r[MOTION_COLUMNS[0]] == "" for r in rows), "不开动态模糊：这一列留空")
 
     async def test_post_columns(self):
         """后处理（C20）：开着无人机时默认开（--no-post 关），不画无人机时 --post 才开；--no-tonemap 只留泛光。
@@ -451,6 +465,51 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                                (("--post", "--bloom-strength", "5"), "要在 0 到 4 之间"),
                                (("--post", "--bloom-threshold", "-1"), "要在 0 到 64 之间"),
                                (("--post", "--bloom-knee", "0"), "要在 0.01 到 8 之间")):
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--poses", *extra, "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+            self.assertEqual(proc.returncode, 2, (out + err).decode())
+            self.assertIn(message, (out + err).decode())
+
+    async def test_motion_columns(self):
+        """动态模糊（C20 的后半）：后处理开着时默认开（--no-motion-blur 关，--no-post 全关，--shutter-deg 0 关）；相机和无人机
+        都不动的那几拍和关着逐字节相同（悬停、不画无人机）；量到时间的拍上有 gpu_motion_ms；参数不对、后处理没开就给参数都被拒。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            shots = [Path(tmp) / f"static_{name}.png" for name in ("on", "off")]
+            for shot, extra in zip(shots, ((), ("--no-motion-blur",))):
+                code, out, files, widths = await self.run_renderer(
+                    "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--until-frame", "12", "--screenshot", str(shot),
+                    "--window", "1664x928", *extra, cap=40.0)
+                self.assertEqual(code, 0, out)
+                session = files["client_session.csv"][0]
+                self.assertEqual(session["motion_blur"], "1" if not extra else "0")
+                self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
+                self.timedColumns(out, files["client_frames.csv"], motion=not extra)
+                self.assertIn("动态模糊：开，快门 180 度、每个像素 8 个采样点、位移的上限 40 像素" if not extra
+                              else "动态模糊：关（--no-motion-blur）", out)
+            self.assertEqual(shots[0].read_bytes(), shots[1].read_bytes(), "相机不动的一拍：开着动态模糊和关着逐字节相同")
+
+            # --no-post 全关（画着无人机，后处理本来默认开）；--shutter-deg 0 也关
+            glb = Path(tmp) / "cube_magenta.glb"
+            build_cube_glb(glb)
+            for base, extra, message, bloom in (
+                    (("--fly", "--no-wind", "--drone", str(glb)), ("--no-post",), "后处理：关", False),
+                    (("--poses", "--post"), ("--shutter-deg", "0"), "动态模糊：关（快门是 0）", True)):
+                code, out, files, widths = await self.run_renderer(*base, "--duration-s", "2", *extra, cap=20.0)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(files["client_session.csv"][0]["motion_blur"], "0")
+                self.assertIn(message, out)
+                self.timedColumns(out, files["client_frames.csv"], bloom=bloom, motion=False)
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        for extra, message in ((("--post", "--motion-samples", "0"), "要在 1 到 64 之间"),
+                               (("--post", "--motion-samples", "2.5"), "要是整数"),
+                               (("--post", "--motion-max-px", "-1"), "要在 0 到 1000 之间"),
+                               (("--post", "--shutter-deg", "400"), "要在 0 到 360 之间"),
+                               (("--motion-samples", "8",), "要动态模糊开着"),
+                               (("--post", "--no-motion-blur", "--shutter-deg", "90"), "要动态模糊开着")):
             proc = await asyncio.create_subprocess_exec(
                 str(RENDERER), "--poses", *extra, "--host", "127.0.0.1", "--port", "1",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

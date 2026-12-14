@@ -18,7 +18,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kPiF = 3.14159265358979f;
 constexpr uint32_t kMaxMaterials = 32;      // 材质的表的大小，着色器里也是这个数
-constexpr double kNear = 0.05;              // 平面不被裁掉的最小深度（u），和书签分支里的前景层一样
+constexpr double kNear = drone::kNearPlane; // 平面不被裁掉的最小深度（u），和书签分支里的前景层一样
 constexpr double kPivotCentreTolerance = 0.3;   // 枢轴：部件包围球的球心离节点的原点不到半径的这么多，才算以它为毂（三叶桨是 0.25）
 
 // 每帧的相机和灯光，std140：九个 vec4。不用 mat4，std140 和 std430 的排法就吵不起来。

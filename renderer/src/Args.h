@@ -85,6 +85,13 @@ struct Args {
     double bloomKnee = 0.4;         // --bloom-knee：软阈值的膝有多宽
     double bloomStrength = 0.15;    // --bloom-strength：泛光加到场景上的比例
     bool noToneMap = false;         // --no-tonemap：合成时不做色调映射（只要泛光）
+
+    // 动态模糊（C20 的后半）：跟着场景通道和后处理，后处理开着时默认开；--shutter-deg 0 或 --no-motion-blur 关
+    double shutterDeg = 180.0;      // --shutter-deg：快门的角度，180 是两拍之间的一半
+    bool noMotionBlur = false;      // --no-motion-blur
+    int motionSamples = 8;          // --motion-samples：沿拖影取几个点
+    double motionMaxPx = 40.0;      // --motion-max-px：位移的上限（像素）
+    bool motionGiven = false;       // 给过 --shutter-deg、--motion-samples、--motion-max-px 中的一个（要后处理开着）
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

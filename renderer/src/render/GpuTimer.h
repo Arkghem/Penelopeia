@@ -42,6 +42,7 @@ public:
         kUploadEnd,         // 神经帧从上传缓冲搬进纹理之后；这一拍不上传时没有
         kWarpEnd,           // 重投影通道的末尾；这一拍不重投影时没有
         kSceneEnd,          // 场景通道的末尾（背景和无人机画进场景图，C18）；不开无人机时没有
+        kMotionEnd,         // 动态模糊通道的末尾（C20 的后半）；不开时没有
         kBloomEnd,          // 泛光最后一个升采样通道的末尾（C20）；不开后处理时没有
         kCompositeEnd,      // 只给测试用：合成通道里的标记，在 rendering 里面，见文件开头
         kFrameEnd,          // 最后一个标记
@@ -64,8 +65,9 @@ public:
         std::optional<double> uploadMs(void) const;      // kFrameStart 到 kUploadEnd
         std::optional<double> warpMs(void) const;        // 上传之后（这一拍不上传就是 kFrameStart）到 kWarpEnd；不重投影的拍是空
         std::optional<double> sceneMs(void) const;       // 重投影之后（没有就是上传之后，再没有就是 kFrameStart）到 kSceneEnd；没有场景通道的拍是空
-        std::optional<double> bloomMs(void) const;       // 场景通道之后到最后一个升采样通道的末尾（C20）；不开后处理的拍是空
-        std::optional<double> compositeMs(void) const;   // 场景通道之后（没有就是重投影之后、上传之后、帧的开头；开着后处理是 kBloomEnd 之后）到 kFrameEnd
+        std::optional<double> motionMs(void) const;      // 场景通道之后到模糊通道的末尾（C20 的后半）；不开动态模糊的拍是空
+        std::optional<double> bloomMs(void) const;       // 模糊通道之后（没有就是场景通道之后）到最后一个升采样通道的末尾（C20）；不开后处理的拍是空
+        std::optional<double> compositeMs(void) const;   // 场景通道之后（没有就是重投影之后、上传之后、帧的开头；开着动态模糊是 kMotionEnd 之后，开着后处理是 kBloomEnd 之后）到 kFrameEnd
         double frameMs(void) const;                      // kFrameStart 到 kFrameEnd
     private:
         Mark afterWarp(void) const;          // 场景和合成前面最近的那个标记

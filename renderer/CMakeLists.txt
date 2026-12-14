@@ -170,6 +170,7 @@ add_library(penelopeia_drone STATIC
     src/render/SceneTarget.cpp
     src/render/Drone.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
 )
 target_include_directories(penelopeia_drone PUBLIC src)
 target_link_libraries(penelopeia_drone PUBLIC o5m_core penelopeia_camera penelopeia_light)
@@ -183,6 +184,7 @@ add_executable(penelopeia_renderer
     src/video/TextureRing.cpp
     src/render/Composer.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -240,6 +242,7 @@ add_executable(penelopeia_gpu_timer_test
     test/gpu_timer_test.cpp
     src/render/Composer.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/video/TextureRing.cpp
@@ -277,6 +280,7 @@ add_executable(penelopeia_warp_test
     test/warp_test.cpp
     src/render/Composer.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -303,6 +307,7 @@ add_executable(penelopeia_drone_test
     test/drone_test.cpp
     src/render/Composer.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -319,6 +324,7 @@ add_executable(penelopeia_post_test
     test/post_test.cpp
     src/render/Composer.cpp
     src/render/PostChain.cpp
+    src/render/MotionChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp

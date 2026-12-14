@@ -257,7 +257,14 @@ Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSet
       m_bloomUpPipeline(device, makePipelineSpec(PostChain::kFormat, { m_descriptors.getLayout(m_pairLayout) },
           { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(BloomUpPush)) })),
       m_postPipeline(device, makePipelineSpec(targetFormat, { m_descriptors.getLayout(m_pairLayout) },
-          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(PostPush)) })) {
+          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(PostPush)) })),
+      m_uniformLayout(m_descriptors.createLayout(DescriptorSetLayoutDesc{ {
+          BindingDesc{ .binding = 0, .type = vk::DescriptorType::eUniformBuffer, .stages = vk::ShaderStageFlagBits::eFragment },
+      } })),
+      m_motionFs("penelopeia_motion.frag", vk::ShaderStageFlagBits::eFragment, device),
+      m_motionPipeline(device, makePipelineSpec(MotionChain::kFormat,
+          { m_descriptors.getLayout(m_pairLayout), m_descriptors.getLayout(m_uniformLayout) },
+          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(MotionPush)) })) {
     m_vs.setData(const_cast<char*>(kFullscreenVert), std::strlen(kFullscreenVert) + 1);
     m_fs.setData(const_cast<char*>(kFullscreenFrag), std::strlen(kFullscreenFrag) + 1);
     m_warpFs.setData(const_cast<char*>(kWarpFrag), std::strlen(kWarpFrag) + 1);
@@ -278,6 +285,11 @@ Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSet
     m_bloomDownPipeline.createPipeline(m_vs.getShaderModule(), m_bloomDownFs.getShaderModule());
     m_bloomUpPipeline.createPipeline(m_vs.getShaderModule(), m_bloomUpFs.getShaderModule());
     m_postPipeline.createPipeline(m_vs.getShaderModule(), m_postFs.getShaderModule());
+    // 动态模糊（C20 的后半）。模糊通道的描述符集有两套：两张图的（场景图和深度图，和 m_pairLayout 的定义相同）和
+    // 一个 uniform buffer 的（这一拍的参数，m_uniformLayout）；MotionChain 用同样定义的布局分配，绑定时互相兼容
+    m_motionFs.setData(const_cast<char*>(kMotionFrag), std::strlen(kMotionFrag) + 1);
+    m_motionFs.load();
+    m_motionPipeline.createPipeline(m_vs.getShaderModule(), m_motionFs.getShaderModule());
 }
 
 vk::Rect2D Composer::fitRect(vk::Extent2D source, vk::Extent2D target) {
@@ -307,7 +319,7 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
                     const Readback* readback, const Timing* timing, const Warp* warp, const Scene* sceneSpec,
-                    const Post* postSpec) {
+                    const Post* postSpec, const Motion* motionSpec) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
     }
@@ -449,8 +461,10 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
         graph.importTexture(sceneColorName, s.color, s.colorView, SceneTarget::kColorFormat, s.extent,
                             vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
                             vk::ImageLayout::eUndefined);
+        // 深度图多一个 eSampled：动态模糊的通道（C20 的后半）把它当掩膜读
         graph.importTexture(sceneDepthName, s.depth, s.depthView, SceneTarget::kDepthFormat, s.extent,
-                            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageLayout::eUndefined);
+                            vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled,
+                            vk::ImageLayout::eUndefined);
         graph.addGraphicPass("scene",
             [&frameInfo, &warpedInfo, &sceneColorInfo, &sceneDepthInfo, hasFrame = slot.has_value(), warping](O5MPassBuilder& b) {
                 if (warping) {
@@ -489,6 +503,43 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
         drawSet = s.set;
         blitRect = vk::Rect2D({ 0, 0 }, target.extent);
     }
+
+    // 动态模糊（C20 的后半）：场景通道之后、泛光之前，把场景图按位移模糊到一张模糊图上（render/MotionChain.h）。
+    // 背景（深度是 1）按相机的旋转算位移，无人机（深度不到 1）从深度反推位置、按快门打开时的位姿再投影。
+    // 后面的泛光和合成通道读的“场景”是这张模糊图；不开时是场景图
+    const bool blurring = motionSpec != nullptr && motionSpec->chain != nullptr && scene;
+    std::string blurName = "blurredScene";
+    ResourceInfo blurInfo(blurName, target.extent, MotionChain::kFormat, ResourceSource::Imported);
+    MotionChain::Slot blurSlot{};
+    if (blurring) {
+        blurSlot = motionSpec->chain->slot(motionSpec->frameSlot);
+        graph.importTexture(blurName, blurSlot.image, blurSlot.view, MotionChain::kFormat, blurSlot.extent,
+                            vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+                            vk::ImageLayout::eUndefined);
+        graph.addGraphicPass("motion",
+            [&sceneColorInfo, &sceneDepthInfo, &blurInfo](O5MPassBuilder& b) {
+                b.read(sceneColorInfo, TexRead::Sampled);
+                b.read(sceneDepthInfo, TexRead::Sampled);
+                b.write(blurInfo, TexWrite::ColorStore);
+            },
+            [this, &blurInfo, extent = blurSlot.extent,
+             sets = std::array<vk::DescriptorSet, 2>{ blurSlot.inputSet, blurSlot.uniformSet },
+             push = motionSpec->push, mark](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+                O5MPipeline::begin(cmd, O5MBeginInfo{ .colorViews = { ctx.getImageView(blurInfo.handle) }, .extent = extent });
+                setRect(cmd, vk::Rect2D({ 0, 0 }, extent));
+                m_motionPipeline.bindPipeline(cmd);
+                m_motionPipeline.bindDescriptorSets(cmd, 0, sets);
+                m_motionPipeline.pushConstant(cmd, vk::ShaderStageFlagBits::eFragment, push);
+                cmd.draw(3, 1, 0, 0);
+                O5MPipeline::end(cmd);
+                mark(cmd, GpuTimer::Mark::kMotionEnd);
+            });
+        // 不开后处理时合成通道直接画模糊图
+        drawSet = blurSlot.outputSet;
+    }
+    // 泛光的第 0 级和合成通道读的“场景”：模糊图（开着动态模糊时）或者场景图
+    ResourceInfo* const postScene = blurring ? &blurInfo : &sceneColorInfo;
+    const vk::DescriptorSet postSceneSet = blurring ? blurSlot.outputSet : vk::DescriptorSet(nullptr);
 
     // 后处理（C20）：泛光。4 级降采样（第一级的采样点先过软阈值），3 级升采样（小一级的帐篷核加同尺寸的降采样图）。
     // 每个通道读一到两张图、写一张小图；图是 sceneColorInfo（第 0 级的源）或者 bloomInfos 里的
@@ -549,8 +600,10 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             push.texel.z = 0.5f * static_cast<float>(srcExtent.width) / static_cast<float>(dstExtent.width);
             push.texel.w = 0.5f * static_cast<float>(srcExtent.height) / static_cast<float>(dstExtent.height);
             // 第一级读场景图，用场景图自己的描述符集（一张图的布局，和神经纹理的相同）
-            ResourceInfo* src = i == 0 ? &sceneColorInfo : &bloomInfos[i - 1];
-            const vk::DescriptorSet srcSet = i == 0 ? sceneSpec->targets->slot(sceneSpec->frameSlot).set : postSlot.down[i - 1].set;
+            ResourceInfo* src = i == 0 ? postScene : &bloomInfos[i - 1];
+            const vk::DescriptorSet srcSet = i == 0
+                ? (blurring ? postSceneSet : sceneSpec->targets->slot(sceneSpec->frameSlot).set)
+                : postSlot.down[i - 1].set;
             bloomPass(i, { { src, 0 } }, srcSet, push, m_bloomDownPipeline, false);
         }
         for (size_t i = PostChain::kUpLevels; i-- > 0;) {
@@ -567,10 +620,10 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
     // 合成：场景的拍画场景图；重投影的拍画中间图；都按 1:1 铺满整张目标图。其余的拍画神经纹理。
     // 开着后处理（C20）时画的是“场景 + 泛光，色调映射”
     graph.addGraphicPass("composite",
-        [&targetInfo, &frameInfo, &warpedInfo, &sceneColorInfo, &bloomInfos, hasFrame = slot.has_value(), warping, scene, posting,
+        [&targetInfo, &frameInfo, &warpedInfo, &sceneColorInfo, &bloomInfos, postScene, hasFrame = slot.has_value(), warping, scene, posting,
          present = target.present](O5MPassBuilder& b) {
             if (posting) {
-                b.read(sceneColorInfo, TexRead::Sampled);
+                b.read(*postScene, TexRead::Sampled);
                 b.read(bloomInfos[PostChain::kDownLevels], TexRead::Sampled);
             } else if (scene) {
                 b.read(sceneColorInfo, TexRead::Sampled);

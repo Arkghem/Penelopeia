@@ -11,6 +11,9 @@
 //
 // 后处理（Post，C20）跟着场景通道：场景之后多 7 个全屏的通道（泛光 4 级降采样、3 级升采样，图在 render/PostChain.h），
 // 合成通道换成“场景 + 泛光，色调映射”，叠层照旧画在它后面。不开时走上面的路，一个字节不变。
+//
+// 动态模糊（Motion，C20 的后半）在场景通道之后、泛光之前：多一个全屏的通道，把场景图按位移模糊到一张模糊图上
+// （render/MotionChain.h），后面的泛光和合成读的是模糊图。
 
 #include <cstddef>
 #include <functional>
@@ -25,6 +28,7 @@
 #include "RHI/O5MPipeline.h"
 #include "Resources/O5MShaderResource.h"
 #include "render/GpuTimer.h"
+#include "render/MotionChain.h"
 #include "render/PostChain.h"
 #include "render/SceneTarget.h"
 #include "video/TextureRing.h"
@@ -93,10 +97,19 @@ public:
         post::Config config;
     };
 
+    // 动态模糊（C20 的后半）。非空、而且这一拍有场景通道时，场景之后多一个模糊通道，泛光的第 0 级和合成通道读模糊图
+    // （所以开着它时 PostChain 要用 MotionChain::views() 建）。这一拍的 MotionUniforms 由调用方先 chain->setUp 写好。
+    struct Motion {
+        const MotionChain* chain = nullptr;
+        size_t frameSlot = 0;
+        MotionPush push;
+    };
+
     // 通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
     //   kFrameStart 打在这一拍第一个通道的开头（upload，没有就是 warp，再没有就是 composite）；
     //   upload 通道的最后是 kUploadEnd，warp 通道的最后是 kWarpEnd，场景通道的最后是 kSceneEnd，
-    //   最后一个升采样通道的最后是 kBloomEnd（开着后处理时），composite 通道的最后是 kFrameEnd。
+    //   模糊通道的最后是 kMotionEnd（开着动态模糊时），最后一个升采样通道的最后是 kBloomEnd（开着后处理时），
+    //   composite 通道的最后是 kFrameEnd。
     // 所以“合成”是场景通道之后（没有就是重投影之后，再没有就是上传之后）到这一拍结束，包括叠层。带读回通道的
     // 那一帧不要量，那一帧多一个截图用的通道，不代表常规帧。
     // warp 非空但这一拍没有画面时不重投影；中间图和目标图不一样大是调用方的错，抛异常。
@@ -106,7 +119,8 @@ public:
               vk::raii::Semaphore* waitSemaphore = nullptr,
               vk::raii::Semaphore* signalSemaphore = nullptr,
               const Readback* readback = nullptr, const Timing* timing = nullptr,
-              const Warp* warp = nullptr, const Scene* scene = nullptr, const Post* post = nullptr);
+              const Warp* warp = nullptr, const Scene* scene = nullptr, const Post* post = nullptr,
+              const Motion* motion = nullptr);
 
     // 保持宽高比的绘制区域，放在目标图像正中，多余部分留黑边。
     static vk::Rect2D fitRect(vk::Extent2D source, vk::Extent2D target);
@@ -132,4 +146,9 @@ private:
     O5MPipeline m_bloomDownPipeline;
     O5MPipeline m_bloomUpPipeline;
     O5MPipeline m_postPipeline;
+
+    // 动态模糊（C20 的后半）：一张图的布局给指向模糊图的描述符集，一个 uniform buffer 的布局给这一拍的参数
+    DescriptorSetLayoutHandle m_uniformLayout;
+    O5MShaderResource m_motionFs;
+    O5MPipeline m_motionPipeline;
 };
