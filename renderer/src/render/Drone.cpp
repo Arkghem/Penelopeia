@@ -31,8 +31,11 @@ struct FrameUniforms {
     glm::vec4 toSun{ 0.0f, 0.0f, 1.0f, 0.0f };
     glm::vec4 sun{ 0.0f };
     glm::vec4 ambient{ 0.0f };
+    glm::vec4 env1x{ 0.0f };                  // 环境光的一阶项（C19）：沿 x、y、z 轴的斜率，各是一个颜色；第四个数空着
+    glm::vec4 env1y{ 0.0f };
+    glm::vec4 env1z{ 0.0f };
 };
-static_assert(sizeof(FrameUniforms) == 144);
+static_assert(sizeof(FrameUniforms) == 192);
 
 // 和 o-5M 的 MaterialParamsGLSL 同一个排法（4 个 vec4），std140 的数组里每个元素 64 字节。
 struct alignas(16) MaterialUniforms {
@@ -81,7 +84,8 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 cameraPos;  // 相机在基准里的位置
     vec4 toSun;      // 指向太阳的方向（基准的坐标，已归一）
     vec4 sun;        // 太阳的辐亮度
-    vec4 ambient;    // 环境光
+    vec4 ambient;    // 环境光的各向同性项
+    vec4 env1x; vec4 env1y; vec4 env1z;    // 环境光的一阶项（C19）：沿三个轴的斜率，各是一个颜色
 } frame;
 
 layout(push_constant) uniform Push {
@@ -111,7 +115,8 @@ void main() {
 
 // Cook-Torrance 照上游的 shaders/pbr/pbr.glsl 抄（o-5M，提交 2d26c70）：法线分布是 GGX（α = 粗糙度的平方），
 // 遮蔽是 Smith 的（和高度相关的那种），菲涅耳是 Schlick 的，F0 在 0.04 和反照率之间按金属度混。
-// 一盏太阳加环境光；环境光只算漫反射（镜面的环境光要预过滤的立方图，排在“应该有”里）。CPU 版是 drone::shade。
+// 一盏太阳加环境光；环境光只算漫反射（镜面的环境光要预过滤的立方图，排在“应该有”里），是一阶的球谐：法线 n 的
+// 环境光是 max(ambient + env1·n, 0)，从上屏的神经帧里解算来（C19，light/ImageLight）。CPU 版是 drone::shade。
 const char* kFrag = R"GLSL(
 #version 450
 layout(location = 0) in vec3 vWorldPos;
@@ -124,6 +129,7 @@ layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0) uniform Frame {
     vec4 r0; vec4 r1; vec4 r2; vec4 k; vec4 view; vec4 cameraPos; vec4 toSun; vec4 sun; vec4 ambient;
+    vec4 env1x; vec4 env1y; vec4 env1z;
 } frame;
 
 struct MaterialParams {
@@ -218,7 +224,8 @@ void main() {
         vec3 diff = (1.0 - F) * (1.0 - metallic) * base.rgb / PI;
         Lo += (spec + diff) * frame.sun.rgb * NdotL;
     }
-    vec3 ambient = base.rgb * (1.0 - metallic) * frame.ambient.rgb * ao;
+    vec3 env = max(frame.ambient.rgb + frame.env1x.xyz * N.x + frame.env1y.xyz * N.y + frame.env1z.xyz * N.z, vec3(0.0));
+    vec3 ambient = base.rgb * (1.0 - metallic) * env * ao;
     outColor = vec4(Lo + ambient + emissive, base.a * pc.opacity);
 }
 )GLSL";
@@ -312,7 +319,7 @@ glm::dvec3 fresnelSchlick(double vDotH, const glm::dvec3& f0) {
 } // namespace
 
 glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
-                 const glm::dvec3& ambient) {
+                 const glm::dvec3& ambient, const glm::dmat3& env1) {
     const glm::dvec3 n = glm::normalize(surface.normal);
     const glm::dvec3 v = glm::normalize(surface.view);
     const glm::dvec3 l = glm::normalize(toSun);
@@ -332,7 +339,19 @@ glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dve
         const glm::dvec3 diff = (glm::dvec3(1.0) - f) * (1.0 - surface.metallic) * surface.albedo / kPi;
         lo += (spec + diff) * sun * nDotL;
     }
-    return lo + surface.albedo * (1.0 - surface.metallic) * ambient * surface.ao + surface.emissive;
+    const glm::dvec3 env = glm::max(ambient + env1 * n, glm::dvec3(0.0));
+    return lo + surface.albedo * (1.0 - surface.metallic) * env * surface.ao + surface.emissive;
+}
+
+Light lightFrom(const light::Estimate& e) {
+    Light light;
+    const double length = glm::length(e.sunCentroid);
+    // 没有亮斑时方向保持上一回的（着色器里 normalize(0) 是 NaN）：强度是 0，方向不影响结果
+    light.toSun = length > 1e-9 ? glm::vec3(e.sunCentroid / length) : glm::vec3(0.0f, 0.0f, 1.0f);
+    light.sun = glm::vec3(e.sunColour * e.sunStrength);
+    light.ambient = glm::vec3(e.env0);
+    light.env1 = glm::mat3(e.env1);
+    return light;
 }
 
 double srgbToLinear(double code) {
@@ -704,6 +723,9 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
     frame.toSun = glm::vec4(glm::normalize(light.toSun), 0.0f);
     frame.sun = glm::vec4(light.sun, 0.0f);
     frame.ambient = glm::vec4(light.ambient, 0.0f);
+    frame.env1x = glm::vec4(light.env1[0], 0.0f);
+    frame.env1y = glm::vec4(light.env1[1], 0.0f);
+    frame.env1z = glm::vec4(light.env1[2], 0.0f);
     auto& buffer = m_frameBuffers[frameSlot % m_frameBuffers.size()];
     void* mapped = buffer.second.mapMemory(0, sizeof(FrameUniforms));
     std::memcpy(mapped, &frame, sizeof(FrameUniforms));

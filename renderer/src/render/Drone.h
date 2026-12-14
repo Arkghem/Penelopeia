@@ -39,6 +39,7 @@
 #include "Resources/O5MTextureResource.h"
 #include "Resources/O5MShaderResource.h"
 #include "camera/Reproject.h"
+#include "light/ImageLight.h"
 
 namespace drone {
 
@@ -62,12 +63,16 @@ struct Propellers {
 struct Light {
     glm::vec3 toSun{ 0.0f, 0.0f, 1.0f };    // 指向光源的方向（已归一）
     glm::vec3 sun{ 0.0f };                  // 太阳的辐亮度
-    glm::vec3 ambient{ 0.0f };              // 环境光：漫反射的辐照度已经除过 π，乘反照率就是亮度
+    glm::vec3 ambient{ 0.0f };              // 环境光的各向同性项（env0）：漫反射的辐照度已经除过 π，乘反照率就是亮度
+    glm::mat3 env1{ 0.0f };                 // 环境光的一阶项（C19）：法线 n 的环境光是 max(ambient + env1·n, 0)，n 在基准的坐标里，列是轴、行是颜色
 };
 
-// 默认的灯光（C19 以前的占位）：太阳从画面的左上、偏相机的背后照过来，在相机的坐标里定，画面怎么转它都跟着。
+// 默认的灯光（占位，--no-image-light）：太阳从画面的左上、偏相机的背后照过来，在相机的坐标里定，画面怎么转它都跟着。
 // 白的、最粗糙的漫反射面正对着太阳时亮度到 0.95 上下，不削顶。
 Light defaultLight(const glm::dmat4& cameraC2w);
+
+// 从画面解算的估计（light::Estimate，C19）换给着色器：太阳的辐亮度是颜色乘强度，方向归一；没有太阳时方向取上一回的
+Light lightFrom(const light::Estimate& estimate);
 
 // 读进来的模型的样子，给日志和测试看
 struct ModelInfo {
@@ -86,6 +91,7 @@ struct ModelInfo {
 constexpr double kMinRoughness = 0.05;
 
 // CPU 版的 Cook-Torrance，给测试对拍。normal 和 view 是世界坐标（和 toSun 同一套），view 指向相机。
+// 环境光是 max(ambient + env1·n, 0)，env1 省略时就是常数 ambient。
 struct Surface {
     glm::dvec3 albedo{ 1.0 };             // 线性
     glm::dvec3 normal{ 0.0, 0.0, 1.0 };
@@ -96,7 +102,7 @@ struct Surface {
     glm::dvec3 emissive{ 0.0 };
 };
 glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
-                 const glm::dvec3& ambient);
+                 const glm::dvec3& ambient, const glm::dmat3& env1 = glm::dmat3(0.0));
 
 // sRGB 的码值（0 到 1）换成线性，和它的逆
 double srgbToLinear(double code);

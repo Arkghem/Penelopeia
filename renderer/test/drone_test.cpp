@@ -7,8 +7,8 @@
 //   2. 两个立方体，近的先画、远的后画：重叠处的像素是近的那个的颜色（深度测试）
 //   3. 一块正对相机的方板，贴一张 2x2 的棋盘格：四个格子的中心（也就是贴图的四个纹素的中心）的颜色对得上，
 //      方位也对（画面左上白、右上黑、左下黑、右下白）
-//   4. 方板，没有贴图，已知的反照率、金属度、粗糙度，已知的灯光：中心那一个像素和 CPU 的 drone::shade
-//      差不到 2 个灰阶。两种材质（漫反射的、金属的），金属的那种转了一个角度，法线跟着变
+//   4. 方板，没有贴图，已知的反照率、金属度、粗糙度，已知的灯光（含一阶的环境光，C19）：中心那一个像素和 CPU 的
+//      drone::shade 差不到 2 个灰阶。三种（漫反射的、金属的、带一阶环境光的），后两种转了一个角度，法线跟着变
 //   5. 带着场景通道时背景还是原来的颜色：立方体以外的像素和不开场景时差不到 1 个灰阶（16 位浮点来回一趟）
 //   6. 桨叶和桨盘：电机停着时桨叶画得出来，转起来时多出一圈桨盘
 //   7. 模型怎么摆到机体上：按尺寸缩放、围着包围盒的中心、z 向上的换到 y 向上
@@ -641,7 +641,9 @@ int main() {
         {
             const glm::dvec3 sunDir = glm::normalize(glm::dvec3(0.3, -0.5, -0.8));
             const glm::dvec3 sun(2.4, 2.3, 2.2), ambient(0.20, 0.22, 0.25);
-            const auto litCase = [&](const char* name, const GlbMaterial& material, double yawDeg) {
+            // env1 是环境光的一阶项（C19）：列是基准里的轴、行是颜色；默认是 0，就是常数的环境光
+            const auto litCase = [&](const char* name, const GlbMaterial& material, double yawDeg,
+                                     const glm::dmat3& env1 = glm::dmat3(0.0)) {
                 GlbMesh quad = makeQuad(0.2f, 0.2f);
                 quad.material = 0;
                 Drone drone(device, drone::ModelOptions{ .path = writeGlb("lit.glb", buildGlb({ quad }, { material }, { GlbNode{} }, nullptr)),
@@ -653,6 +655,7 @@ int main() {
                 in.light.toSun = glm::vec3(sunDir);
                 in.light.sun = glm::vec3(sun);
                 in.light.ambient = glm::vec3(ambient);
+                in.light.env1 = glm::mat3(env1);
                 const auto [pixels, times] = draw(false, in);
                 (void)times;
                 // 中心的像素：像素中心的射线打到方板上，法线、视线、灯光照 CPU 的算法算。方板的法线在模型里是 −z，
@@ -672,7 +675,7 @@ int main() {
                 surface.metallic = material.metallicFactor;
                 surface.roughness = material.roughnessFactor;
                 surface.emissive = glm::dvec3(material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]);
-                const glm::dvec3 want = drone::shade(surface, sunDir, sun, ambient);
+                const glm::dvec3 want = drone::shade(surface, sunDir, sun, ambient, env1);
                 const Rgb px = pixelAt(pixels, cx, cy);
                 // 读回来的是 sRGB 的码值，换回线性再比
                 const glm::dvec3 gotLinear(drone::srgbToLinear(px.r / 255.0), drone::srgbToLinear(px.g / 255.0),
@@ -696,6 +699,12 @@ int main() {
             metal.metallicFactor = 1.0f;
             metal.roughnessFactor = 0.25f;
             litCase("金属", metal, 20.0);
+            // 一阶的环境光：法线朝着 +x 和 +z 的斜率都是正的，环境光比常数的大
+            glm::dmat3 env1(0.0);
+            env1[0] = glm::dvec3(0.10, 0.05, 0.00);
+            env1[1] = glm::dvec3(-0.08, -0.04, -0.02);
+            env1[2] = glm::dvec3(0.02, 0.04, 0.06);
+            litCase("一阶的环境光", diffuse, 20.0, env1);
         }
 
         // ---- 5. 背景还是原来的颜色 ----

@@ -152,6 +152,15 @@ target_include_directories(penelopeia_flight PUBLIC src)
 target_link_libraries(penelopeia_flight PUBLIC glm::glm penelopeia_net)     # 输入用 wire::keys 的位
 target_compile_options(penelopeia_flight PRIVATE -Wall -Wextra)
 
+# 从画面解算光照（C19）：每个新神经帧从像素里算一阶球谐的环境光和太阳（亮斑的质心、铺开的程度），时间上指数平滑。
+# 纯数学，在 CPU 上算，不开窗口。
+add_library(penelopeia_light STATIC
+    src/light/ImageLight.cpp
+)
+target_include_directories(penelopeia_light PUBLIC src)
+target_link_libraries(penelopeia_light PUBLIC glm::glm penelopeia_camera)
+target_compile_options(penelopeia_light PRIVATE -Wall -Wextra)
+
 # 无人机的网格管线（C18）：场景图（RGBA16F 加深度）、glTF 的模型、Cook-Torrance 的管线、桨叶和桨盘。
 # 投影和重投影是同一条针孔（penelopeia_camera），网格和贴图来自 o-5M 的资源层（o5m_core）。要显卡。
 add_library(penelopeia_drone STATIC
@@ -160,7 +169,7 @@ add_library(penelopeia_drone STATIC
     src/render/Drone.cpp
 )
 target_include_directories(penelopeia_drone PUBLIC src)
-target_link_libraries(penelopeia_drone PUBLIC o5m_core penelopeia_camera)
+target_link_libraries(penelopeia_drone PUBLIC o5m_core penelopeia_camera penelopeia_light)
 target_compile_options(penelopeia_drone PRIVATE -Wall -Wextra)
 
 add_executable(penelopeia_renderer
@@ -217,6 +226,10 @@ target_compile_options(penelopeia_camera_test PRIVATE -Wall -Wextra)
 add_executable(penelopeia_flight_test test/flight_test.cpp)
 target_link_libraries(penelopeia_flight_test PRIVATE penelopeia_flight penelopeia_camera)
 target_compile_options(penelopeia_flight_test PRIVATE -Wall -Wextra)
+# 光照：纯色、渐变对独立的积分、亮斑的方向（帧的位姿转了再量）、指数的衰减、阴天、解算用的时间。不开窗口、不用 GPU。
+add_executable(penelopeia_lighting_test test/lighting_test.cpp)
+target_link_libraries(penelopeia_lighting_test PRIVATE penelopeia_light penelopeia_camera)
+target_compile_options(penelopeia_lighting_test PRIVATE -Wall -Wextra)
 # GPU 时间戳：先校准时间戳本身（支持、量纲、开销），再量 Composer 的各个通道。离屏，要显卡。
 # 运行时不支持时间戳查询时测试自己跳过。
 add_executable(penelopeia_gpu_timer_test
@@ -250,6 +263,7 @@ endif()
 add_test(NAME pacer COMMAND penelopeia_pacer_test)
 add_test(NAME camera COMMAND penelopeia_camera_test)
 add_test(NAME flight COMMAND penelopeia_flight_test)
+add_test(NAME lighting COMMAND penelopeia_lighting_test)
 add_test(NAME framebuffer COMMAND penelopeia_framebuffer_test)
 add_test(NAME decoder COMMAND penelopeia_decoder_test ${PENELOPEIA_DECODER_ARGS})
 add_test(NAME gpu_timer COMMAND penelopeia_gpu_timer_test)
