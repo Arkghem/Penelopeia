@@ -25,7 +25,7 @@ public:
     struct Vertex {
         glm::vec3 m_pos;
         glm::vec3 m_color;
-        glm::vec4 m_norm;
+        glm::vec4 m_norm;      // xyz 法线；w 是副切线的正负号（glTF TANGENT 的第四个数，+1 或 −1），没有切线时是 0
         glm::vec3 m_tangent;
         glm::vec2 m_texCoord;
     };
@@ -63,6 +63,9 @@ private:
     std::optional<MeshGeometry> m_geometry;
     std::vector<SubMesh> m_subMeshes;
     glm::vec4 m_boundsSphere{0.0f, 0.0f, 0.0f, 1.0f};
+    // 顶点的包围盒（网格自己的坐标）。载入以后 CPU 上不留顶点了，要盒子的调用方从这里拿。
+    glm::vec3 m_boundsMin{0.0f};
+    glm::vec3 m_boundsMax{0.0f};
 
 public:
     O5MMeshResource(const std::string& name, O5MDevice& device) :
@@ -101,6 +104,8 @@ public:
     bool hasGeometry(void) const { return m_geometry.has_value(); }
     std::span<const SubMesh> getSubMeshes(void) const { return m_subMeshes; }
     glm::vec4 getBoundsSphere(void) const { return m_boundsSphere; }
+    glm::vec3 getBoundsMin(void) const { return m_boundsMin; }
+    glm::vec3 getBoundsMax(void) const { return m_boundsMax; }
 
     // Takes ownership of CPU geometry; load() uploads it once. The importer is
     // the normal producer. Throws std::invalid_argument on inconsistent ranges.

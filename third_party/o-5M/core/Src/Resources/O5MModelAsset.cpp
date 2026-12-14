@@ -718,6 +718,11 @@ O5MModelAsset O5MModelAsset::importGLB(O5MDevice& device,
                     vertex.m_norm = glm::vec4(normal, 0.0f);
                     vertex.m_tangent = readVec3OrDefault(
                         tangents, tangentComponents, vertexIndex, glm::vec3(0.0f));
+                    // glTF 的 TANGENT 是 vec4，w 是副切线的正负号（+1 或 −1）。顶点里切线只放得下三个数，
+                    // 符号放进法线的第四个分量；没有 TANGENT 时留着 0（Penelopeia，2026-12-14）。
+                    vertex.m_norm.w = tangentPresent && tangentComponents >= 4
+                        ? (tangents[vertexIndex * static_cast<size_t>(tangentComponents) + 3] < 0.0f ? -1.0f : 1.0f)
+                        : 0.0f;
                     vertex.m_color = readVec3OrDefault(
                         colors, colorComponents, vertexIndex, glm::vec3(1.0f));
                     vertex.m_texCoord = readVec2OrDefault(

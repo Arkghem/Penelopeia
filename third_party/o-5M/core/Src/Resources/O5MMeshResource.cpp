@@ -63,6 +63,16 @@ void O5MMeshResource::setGeometry(MeshGeometry geometry) {
 
     m_subMeshes = geometry.subMeshes;
     m_boundsSphere = geometry.boundsSphere;
+    m_boundsMin = glm::vec3(std::numeric_limits<float>::max());
+    m_boundsMax = glm::vec3(std::numeric_limits<float>::lowest());
+    for (const Vertex& vertex : geometry.vertices) {
+        m_boundsMin = glm::min(m_boundsMin, vertex.m_pos);
+        m_boundsMax = glm::max(m_boundsMax, vertex.m_pos);
+    }
+    if (geometry.vertices.empty()) {
+        m_boundsMin = glm::vec3(0.0f);
+        m_boundsMax = glm::vec3(0.0f);
+    }
     m_geometry = std::move(geometry);
 }
 
