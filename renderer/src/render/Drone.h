@@ -1,0 +1,202 @@
+#pragma once
+
+// 无人机（C18）：客户端模拟的四旋翼画在神经背景上。模型是 glTF（o-5M 的 O5MModelAsset::importGLB 读进来），
+// 着色是 Cook-Torrance（GGX 的法线分布、Smith 的遮蔽、Schlick 的菲涅耳），照上游的 shaders/pbr/pbr.glsl 抄，
+// 带法线贴图、金属度粗糙度贴图、遮蔽贴图和自发光；桨叶是按飞行的参数自己生成的四个，跟着电机的转速转，
+// 转快了换成半透明的桨盘。
+//
+// 两层世界（书签分支 surveying-v3 里前景层的那几条，12 月 13 日在 MoltenVK 和 KosmicKrisp 上都验过）：
+//   - 投影是针孔，和重投影同一条：像素 (u, v) = (fx·x/z + cx, fy·y/z + cy)，(x, y, z) 是相机坐标，OpenCV 的轴
+//     （x 右、y 下、z 前）。内参按 832x464 给，画的时候按绘制区域缩放。让 w = z，深度是线性的 (z − 近平面)/z，
+//     只在画出来的三维物体之间比远近。glTF 的正面是“从外面看逆时针”，模型到相机只经旋转，对应
+//     VK_FRONT_FACE_COUNTER_CLOCKWISE（书签分支里前景层的结论是 CLOCKWISE，那边把模型摆进世界时翻了一次 y）。
+//   - 无人机按“背景此刻对应的相机”投影（cam::backgroundCamera）：这一拍重投影了，背景是玩家此刻的朝向；
+//     没重投影就是上屏那一帧的朝向。位置都取玩家此刻的。取错了，转向时机体和背景朝相反的方向错开。
+//   - 机体的位姿在飞行的世界系里（flight/，米）。调用方把它换到上屏那一帧所属那一轮的基准里（u）再交进来：
+//     相机在那一轮基准里的位姿（cam::poseView 的 cameraInBase）· 相机在飞行世界系里的位姿的逆 · 机体在飞行
+//     世界系里的位姿。
+//   - 颜色是线性的，画进 RGBA16F 的场景图（render/SceneTarget.h）。
+//
+// 着色的式子在片元着色器（Drone.cpp）和下面的 CPU 版（drone::shade）里各一份，改一处要改另一处；
+// penelopeia_drone_test 拿已知的法线和灯光把两边对拍。
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <vulkan/vulkan.hpp>
+#include <vulkan/vulkan_raii.hpp>
+#include <glm/glm.hpp>
+
+#include "RHI/O5MDescriptorAllocator.h"
+#include "RHI/O5MDevice.h"
+#include "RHI/O5MPipeline.h"
+#include "Resources/O5MMaterialResource.h"
+#include "Resources/O5MMeshResource.h"
+#include "Resources/O5MModelAsset.h"
+#include "Resources/O5MTextureResource.h"
+#include "Resources/O5MShaderResource.h"
+#include "camera/Reproject.h"
+
+namespace drone {
+
+// 模型怎么摆到机体上
+struct ModelOptions {
+    std::string path;             // .glb
+    // 模型画多大：包围盒在水平方向（机体的前后和左右）最长的一边缩放到它。不大于 0 时用模型原来的尺寸和位置
+    double sizeMeters = 0.30;
+    double yawDeg = 0.0;          // 先绕模型的竖直轴转多少度（机头不朝模型 +z 的）
+    char upAxis = 'y';            // 模型的竖直轴：y（glTF 的规定）或 z（按 Blender 的坐标导出、没换成 y 向上的；占位，等真模型再对）
+};
+
+// 桨叶的几何按飞行的参数来（flight::armDistance、flight::Params 的 propRadius）
+struct Propellers {
+    bool enabled = true;          // 自己画四个桨。模型自己带的桨叶不会转（认不出哪几个节点是桨），带了就和这里的重了，用 --no-props 关掉这边的
+    double armDistance = 0.0;     // 米，电机到重心的力臂
+    double radius = 0.0;          // 米，桨的半径
+};
+
+// 灯光，基准的坐标里，都是线性的
+struct Light {
+    glm::vec3 toSun{ 0.0f, 0.0f, 1.0f };    // 指向光源的方向（已归一）
+    glm::vec3 sun{ 0.0f };                  // 太阳的辐亮度
+    glm::vec3 ambient{ 0.0f };              // 环境光：漫反射的辐照度已经除过 π，乘反照率就是亮度
+};
+
+// 默认的灯光（C19 以前的占位）：太阳从画面的左上、偏相机的背后照过来，在相机的坐标里定，画面怎么转它都跟着。
+// 白的、最粗糙的漫反射面正对着太阳时亮度到 0.95 上下，不削顶。
+Light defaultLight(const glm::dmat4& cameraC2w);
+
+// 读进来的模型的样子，给日志和测试看
+struct ModelInfo {
+    std::string name;                     // 文件名
+    size_t parts = 0;                     // 节点，也就是绘制项
+    uint32_t triangles = 0;
+    size_t materials = 0;                 // 模型自己的材质数（不含桨叶的）
+    size_t textures = 0;
+    glm::vec3 boundsMin{ 0.0f };          // 包围盒，模型的坐标，米（读进来时的）
+    glm::vec3 boundsMax{ 0.0f };
+    glm::vec3 sizeMeters{ 0.0f };         // 包围盒各边的长，摆到机体上以后的
+    float scale = 1.0f;                   // 摆到机体上时乘的比例
+};
+
+// 粗糙度的下限：再小的话 GGX 的分布在正反射方向上除以 0
+constexpr double kMinRoughness = 0.05;
+
+// CPU 版的 Cook-Torrance，给测试对拍。normal 和 view 是世界坐标（和 toSun 同一套），view 指向相机。
+struct Surface {
+    glm::dvec3 albedo{ 1.0 };             // 线性
+    glm::dvec3 normal{ 0.0, 0.0, 1.0 };
+    glm::dvec3 view{ 0.0, 0.0, 1.0 };
+    double metallic = 0.0;
+    double roughness = 0.5;
+    double ao = 1.0;
+    glm::dvec3 emissive{ 0.0 };
+};
+glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
+                 const glm::dvec3& ambient);
+
+// sRGB 的码值（0 到 1）换成线性，和它的逆
+double srgbToLinear(double code);
+double linearToSrgb(double linear);
+
+} // namespace drone
+
+class Drone {
+public:
+    Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::Propellers& props,
+          uint32_t frameSlots);
+
+    Drone(const Drone&) = delete;
+    Drone& operator=(const Drone&) = delete;
+
+    const drone::ModelInfo& info(void) const { return m_info; }
+
+    // 每一拍：把相机和灯光写进这一帧槽的 UBO。cameraC2w 是背景此刻对应的相机（那一轮的基准里，u），
+    // intrinsics 按 832x464 给；drawWidth、drawHeight 是绘制区域的大小（目标图的像素）。
+    // 要在录这一帧的命令以前调用，也就是这一槽的 fence 等过以后。
+    void setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::Intrinsics& intrinsics,
+                  uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light);
+
+    // 在场景通道的 rendering 里、背景之后调用；视口和裁剪要已经设成绘制矩形（Composer::draw 的 Scene）。
+    // bodyToWorld：机体系（x 前、y 左、z 上，米）到那一轮基准的变换，平移是 u；metresPerU 把米换成 u。
+    // motors 是四个电机的转速（0 到 1）。flightT 是飞行的物理时钟（秒），桨叶的转角按它积分；
+    // 时钟倒退（重新起飞）时转角归零。
+    void record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dmat4& bodyToWorld,
+                double metresPerU, const std::array<double, 4>& motors, double flightT);
+
+private:
+    struct Material {
+        O5MMaterialResource::MaterialParamsGLSL params;
+        std::array<vk::ImageView, 5> views{};   // 基色、金属度粗糙度、法线、遮蔽、自发光；空的是没有这张贴图
+        DescriptorSet set;                 // set 2：五张贴图，缺的绑默认的
+        bool doubleSided = false;
+        bool blend = false;                // alphaMode 是 BLEND：半透明，不写深度，排在最后画
+    };
+
+    struct DrawItem {
+        vk::Buffer vertices = nullptr;
+        vk::Buffer indices = nullptr;
+        uint32_t firstIndex = 0;
+        uint32_t indexCount = 0;
+        glm::mat4 model{ 1.0f };           // 模型的坐标（米）→ 机体
+        uint32_t material = 0;
+        float opacity = 1.0f;              // 不透明度乘在材质的 alpha 上（桨盘）
+    };
+
+    // 管线的四种：单面/双面 × 不透明/半透明
+    enum class Variant : uint32_t { kSingle, kDouble, kBlendSingle, kBlendDouble, kCount };
+    static uint32_t variantOf(const Material& material);
+
+    uint32_t addModelMaterial(const O5MResourceHandle<O5MMaterialResource>& source);
+    uint32_t addFlatMaterial(const glm::vec4& albedo, float metallic, float roughness, const glm::vec4& emissive,
+                             bool doubleSided, bool blend);
+    void buildPropGeometry(double armDistance, double radius);
+    void finalizeMaterials(void);
+
+    O5MDevice& m_device;
+    O5MShaderResource m_vs;
+    O5MShaderResource m_fs;
+    O5MDescriptorAllocator m_descriptors;
+    DescriptorSetLayoutHandle m_frameLayout = 0;
+    DescriptorSetLayoutHandle m_materialsLayout = 0;
+    DescriptorSetLayoutHandle m_texturesLayout = 0;
+    vk::raii::Sampler m_sampler = nullptr;
+
+    // 模型和它的资源。先于下面用它们的描述符集析构
+    O5MModelAsset m_asset;
+    std::vector<DrawItem> m_model;         // 不透明的排在前面，半透明的在后面
+    std::vector<Material> m_materials;
+    drone::ModelInfo m_info;
+
+    // 每帧槽一份的相机和灯光
+    std::vector<std::pair<vk::raii::Buffer, vk::raii::DeviceMemory>> m_frameBuffers;
+    std::vector<DescriptorSet> m_frameSets;
+    // 材质的表，写一次
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> m_materialsBuffer = { nullptr, nullptr };
+    DescriptorSet m_materialsSet;
+    // 缺贴图时用的 1x1：白（sRGB）、白（线性）、平的法线（线性）
+    std::array<std::pair<vk::raii::Image, vk::raii::DeviceMemory>, 3> m_defaultImages{
+        { { nullptr, nullptr }, { nullptr, nullptr }, { nullptr, nullptr } },
+    };
+    std::array<vk::raii::ImageView, 3> m_defaultViews{ nullptr, nullptr, nullptr };
+
+    std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)> m_pipelines;
+
+    // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角
+    bool m_props = false;
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> m_propVertices = { nullptr, nullptr };
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> m_propIndices = { nullptr, nullptr };
+    uint32_t m_bladeIndexCount = 0;
+    uint32_t m_bladeFirst = 0;
+    uint32_t m_discIndexCount = 0;
+    uint32_t m_discFirst = 0;
+    uint32_t m_bladeMaterial = 0;
+    uint32_t m_discMaterial = 0;
+    std::array<glm::dvec3, 4> m_motorPositions{};   // 机体系，米
+    std::array<double, 4> m_propAngle{};            // 弧度
+    double m_lastFlightT = 0.0;
+    bool m_flightStarted = false;
+};

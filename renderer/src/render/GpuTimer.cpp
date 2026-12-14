@@ -32,14 +32,27 @@ std::optional<double> GpuTimer::Times::warpMs(void) const {
         ? since(Mark::kUploadEnd, Mark::kWarpEnd) : since(Mark::kFrameStart, Mark::kWarpEnd);
 }
 
-std::optional<double> GpuTimer::Times::compositeMs(void) const {
-    // 合成从它前面最近的那个标记起算：重投影之后，没有就是上传之后，再没有就是帧的开头
+// 场景通道和合成通道前面最近的那个标记：重投影之后，没有就是上传之后，再没有就是帧的开头
+GpuTimer::Mark GpuTimer::Times::afterWarp(void) const {
     Mark from = Mark::kFrameStart;
     if (ns[static_cast<size_t>(Mark::kUploadEnd)].has_value()) {
         from = Mark::kUploadEnd;
     }
     if (ns[static_cast<size_t>(Mark::kWarpEnd)].has_value()) {
         from = Mark::kWarpEnd;
+    }
+    return from;
+}
+
+std::optional<double> GpuTimer::Times::sceneMs(void) const {
+    return since(afterWarp(), Mark::kSceneEnd);
+}
+
+std::optional<double> GpuTimer::Times::compositeMs(void) const {
+    // 合成从它前面最近的那个标记起算：场景通道之后，没有就是重投影之后、上传之后、帧的开头
+    Mark from = afterWarp();
+    if (ns[static_cast<size_t>(Mark::kSceneEnd)].has_value()) {
+        from = Mark::kSceneEnd;
     }
     return since(from, Mark::kFrameEnd);
 }

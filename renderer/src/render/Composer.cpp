@@ -97,11 +97,14 @@ struct WarpPush {
 };
 static_assert(sizeof(WarpPush) == 96);
 
+// 带着深度附件的 rendering 里绑的管线都要按深度格式建，场景通道画背景的这一条也是（深度测试和写入关着）
 O5MPipelineSpec makePipelineSpec(vk::Format targetFormat, vk::DescriptorSetLayout textureLayout,
-                                 const std::vector<vk::PushConstantRange>& pushConstants) {
+                                 const std::vector<vk::PushConstantRange>& pushConstants,
+                                 std::optional<vk::Format> depthFormat = std::nullopt) {
     O5MPipelineSpec spec;
     spec.colorFormats = { targetFormat };
     spec.colorBlends = { ColorBlend::Off };
+    spec.depthStencilFormat = depthFormat;
     spec.setLayouts = { textureLayout };
     spec.pushConstants = pushConstants;
     return spec;
@@ -126,7 +129,8 @@ Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSet
       m_warpFs("penelopeia_warp.frag", vk::ShaderStageFlagBits::eFragment, device),
       m_pipeline(device, makePipelineSpec(targetFormat, textureLayout, {})),
       m_warpPipeline(device, makePipelineSpec(WarpTarget::kFormat, textureLayout,
-          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) })) {
+          { vk::PushConstantRange(vk::ShaderStageFlagBits::eFragment, 0, sizeof(WarpPush)) })),
+      m_scenePipeline(device, makePipelineSpec(SceneTarget::kColorFormat, textureLayout, {}, SceneTarget::kDepthFormat)) {
     m_vs.setData(const_cast<char*>(kFullscreenVert), std::strlen(kFullscreenVert) + 1);
     m_fs.setData(const_cast<char*>(kFullscreenFrag), std::strlen(kFullscreenFrag) + 1);
     m_warpFs.setData(const_cast<char*>(kWarpFrag), std::strlen(kWarpFrag) + 1);
@@ -134,8 +138,9 @@ Composer::Composer(O5MDevice& device, vk::Format targetFormat, vk::DescriptorSet
     m_fs.load();
     m_warpFs.load();
     m_pipeline.createPipeline(m_vs.getShaderModule(), m_fs.getShaderModule());
-    // 顶点着色器是同一个全屏三角形
+    // 顶点着色器是同一个全屏三角形；场景通道画背景的片元着色器和合成通道的是同一个
     m_warpPipeline.createPipeline(m_vs.getShaderModule(), m_warpFs.getShaderModule());
+    m_scenePipeline.createPipeline(m_vs.getShaderModule(), m_fs.getShaderModule());
 }
 
 vk::Rect2D Composer::fitRect(vk::Extent2D source, vk::Extent2D target) {
@@ -164,9 +169,14 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                     const Target& target, const Overlay& overlay,
                     vk::raii::CommandBuffer& command, vk::raii::Fence* fence,
                     vk::raii::Semaphore* waitSemaphore, vk::raii::Semaphore* signalSemaphore,
-                    const Readback* readback, const Timing* timing, const Warp* warp) {
+                    const Readback* readback, const Timing* timing, const Warp* warp, const Scene* sceneSpec) {
     if (target.format != m_targetFormat) {
         throw std::runtime_error("Composer::draw：目标图像的格式和管线不一致");
+    }
+    // 这一拍有画面、调用方给了场景才走场景通道；没有画面时合成通道只清屏、画叠层
+    const bool scene = sceneSpec != nullptr && sceneSpec->targets != nullptr && slot.has_value();
+    if (scene && sceneSpec->targets->extent() != target.extent) {
+        throw std::runtime_error("Composer::draw：场景图要和目标图一样大");
     }
     if (readback != nullptr && target.present) {
         throw std::runtime_error("Composer::draw：交换链呈现和离屏读回不能同时做");
@@ -288,13 +298,67 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             });
     }
 
-    // 合成：重投影的拍画中间图，按 1:1 铺满整张目标图（黑边已经在中间图里）；其余的拍画神经纹理
-    const vk::DescriptorSet drawSet = warping ? warp->set : textureSet;
-    const vk::Rect2D blitRect = warping ? vk::Rect2D({ 0, 0 }, target.extent) : drawRect;
+    // 场景（C18）：背景画进 RGBA16F 的场景图，同一个 rendering 里接着画无人机；深度图是场景图自己的。
+    // 重投影的拍背景已经是铺满目标图的中间图，按 1:1 搬；其余的拍画神经纹理到保持宽高比的矩形里。
+    std::string sceneColorName = "sceneColor";
+    ResourceInfo sceneColorInfo(sceneColorName, target.extent, SceneTarget::kColorFormat, ResourceSource::Imported);
+    std::string sceneDepthName = "sceneDepth";
+    ResourceInfo sceneDepthInfo(sceneDepthName, target.extent, SceneTarget::kDepthFormat, ResourceSource::Imported);
+    vk::DescriptorSet drawSet = warping ? warp->set : textureSet;
+    vk::Rect2D blitRect = warping ? vk::Rect2D({ 0, 0 }, target.extent) : drawRect;
+    if (scene) {
+        const SceneTarget::Slot s = sceneSpec->targets->slot(sceneSpec->frameSlot);
+        graph.importTexture(sceneColorName, s.color, s.colorView, SceneTarget::kColorFormat, s.extent,
+                            vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+                            vk::ImageLayout::eUndefined);
+        graph.importTexture(sceneDepthName, s.depth, s.depthView, SceneTarget::kDepthFormat, s.extent,
+                            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageLayout::eUndefined);
+        graph.addGraphicPass("scene",
+            [&frameInfo, &warpedInfo, &sceneColorInfo, &sceneDepthInfo, hasFrame = slot.has_value(), warping](O5MPassBuilder& b) {
+                if (warping) {
+                    b.read(warpedInfo, TexRead::Sampled);
+                } else if (hasFrame) {
+                    b.read(frameInfo, TexRead::Sampled);
+                }
+                b.write(sceneColorInfo, TexWrite::ColorStore);
+                b.write(sceneDepthInfo, TexWrite::Depth);
+            },
+            [this, &sceneColorInfo, &sceneDepthInfo, extent = target.extent, drawRect, blitRect, source = drawSet,
+             record = sceneSpec->record, uploading, warping, beginFrame, mark](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+                if (!uploading && !warping) {
+                    // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
+                    beginFrame(cmd);
+                }
+                O5MPipeline::begin(cmd, O5MBeginInfo{
+                    .colorViews = { ctx.getImageView(sceneColorInfo.handle) },
+                    .depthView = ctx.getImageView(sceneDepthInfo.handle),
+                    .extent = extent,
+                    .colorClear = vk::ClearColorValue(std::array<float, 4>{ 0.0f, 0.0f, 0.0f, 1.0f }),
+                });
+                setRect(cmd, blitRect);
+                m_scenePipeline.bindPipeline(cmd);
+                m_scenePipeline.bindDescriptorSet(cmd, source);
+                cmd.draw(3, 1, 0, 0);
+                if (record) {
+                    // 无人机的视口是绘制矩形，像素单位是目标图的
+                    setRect(cmd, drawRect);
+                    record(cmd);
+                }
+                O5MPipeline::end(cmd);
+                mark(cmd, GpuTimer::Mark::kSceneEnd);
+            });
+        // 合成通道画场景图，按 1:1 铺满整张目标图（黑边已经在场景图里）
+        drawSet = s.set;
+        blitRect = vk::Rect2D({ 0, 0 }, target.extent);
+    }
+
+    // 合成：场景的拍画场景图；重投影的拍画中间图；都按 1:1 铺满整张目标图。其余的拍画神经纹理
     graph.addGraphicPass("composite",
-        [&targetInfo, &frameInfo, &warpedInfo, hasFrame = slot.has_value(), warping,
+        [&targetInfo, &frameInfo, &warpedInfo, &sceneColorInfo, hasFrame = slot.has_value(), warping, scene,
          present = target.present](O5MPassBuilder& b) {
-            if (warping) {
+            if (scene) {
+                b.read(sceneColorInfo, TexRead::Sampled);
+            } else if (warping) {
                 b.read(warpedInfo, TexRead::Sampled);
             } else if (hasFrame) {
                 b.read(frameInfo, TexRead::Sampled);
@@ -302,10 +366,10 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
             b.write(targetInfo, present ? TexWrite::Present : TexWrite::ColorStore);
         },
         [this, &targetInfo, targetExtent = target.extent, blitRect, clear, drawSet, &overlay,
-         uploading, warping, beginFrame, mark]
+         uploading, warping, scene, beginFrame, mark]
         (O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
-            if (!uploading && !warping) {
-                // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
+            if (!uploading && !warping && !scene) {
+                // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd、kWarpEnd 和 kSceneEnd
                 beginFrame(cmd);
             }
             O5MPipeline::begin(cmd, O5MBeginInfo{

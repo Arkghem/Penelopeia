@@ -152,6 +152,17 @@ target_include_directories(penelopeia_flight PUBLIC src)
 target_link_libraries(penelopeia_flight PUBLIC glm::glm penelopeia_net)     # 输入用 wire::keys 的位
 target_compile_options(penelopeia_flight PRIVATE -Wall -Wextra)
 
+# 无人机的网格管线（C18）：场景图（RGBA16F 加深度）、glTF 的模型、Cook-Torrance 的管线、桨叶和桨盘。
+# 投影和重投影是同一条针孔（penelopeia_camera），网格和贴图来自 o-5M 的资源层（o5m_core）。要显卡。
+add_library(penelopeia_drone STATIC
+    src/render/DepthTarget.cpp
+    src/render/SceneTarget.cpp
+    src/render/Drone.cpp
+)
+target_include_directories(penelopeia_drone PUBLIC src)
+target_link_libraries(penelopeia_drone PUBLIC o5m_core penelopeia_camera)
+target_compile_options(penelopeia_drone PRIVATE -Wall -Wextra)
+
 add_executable(penelopeia_renderer
     src/main.cpp
     src/Args.cpp
@@ -168,7 +179,7 @@ add_executable(penelopeia_renderer
 target_include_directories(penelopeia_renderer PRIVATE src)
 # penelopeia_video 自己带着 penelopeia_net；stb 来自 o-5M（o5m_core 里已编入 stb_image_write 实现）
 target_link_libraries(penelopeia_renderer PRIVATE o5m_core stb imgui glfw penelopeia_video penelopeia_camera
-    penelopeia_flight)
+    penelopeia_flight penelopeia_drone)
 target_compile_options(penelopeia_renderer PRIVATE -Wall -Wextra)
 target_compile_definitions(penelopeia_renderer PRIVATE PENELOPEIA_BUILD="${PENELOPEIA_BUILD}")
 
@@ -216,7 +227,8 @@ add_executable(penelopeia_gpu_timer_test
     src/video/TextureRing.cpp
 )
 target_include_directories(penelopeia_gpu_timer_test PRIVATE src)
-target_link_libraries(penelopeia_gpu_timer_test PRIVATE o5m_core stb penelopeia_video)
+# Composer 的场景通道要用到场景图（penelopeia_drone）
+target_link_libraries(penelopeia_gpu_timer_test PRIVATE o5m_core stb penelopeia_video penelopeia_drone)
 target_compile_options(penelopeia_gpu_timer_test PRIVATE -Wall -Wextra)
 
 enable_testing()
@@ -251,7 +263,7 @@ add_executable(penelopeia_warp_test
     src/video/TextureRing.cpp
 )
 target_include_directories(penelopeia_warp_test PRIVATE src)
-target_link_libraries(penelopeia_warp_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera)
+target_link_libraries(penelopeia_warp_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera penelopeia_drone)
 target_compile_options(penelopeia_warp_test PRIVATE -Wall -Wextra)
 add_test(NAME warp COMMAND penelopeia_warp_test)
 
@@ -265,6 +277,21 @@ add_test(NAME beatdump COMMAND penelopeia_beatdump_test)
 add_test(NAME dump_beats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_dump_beats.py)
 # 飞行（C17）端到端：渲染器离屏对着假桥接按脚本飞，核 --fly 隐含 --poses、相机的包线、重新起飞和 CSV 的列。要显卡
 add_test(NAME flight_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_flight_play.py)
+# 无人机的网格管线（C18）：轮廓对解析的投影、近挡远、棋盘格贴图、对 CPU 的 Cook-Torrance、背景的颜色不变、桨叶和桨盘。
+# 模型是测试自己拼的 GLB，不依赖外面的资产。走真的 Composer::draw，离屏，要显卡
+add_executable(penelopeia_drone_test
+    test/drone_test.cpp
+    src/render/Composer.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_drone_test PRIVATE src)
+target_link_libraries(penelopeia_drone_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera penelopeia_flight
+    penelopeia_drone)
+target_compile_options(penelopeia_drone_test PRIVATE -Wall -Wextra)
+add_test(NAME drone COMMAND penelopeia_drone_test)
 set_tests_properties(dump_beats PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 120)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。
