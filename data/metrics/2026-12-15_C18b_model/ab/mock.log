@@ -1,0 +1,20 @@
+05:21:11 mock bridge listening on 127.0.0.1:9018  (832x464 @ 16 fps, 16 frames/chunk, raw, gen 1000 ms, jitter 0 ms)
+05:21:11 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
+05:21:13 client ('127.0.0.1', 56213) connected (1 connected)
+05:21:27 client ('127.0.0.1', 56213) disconnected
+05:21:29 client ('127.0.0.1', 56222) connected (1 connected)
+05:21:43 client ('127.0.0.1', 56222) disconnected
+05:21:45 client ('127.0.0.1', 56226) connected (1 connected)
+05:22:00 client ('127.0.0.1', 56226) disconnected
+05:22:02 client ('127.0.0.1', 56227) connected (1 connected)
+05:22:16 client ('127.0.0.1', 56227) disconnected
+05:22:18 client ('127.0.0.1', 56231) connected (1 connected)
+05:22:33 client ('127.0.0.1', 56231) disconnected
+05:22:35 client ('127.0.0.1', 56233) connected (1 connected)
+05:22:49 client ('127.0.0.1', 56233) disconnected
+05:22:51 client ('127.0.0.1', 56242) connected (1 connected)
+05:23:06 client ('127.0.0.1', 56242) disconnected
+05:23:08 client ('127.0.0.1', 56335) connected (1 connected)
+05:23:22 client ('127.0.0.1', 56335) disconnected
+05:23:24 client ('127.0.0.1', 56341) connected (1 connected)
+05:23:39 client ('127.0.0.1', 56341) disconnected

@@ -1,0 +1,10 @@
+# mock/test_drone_asset.py（assets/drone/prepare.py），2026-12-15 05:25
+test_refuses (mock.test_drone_asset.PrepareTests.test_refuses) ... ok
+test_removes_the_stand (mock.test_drone_asset.PrepareTests.test_removes_the_stand) ... ok
+test_without_a_stand_it_only_renumbers (mock.test_drone_asset.PrepareTests.test_without_a_stand_it_only_renumbers)
+A file that already has no stand comes out with the same nodes, meshes and binary (the material nothing used ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.198s
+
+OK

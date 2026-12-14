@@ -1,0 +1,11 @@
+# mock/test_flight_play.py 的 test_drone 和 test_model_props，2026-12-15 05:25，构建 f38a8c8
+# MoltenVK
+test_drone (mock.test_flight_play.FlyTests.test_drone) ... Executing <Task finished name='Task-2' coro=<FlyTests.test_drone() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:461> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.147 seconds
+ok
+test_model_props (mock.test_flight_play.FlyTests.test_model_props)
+模型自己的桨（C18b）：名字像桨、网格以它的原点为毂的节点是枢轴，桨跟着对到的电机转；--no-model-props 回到自己画 ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 7.503s
+
+OK

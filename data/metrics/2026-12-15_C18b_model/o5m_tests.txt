@@ -1,0 +1,20 @@
+# o-5M 自己的回归测试（ctest --test-dir third_party/o-5M/build），2026-12-15 05:25，构建 f38a8c8
+Test project /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/third_party/o-5M/build
+    Start 1: resmgr_cycle
+1/7 Test #1: resmgr_cycle .....................   Passed    0.00 sec
+    Start 2: rendergraph
+2/7 Test #2: rendergraph ......................   Passed    0.09 sec
+    Start 3: rhi_verify
+3/7 Test #3: rhi_verify .......................   Passed    0.14 sec
+    Start 4: tex_verify
+4/7 Test #4: tex_verify .......................   Passed    0.14 sec
+    Start 5: mesh_verify
+5/7 Test #5: mesh_verify ......................   Passed    0.10 sec
+    Start 6: instance_verify
+6/7 Test #6: instance_verify ..................   Passed    0.09 sec
+    Start 7: blend_verify
+7/7 Test #7: blend_verify .....................   Passed    0.14 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   0.70 sec

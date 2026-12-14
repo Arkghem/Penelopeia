@@ -1,0 +1,20 @@
+Tue Dec 15 05:21:07 CST 2026
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	37%; discharging; 1:30 remaining present: true
+ 5:21  up 54 days,  8:40, 3 users, load averages: 4.56 4.43 4.64
+渲染器的构建：f38a8c8
+模型的文件：25511432 字节，sha256 2e019cf31914c785b4fe4d01b701cc27116c5ceda182bd50a6c421167d48afb2
+最近的睡眠：
+2026-12-14 19:15:42 +0800 DarkWake            	DarkWake from Deep Idle [CDNP] : due to smc.sysState.Wake(0x70070000) wifibt SMC.OutboxNotEmpty centauri-alpha E_TKO_NO_RESPONSE ARPT/ Using BATT (Charge:60%) 45 secs   
+2026-12-14 19:16:27 +0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:60%) 415 secs  
+2026-12-15 02:35:10 +0800 Sleep               	Entering Sleep state due to 'Low Power Sleep':TCPKeepAlive=inactive Using Batt (Charge:1%) 2165 secs 
+最占 CPU 的八个进程（两次采样，取第二次）：
+PID    %CPU COMMAND         
+167    50.3 WindowServer    
+42064  26.2 Google Chrome He
+1109   20.4 BaiduIM         
+42057  20.2 Google Chrome He
+38144  17.7 Browser Helper (
+29862  14.2 Browser Helper (
+0      9.7  kernel_task     
+536    5.7  WallpaperAerials
