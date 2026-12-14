@@ -426,7 +426,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                 "--fly", "--no-wind", "--drone", str(glb), "--sun", "0.3,-0.4,-0.5,3", "--light-tau", "0.25",
                 "--until-frame", "3", cap=30.0)
             self.assertEqual(code, 0, out)
-            self.assertIn("太阳手动给（--sun），环境光仍然解算", out)
+            self.assertIn("方向光的方向手动给（--sun），环境光仍然解算", out)
             self.assertIn("平滑的时间常数 0.25 秒", out)
             self.assertEqual(files["client_session.csv"][0]["light_source"], "image+sun")
             self.assertTrue(self.seenLight(files["client_frames.csv"])["full"], "三个神经帧里有一拍带着解算的光")

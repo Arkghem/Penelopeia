@@ -54,7 +54,8 @@ struct HudData {
 
     // 无人机的光照（C19，light/ImageLight）：开着无人机、从画面解算时有。飞行 OSD 里印三行
     bool hasLight = false;
-    bool lightManualSun = false;     // --sun：太阳是手动的
+    bool lightManualSun = false;     // --sun：太阳的方向是手动的
+    bool lightSunDefault = false;    // 方向光是默认的方向（画面里没有集中的亮斑）
     double lightEnvLum = 0.0;
     double lightEnv1Lum = 0.0;
     double lightSunLum = 0.0;

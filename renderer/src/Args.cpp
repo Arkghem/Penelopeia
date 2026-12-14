@@ -73,8 +73,8 @@ const char* kUsage =
     "  --drone-up y|z       模型的竖直轴：y（glTF 的规定，默认）或 z（按 Blender 的坐标导出、没换的）\n"
     "  --no-props           不自己画桨叶和桨盘（默认按飞行的参数画四个，跟着电机的转速转）\n"
     "  --no-image-light    无人机的灯光用固定的占位光（对照）。默认从上屏的神经帧里解算：环境光是一阶球谐，太阳是亮斑的质心\n"
-    "  --sun x,y,z,强度    手动给太阳：基准里指向太阳的方向（x 右、y 下、z 前）和辐亮度（白的），环境光仍然从画面解算。\n"
-    "                      例：--sun -0.5,0.5,-0.7,2.0\n"
+    "  --sun x,y,z,强度    手动给太阳：基准里指向太阳的方向（x 右、y 下、z 前），强度可以不给（跟着画面的亮度）；环境光仍然从画面解算。\n"
+    "                      强度给 0 是关掉方向光。例：--sun -0.5,-0.55,-0.67,2.4\n"
     "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
     "  --help               这段说明\n"
     "\n"
@@ -312,6 +312,7 @@ Args parseArgs(int argc, char** argv) {
             args.sunZ = n[2];
             if (count == 3) {
                 args.sunStrength = n[3];
+                args.hasSunStrength = true;
                 if (!(args.sunStrength >= 0.0)) {
                     bad("sun", "强度不能是负的");
                 }

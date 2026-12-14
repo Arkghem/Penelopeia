@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <stdexcept>
 
 namespace light {
 
@@ -28,47 +27,6 @@ const std::array<double, 256>& linearTable() {
 double smoothstep(double low, double high, double x) {
     const double t = std::clamp((x - low) / std::max(high - low, 1e-9), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
-}
-
-// 解 4×4 的线性方程组 A x = b（A 对称正定），带列主元的高斯消去
-std::array<double, 4> solve4(std::array<std::array<double, 4>, 4> a, std::array<double, 4> b) {
-    for (int col = 0; col < 4; ++col) {
-        int pivot = col;
-        for (int row = col + 1; row < 4; ++row) {
-            if (std::abs(a[static_cast<size_t>(row)][static_cast<size_t>(col)]) >
-                std::abs(a[static_cast<size_t>(pivot)][static_cast<size_t>(col)])) {
-                pivot = row;
-            }
-        }
-        if (std::abs(a[static_cast<size_t>(pivot)][static_cast<size_t>(col)]) < 1e-18) {
-            throw std::runtime_error("light::estimate：法方程是奇异的");
-        }
-        if (pivot != col) {
-            std::swap(a[static_cast<size_t>(pivot)], a[static_cast<size_t>(col)]);
-            std::swap(b[static_cast<size_t>(pivot)], b[static_cast<size_t>(col)]);
-        }
-        for (int row = col + 1; row < 4; ++row) {
-            const double factor = a[static_cast<size_t>(row)][static_cast<size_t>(col)] /
-                                  a[static_cast<size_t>(col)][static_cast<size_t>(col)];
-            if (factor == 0.0) {
-                continue;
-            }
-            for (int c = col; c < 4; ++c) {
-                a[static_cast<size_t>(row)][static_cast<size_t>(c)] -=
-                    factor * a[static_cast<size_t>(col)][static_cast<size_t>(c)];
-            }
-            b[static_cast<size_t>(row)] -= factor * b[static_cast<size_t>(col)];
-        }
-    }
-    std::array<double, 4> x{};
-    for (int row = 3; row >= 0; --row) {
-        double sum = b[static_cast<size_t>(row)];
-        for (int c = row + 1; c < 4; ++c) {
-            sum -= a[static_cast<size_t>(row)][static_cast<size_t>(c)] * x[static_cast<size_t>(c)];
-        }
-        x[static_cast<size_t>(row)] = sum / a[static_cast<size_t>(row)][static_cast<size_t>(row)];
-    }
-    return x;
 }
 
 } // namespace
@@ -95,10 +53,13 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
     const double pixelOmega =
         static_cast<double>(step) * static_cast<double>(step) / (k.fx * k.fy);
 
-    // ---- 第一遍：累加。V0 = ∫ dω，M = ∫ d dω，Q = ∫ d dᵀ dω；S0 = ∫ L dω，S1 = ∫ L d dω（三个通道）。
-    // 存成 4×4 的 A = [[V0, M],[Mᵀ, Q]] 和每个通道的 [S0, S1] ----
+    // ---- 第一遍：累加。V0 = ∫ dω，M = ∫ d dω；S0 = ∫ L dω，S1 = ∫ L d dω（三个通道）。
+    // 存成 4×4 的 A = [[V0, M],[Mᵀ, Q]] 和每个通道的 [S0, S1]（Q 现在用不上，留着和独立算的积分对拍）。
+    // 地平线以上（相机坐标里 d_y < 0）的立体角和它那一片的 ∫ L dω 另外记 ----
     std::array<std::array<double, 4>, 4> a{};
     std::array<std::array<double, 4>, 3> s{};      // [通道][S0, Sx, Sy, Sz]
+    double upOmega = 0.0;
+    std::array<double, 3> upS{};                   // [通道]
     std::vector<float> scratch;
     scratch.reserve(static_cast<size_t>(((w + step - 1) / step) * ((h + step - 1) / step)) * 8);
 
@@ -130,6 +91,12 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
                     s[static_cast<size_t>(ch)][1 + i] += c[ch] * dCam[i] * omega;
                 }
             }
+            if (dCam.y < 0.0) {
+                upOmega += omega;
+                for (int ch = 0; ch < 3; ++ch) {
+                    upS[static_cast<size_t>(ch)] += c[ch] * omega;
+                }
+            }
             // 第二遍（太阳）要用：方向、线性的色、立体角元
             scratch.push_back(static_cast<float>(d.x));
             scratch.push_back(static_cast<float>(d.y));
@@ -142,40 +109,44 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
         }
     }
 
-    // ---- 各向同性的项是平均的辐亮度。一阶项是减掉平均以后亮度随方向的斜率：Q·b = ∫ (L − m) d dω ----
-    // 不把常数和斜率放在一起拟合：视场里 d_z 总在 0.74 到 1 之间，常数那一列和 d_z 那一列几乎成正比，解出来的常数
-    // 和 b_z 各自都没有意义（12 月 14 日写测试时看到：阴天的亮带解出常数 0.95，数据的平均只有 0.2）。
-    const double share = 1.0 / (4.0 * kPi / 3.0);     // 沿每个轴看到的份额 = Q_ii ÷ (4π/3)
+    // ---- 各向同性的项和一阶项 ----
+    // 左右、前后：一阶的矩除以 2π，a = ∫ (L − m) d dω 只算视场里的，没看到的按平均的辐亮度 m 补上（补的对矩没有贡献）。
+    // 竖直：地平线上下两半各当成均匀的半球，env0 = (L上 + L下)/2，一阶项 = (L上 − L下)/2；有一半几乎看不到时退回矩。
+    // 每个分量夹到 ±env0，模型不落到 0 以下。
+    // （12 月 14 日起先是解 Q·b = S1 − m·M 再乘上 Q_ii ÷ (4π/3)，常数和斜率也试着放在一起拟合过：视场里 d_z 总在
+    // 0.74 到 1 之间，常数那一列和 d_z 那一列几乎成正比，解出来的常数没有意义。现在不解方程了。）
     glm::dmat3 env1Cam(0.0);                           // 列是相机坐标里的轴，行是颜色通道
+    const double total = std::max(a[0][0], 1e-18);
+    const bool split = upOmega >= config.minZoneShare * total && (total - upOmega) >= config.minZoneShare * total;
     for (int ch = 0; ch < 3; ++ch) {
-        const double mean = std::max(s[static_cast<size_t>(ch)][0] / std::max(a[0][0], 1e-18), 0.0);
-        e.env0[ch] = mean;
-        // 方程组补成 4×4：第一行是平凡的 1·x0 = 0，后三行是 Q·b = S1 − m·M
-        std::array<std::array<double, 4>, 4> system{};
-        std::array<double, 4> rhs{};
-        system[0][0] = 1.0;
-        for (int i = 0; i < 3; ++i) {
-            rhs[static_cast<size_t>(1 + i)] = s[static_cast<size_t>(ch)][1 + i] - mean * a[0][1 + i];
-            for (int j = 0; j < 3; ++j) {
-                system[static_cast<size_t>(1 + i)][static_cast<size_t>(1 + j)] = a[static_cast<size_t>(1 + i)][static_cast<size_t>(1 + j)];
-            }
+        const double mean = std::max(s[static_cast<size_t>(ch)][0] / total, 0.0);
+        double m = mean;
+        if (split) {
+            const double up = std::max(upS[static_cast<size_t>(ch)] / upOmega, 0.0);
+            const double down = std::max((s[static_cast<size_t>(ch)][0] - upS[static_cast<size_t>(ch)]) / (total - upOmega), 0.0);
+            m = (up + down) / 2.0;
+            // y 向下：法线朝上是 n_y = −1，要它得 L上，斜率就是 (L下 − L上)/2
+            env1Cam[1][ch] = std::clamp((down - up) / 2.0, -m, m);
+        } else {
+            env1Cam[1][ch] = std::clamp((s[static_cast<size_t>(ch)][2] - mean * a[0][2]) / (2.0 * kPi), -m, m);
         }
-        const std::array<double, 4> fit = solve4(system, rhs);
-        for (int i = 0; i < 3; ++i) {
-            // 没看到的部分不过意外推：乘上份额；模型的 m + b·ω 在看到的范围里不落到 0 以下：|b_i| 不超过 m
-            const double shrunk = fit[static_cast<size_t>(1 + i)] * a[static_cast<size_t>(1 + i)][static_cast<size_t>(1 + i)] * share;
-            env1Cam[static_cast<size_t>(i)][ch] = std::clamp(shrunk, -mean, mean);
+        e.env0[ch] = m;
+        for (const int i : { 0, 2 }) {
+            const double moment = s[static_cast<size_t>(ch)][1 + i] - mean * a[0][1 + i];
+            env1Cam[static_cast<size_t>(i)][ch] = std::clamp(moment / (2.0 * kPi), -m, m);
         }
     }
     // 换到基准里：法线 n_基 = R·n_相机，env1_基·n_基 = env1_相机·n_相机，所以 env1_基 = env1_相机·Rᵀ
     e.env1 = env1Cam * glm::transpose(frameToBase);
     e.meanLum = luminance(e.env0);
 
-    // ---- 第二遍：太阳是亮斑的质心 ----
+    // ---- 第二遍：亮斑的质心 ----
+    double spotStrength = 0.0;
+    glm::dvec3 centroid(0.0);
     if (e.meanLum >= config.minMeanLum) {
         const double threshold = config.sunKnee * e.meanLum;
         double weight = 0.0, weightedLum = 0.0;
-        glm::dvec3 centroid(0.0), colour(0.0);
+        glm::dvec3 colour(0.0);
         for (size_t i = 0; i + 7 < scratch.size(); i += 8) {
             const glm::dvec3 d(scratch[i], scratch[i + 1], scratch[i + 2]);
             const glm::dvec3 c(scratch[i + 3], scratch[i + 4], scratch[i + 5]);
@@ -194,8 +165,7 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
         if (weight > 0.0) {
             centroid /= weight;
             e.sunColour = colour / weight;
-            e.hasSun = true;
-            e.sunCentroid = centroid;
+            e.hasSpot = true;
             // 集中度看亮斑在方向上铺得多开：质心周围 1 − cos 的加权平均，一个点是 0。不用质心的模长：视场只有
             // 90° × 60°，里面的方向都挤在一个锥里，质心的模长再小也到不了 0.7 以下，分不出点光源和铺开的亮带
             const glm::dvec3 axis = glm::normalize(centroid);
@@ -210,12 +180,35 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
             }
             spread /= weight;
             e.concentration = 1.0 - std::clamp(spread / config.spreadRef, 0.0, 1.0);
-            // 强度跟着整幅的亮度走（曝光一致），跟着亮斑比整幅亮出多少走，再过集中度的门
+            // 强度跟着整幅的亮度走（曝光一致），跟着亮斑比整幅亮出多少走，再过集中度的门。乘 π：这是辐照度，着色器里
+            // 对它除 π；环境光是辐照度除过 π 的
             const double contrast = std::max(weightedLum / weight / e.meanLum - 1.0, 0.0);
-            e.sunStrength = e.meanLum * config.contrastGain * contrast *
-                            smoothstep(config.concLow, config.concHigh, e.concentration);
+            spotStrength = kPi * e.meanLum * config.contrastGain * contrast *
+                           smoothstep(config.concLow, config.concHigh, e.concentration);
         }
     }
+
+    // ---- 方向光：集中的亮斑，没有就退到默认的方向（强度跟着整幅的亮度）；--sun 手动给 ----
+    if (spotStrength > 0.0) {
+        e.sunCentroid = centroid * spotStrength;
+        e.sunStrength = spotStrength;
+    } else if (config.fallbackContrast > 0.0 && e.meanLum >= config.minMeanLum) {
+        e.sunStrength = kPi * e.meanLum * config.contrastGain * config.fallbackContrast;
+        e.sunCentroid = glm::normalize(config.fallbackDirection) * e.sunStrength;
+        e.sunColour = glm::dvec3(1.0);
+    }
+    if (config.manualDirection) {
+        e.sunCentroid = glm::normalize(config.manualSunDirection) * e.sunStrength;
+    }
+    if (config.manualStrength) {
+        // 强度换了，方向留着（还没有方向光时用手动的，没有手动的用默认的）
+        const double length = glm::length(e.sunCentroid);
+        const glm::dvec3 dir = length > 1e-9 ? e.sunCentroid / length
+            : glm::normalize(config.manualDirection ? config.manualSunDirection : config.fallbackDirection);
+        e.sunStrength = config.manualSunStrength;
+        e.sunCentroid = dir * e.sunStrength;
+    }
+    e.hasSun = e.sunStrength > 0.0;
     e.nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
     return e;
 }
@@ -243,9 +236,12 @@ Estimate advance(const Estimate& current, const Estimate& raw, double dt, const 
         e.sunStrength = raw.sunStrength;
         e.meanLum = raw.meanLum;
     }
-    e.sunColour = raw.hasSun ? raw.sunColour : current.sunColour;     // 没有亮斑时留着上一回的颜色
+    if (raw.hasSun) {
+        e.sunColour = raw.sunColour;
+    }
     e.concentration = raw.concentration;
     e.hasSun = raw.hasSun;
+    e.hasSpot = raw.hasSpot;
     e.nanoseconds = raw.nanoseconds;
     return e;
 }
@@ -324,17 +320,13 @@ void Worker::run() {
             task = std::move(m_queue.front());
             m_queue.pop_front();
         }
-        try {
-            // 换了基准：估计从这一张重新开始
-            if (!started || task.generation != generation) {
-                estimator.reset();
-                started = true;
-                generation = task.generation;
-            }
-            estimator.push(task.rgba.data(), task.w, task.h, task.k, task.frameToBase, task.atNs);
-        } catch (const std::exception&) {
-            // 法方程是奇异的（画面不是正常的帧）：留着上一回的估计
+        // 换了基准：估计从这一张重新开始
+        if (!started || task.generation != generation) {
+            estimator.reset();
+            started = true;
+            generation = task.generation;
         }
+        estimator.push(task.rgba.data(), task.w, task.h, task.k, task.frameToBase, task.atNs);
         task.rgba.clear();
         task.rgba.shrink_to_fit();
         const std::lock_guard lock(m_mutex);

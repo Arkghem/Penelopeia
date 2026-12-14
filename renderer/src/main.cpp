@@ -370,6 +370,7 @@ struct LiveTelemetry {
         d.hasLight = light.has_value();
         if (light.has_value()) {
             d.lightManualSun = lightManualSun;
+            d.lightSunDefault = !light->sunFromSpot;
             d.lightEnvLum = light->envLum;
             d.lightEnv1Lum = light->env1Lum;
             d.lightSunLum = light->sunLum;
@@ -435,6 +436,7 @@ std::optional<Metrics::Light> metricsLight(const std::optional<light::Estimate>&
     }
     l.sunLum = light::luminance(e->sunColour) * e->sunStrength;
     l.concentration = e->concentration;
+    l.sunFromSpot = e->hasSpot && e->concentration >= 0.35;      // 集中度的门以下方向光是默认的（light::Config::concLow）
     l.ms = static_cast<double>(e->nanoseconds) * 1e-6;
     return l;
 }
@@ -710,9 +712,14 @@ int run(const Args& args) {
     if (drone && !args.noImageLight) {
         light::Config lightConfig;
         lightConfig.tau = args.lightTau;
+        lightConfig.manualDirection = args.hasSun;
+        lightConfig.manualSunDirection = glm::dvec3(args.sunX, args.sunY, args.sunZ);
+        lightConfig.manualStrength = args.hasSunStrength;
+        lightConfig.manualSunStrength = args.sunStrength;
         imageLight = std::make_unique<light::Worker>(lightConfig);
-        printf("光照：从上屏的神经帧里解算，环境光是一阶球谐，平滑的时间常数 %.2f 秒；太阳%s\n", args.lightTau,
-               args.hasSun ? "手动给（--sun），环境光仍然解算" : "是亮斑的质心");
+        printf("光照：从上屏的神经帧里解算，环境光是一阶球谐，平滑的时间常数 %.2f 秒；方向光%s\n", args.lightTau,
+               args.hasSun ? "的方向手动给（--sun），环境光仍然解算"
+                           : "是画面里集中的亮斑，没有亮斑就用默认的方向、强度跟着画面的亮度");
     } else if (drone) {
         printf("光照：固定的占位光（--no-image-light）\n");
     }
@@ -909,11 +916,6 @@ int run(const Args& args) {
         // 它都不动。--no-image-light 是 C18 的占位光，在背景相机的坐标里定，跟着画面转
         drone::Light light = lightEstimate.has_value() ? drone::lightFrom(*lightEstimate)
                                                        : drone::defaultLight(backgroundCamera);
-        if (imageLight && args.hasSun) {
-            light.toSun = glm::normalize(glm::vec3(static_cast<float>(args.sunX), static_cast<float>(args.sunY),
-                                                   static_cast<float>(args.sunZ)));
-            light.sun = glm::vec3(static_cast<float>(args.sunStrength));
-        }
         // 内参按 832×464 给，setFrame 按绘制的区域缩放；intrinsics 已经缩到流的像素上了，不能再缩一次
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
         drone->setFrame(frameSlot, backgroundCamera, sourceIntrinsics, drawRect.extent.width, drawRect.extent.height,

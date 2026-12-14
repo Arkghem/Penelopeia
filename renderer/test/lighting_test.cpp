@@ -1,13 +1,17 @@
 // lighting_test：从画面解算光照（C19，light/ImageLight）的单元测试。不开窗口、不用 GPU。
 //
-//   1. 纯色的帧：各向同性的环境光等于这个颜色（线性），一阶项是 0，没有太阳
-//   2. 左右渐变的帧：对一个独立算的积分（全分辨率、glm::inverse 解法方程）差不到 1%，符号对
-//   3. 已知位置的一个亮斑：太阳的方向和解析的差不到 1 度，集中度高，强度大于 0；帧的位姿转了以后再量还是不到 1 度
+//   1. 纯色的帧：各向同性的环境光等于这个颜色（线性），一阶项是 0，没有方向光（第 1、2、4、5 项里都把“没有亮斑时退到
+//      默认的方向”关掉，那一件事在第 8 项）
+//   2. 左右渐变的帧：一阶项对一个独立算的积分（全分辨率、矩除以 2π）差不到 1%，符号对
+//   3. 已知位置的一个亮斑：方向和解析的差不到 1 度，集中度高，强度大于 0；帧的位姿转了以后再量还是不到 1 度
 //   4. 亮斑拿掉以后：3 个时间常数内强度降到 5% 以下，方向不变；头一张直接就是原始的估计
-//   5. 铺开的亮带（阴天）：太阳的强度是 0
+//   5. 铺开的亮带（阴天）：亮斑在，但铺开了，从它来的强度是 0
 //   6. 解算用的时间：832×464 和 1664×928（只看量级，门槛放到清单的 3 倍）
 //   7. 工作线程（light::Worker）：结果和顺序调 Estimator 的逐位相同；像素的所有权交过去；换了基准从这一张重新开始；
 //      排队里最多两张；不 drain 就析构也不挂
+//   8. 没有集中的亮斑时退到默认的方向：铺开的亮带上方向是默认的、强度跟着整幅的亮度；集中的亮斑在就用亮斑的；
+//      --sun 只给方向、给方向和强度、强度给 0；黑画面没有方向光；亮斑出现、消失的时候过渡得过去
+//   9. 上下的差：上半一种亮度、下半另一种的一张图，当成两个均匀的半球，法线朝上的面得上半的亮度、朝下的得下半的
 //
 // 清单在 docs/sessions/C19-画面解算光照.md。退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 // 带“[量]”的行是数。
@@ -97,13 +101,14 @@ void testSolidColour(void) {
     const glm::dvec3 colour(0.4, 0.25, 0.1);
     Frame frame(832, 464, colour);
     const glm::dvec3 decoded = frame.at(400, 200);             // 量化到 8 位以后的线性的值
-    const light::Config config;
+    light::Config config;
+    config.fallbackContrast = 0.0;
     const glm::dmat3 pose(1.0);
     const light::Estimate e = light::estimate(frame.rgba.data(), frame.w, frame.h, k, pose, config);
     CHECK(glm::all(glm::lessThan(glm::abs(e.env0 - decoded), glm::dvec3(1e-9))), "纯色：各向同性的环境光等于这个颜色");
     CHECK(matNorm(e.env1) < 1e-9, "纯色：一阶项是 0");
     CHECK(std::abs(e.meanLum - light::luminance(decoded)) < 1e-12, "纯色：平均亮度对");
-    CHECK(!e.hasSun && e.sunStrength == 0.0, "纯色：没有太阳");
+    CHECK(!e.hasSun && e.sunStrength == 0.0 && !e.hasSpot, "纯色：没有方向光，也没有亮斑");
 }
 
 // 2. 左右渐变，对一个独立算的积分
@@ -118,10 +123,11 @@ void testGradient(void) {
         }
     }
     const glm::dmat3 pose(1.0);
-    const light::Config config;
+    light::Config config;
+    config.fallbackContrast = 0.0;
     const light::Estimate e = light::estimate(frame.rgba.data(), w, h, k, pose, config);
 
-    // 独立的算法：全分辨率、按像素累加、glm::inverse 解法方程、同样的份额和夹取
+    // 独立的算法：全分辨率、按像素累加。各向同性的项是 S0 / V0，一阶项是矩除以 2π，同样的夹取
     glm::dmat4 a(0.0);
     glm::dvec4 s[3](glm::dvec4(0.0), glm::dvec4(0.0), glm::dvec4(0.0));
     for (uint32_t v = 0; v < h; ++v) {
@@ -147,29 +153,20 @@ void testGradient(void) {
             }
         }
     }
-    // 独立的解法：平均是 S0 / V0，斜率是 glm::inverse(Q)·(S1 − m·M)
     for (int ch = 0; ch < 3; ++ch) {
         const double a0 = std::max(s[ch][0] / a[0][0], 0.0);
-        glm::dmat4 system(0.0);
-        system[0][0] = 1.0;
-        for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 3; ++j) {
-                system[static_cast<size_t>(1 + j)][static_cast<size_t>(1 + i)] = a[static_cast<size_t>(1 + i)][static_cast<size_t>(1 + j)];
-            }
-        }
-        const glm::dvec4 fit = glm::inverse(system) * glm::dvec4(0.0, s[ch][1] - a0 * a[0][1], s[ch][2] - a0 * a[0][2],
-                                                                 s[ch][3] - a0 * a[0][3]);
         CHECK(std::abs(e.env0[ch] - a0) / a0 < 0.005, "渐变：各向同性的项对独立算的积分，0.5% 以内");
         for (int i = 0; i < 3; ++i) {
-            const double want = std::clamp(fit[1 + i] * a[1 + i][1 + i] / (4.0 * kPi / 3.0), -a0, a0);
+            const double want = std::clamp((s[ch][1 + i] - a0 * a[0][1 + i]) / (2.0 * kPi), -a0, a0);
             const double got = e.env1[static_cast<size_t>(i)][ch];
-            // 采样间隔是 3 像素，对接近 0 的分量（这里是沿 z 的 −2e-5）差到一成；所以绝对值上放宽到平均亮度的万分之一
+            // 采样间隔是 3 像素，对接近 0 的分量差到一成上下；所以绝对值上放宽到平均亮度的万分之一
             CHECK(std::abs(got - want) <= 0.01 * std::abs(want) + 1e-4 * a0,
-                  "渐变：一阶项对独立算的积分，1% 以内（接近 0 的分量看绝对值）");
+                  "渐变：一阶项（矩除以 2π）对独立算的积分，1% 以内（接近 0 的分量看绝对值）");
         }
     }
-    CHECK(e.env1[0][0] > 0.0 && std::abs(e.env1[1][0]) < 1e-9, "渐变：右边亮，沿 x 轴的斜率朝 +x（相机坐标里 x 向右），沿 y 轴的是 0");
-    CHECK(!e.hasSun, "渐变：没有亮斑");
+    // 沿 y 轴的差 1e-8 上下：上下两半采到的行数不一样（78 对 77），像素的立体角元在 x、y 上分不开，权重差一点
+    CHECK(e.env1[0][0] > 0.0 && std::abs(e.env1[1][0]) < 1e-6, "渐变：右边亮，沿 x 轴的斜率朝 +x（相机坐标里 x 向右），沿 y 轴的是 0");
+    CHECK(!e.hasSun && !e.hasSpot, "渐变：没有亮斑");
 }
 
 // 3. 亮斑
@@ -219,6 +216,7 @@ void testTemporal(void) {
     }
     light::Config config;
     config.tau = 0.5;
+    config.fallbackContrast = 0.0;      // 亮斑拿掉以后要降到 0：不退到默认的方向
     const glm::dmat3 pose(1.0);
     light::Estimator estimator(config);
     const light::Estimate& first = estimator.push(withSpot.rgba.data(), w, h, k, pose, 1000000000);
@@ -236,7 +234,7 @@ void testTemporal(void) {
     CHECK(later.sunStrength <= 0.05 * strength0, "亮斑拿掉以后 3 个时间常数内强度降到 5% 以下");
     CHECK(angleDeg(later.sunCentroid, direction) < 1e-6, "衰减的时候方向不变");
     CHECK(std::abs(later.sunStrength / strength0 - std::exp(-3.0)) < 1e-9, "衰减是指数的：e 的负 3 次方");
-    CHECK(!later.hasSun && later.concentration == 0.0, "诊断的量是最新一张的");
+    CHECK(!later.hasSun && later.concentration == 0.0 && !later.hasSpot, "诊断的量是最新一张的");
     std::printf("[量] 亮斑拿掉以后 1.5 秒：强度是原来的 %.5f（e 的负 3 次方是 %.5f）\n", later.sunStrength / strength0,
                 std::exp(-3.0));
 }
@@ -251,11 +249,12 @@ void testOvercast(void) {
             frame.set(u, v, glm::dvec3(0.9));
         }
     }
-    const light::Config config;
+    light::Config config;
+    config.fallbackContrast = 0.0;
     const light::Estimate e = light::estimate(frame.rgba.data(), w, h, k, glm::dmat3(1.0), config);
-    CHECK(e.hasSun, "阴天：有亮斑（顶上的亮带比平均亮度亮一倍以上）");
+    CHECK(e.hasSpot, "阴天：有亮斑（顶上的亮带比平均亮度亮一倍以上）");
     CHECK(e.concentration < config.concLow, "阴天：集中度低");
-    CHECK(e.sunStrength == 0.0, "阴天：太阳的强度是 0");
+    CHECK(!e.hasSun && e.sunStrength == 0.0, "阴天（不退到默认的方向）：从亮斑来的强度是 0");
     CHECK(e.env1[1][0] < 0.0, "阴天：上面亮，沿 y 轴的斜率朝 −y（相机坐标里 y 向下）");
     std::printf("[量] 顶上的亮带：集中度 %.4f，环境光的亮度 %.4f，沿 x、y、z 轴的斜率（红） (%.5f, %.5f, %.5f)\n",
                 e.concentration, e.meanLum, e.env1[0][0], e.env1[1][0], e.env1[2][0]);
@@ -383,6 +382,140 @@ void testWorker(void) {
     CHECK(true, "工作线程：不 drain 就析构也不挂");
 }
 
+// 8. 没有集中的亮斑时退到默认的方向；--sun
+void testDefaultSun(void) {
+    const cam::Intrinsics k = cam::scaledTo(cam::kLakeIntrinsics, 832, 464);
+    const uint32_t w = 832, h = 464;
+    // 铺开的亮带
+    Frame band(w, h, glm::dvec3(0.2));
+    for (uint32_t v = 0; v < 110; ++v) {
+        for (uint32_t u = 0; u < w; ++u) {
+            band.set(u, v, glm::dvec3(0.9));
+        }
+    }
+    // 集中的亮斑
+    Frame spot(w, h, glm::dvec3(0.2));
+    for (uint32_t v = 120; v < 160; ++v) {
+        for (uint32_t u = 580; u < 620; ++u) {
+            spot.set(u, v, glm::dvec3(1.0, 0.95, 0.8));
+        }
+    }
+    // 黑画面
+    Frame black(w, h, glm::dvec3(0.0));
+    const glm::dmat3 pose(1.0);
+
+    light::Config config;
+    const glm::dvec3 defaultDir = glm::normalize(config.fallbackDirection);
+    const light::Estimate b = light::estimate(band.rgba.data(), w, h, k, pose, config);
+    const double want = kPi * b.meanLum * config.contrastGain * config.fallbackContrast;
+    CHECK(b.hasSpot && b.concentration < config.concLow, "默认的方向：亮带在，铺开了");
+    CHECK(b.hasSun && std::abs(b.sunStrength - want) < 1e-9 * want, "默认的方向：强度 = π × 环境光的亮度 × 增益 × fallbackContrast");
+    CHECK(angleDeg(b.sunCentroid, defaultDir) < 1e-3, "默认的方向：方向是配置里给的那个");
+    CHECK(b.sunColour == glm::dvec3(1.0), "默认的方向：颜色是白的");
+    std::printf("[量] 铺开的亮带退到默认的方向：环境的亮度 %.4f，强度 %.4f（对着它的白面再亮 %.4f）\n",
+                b.meanLum, b.sunStrength, b.sunStrength / kPi);
+
+    // 集中的亮斑在：就用亮斑的，和不退的时候一样
+    light::Config off = config;
+    off.fallbackContrast = 0.0;
+    const light::Estimate s1 = light::estimate(spot.rgba.data(), w, h, k, pose, config);
+    const light::Estimate s0 = light::estimate(spot.rgba.data(), w, h, k, pose, off);
+    CHECK(s1.hasSun && s1.sunStrength > 0.0 && s1.sunStrength == s0.sunStrength, "有集中的亮斑：用亮斑的强度，不加默认的");
+    CHECK(s1.sunCentroid == s0.sunCentroid && s1.sunColour == s0.sunColour, "有集中的亮斑：方向和颜色是亮斑的");
+
+    // --sun 只给方向：方向换了，强度照旧
+    light::Config dirOnly = config;
+    dirOnly.manualDirection = true;
+    dirOnly.manualSunDirection = glm::dvec3(0.0, -1.0, 0.0);
+    const light::Estimate m1 = light::estimate(band.rgba.data(), w, h, k, pose, dirOnly);
+    CHECK(m1.sunStrength == b.sunStrength, "--sun 只给方向：强度不变");
+    CHECK(angleDeg(m1.sunCentroid, glm::dvec3(0.0, -1.0, 0.0)) < 1e-3, "--sun 只给方向：方向是给的");
+    const light::Estimate m1s = light::estimate(spot.rgba.data(), w, h, k, pose, dirOnly);
+    CHECK(angleDeg(m1s.sunCentroid, glm::dvec3(0.0, -1.0, 0.0)) < 1e-3 && m1s.sunStrength == s1.sunStrength,
+          "--sun 只给方向：画面里有亮斑也用手动的方向，强度还是亮斑的");
+
+    // --sun 给方向和强度；强度 0 是关掉
+    light::Config both = dirOnly;
+    both.manualStrength = true;
+    both.manualSunStrength = 2.0;
+    const light::Estimate m2 = light::estimate(band.rgba.data(), w, h, k, pose, both);
+    CHECK(m2.hasSun && m2.sunStrength == 2.0, "--sun 给强度：强度是给的");
+    both.manualSunStrength = 0.0;
+    const light::Estimate m0 = light::estimate(spot.rgba.data(), w, h, k, pose, both);
+    CHECK(!m0.hasSun && m0.sunStrength == 0.0, "--sun 的强度给 0：关掉方向光，画面里有亮斑也没有");
+
+    // 黑画面：没有方向光
+    const light::Estimate d = light::estimate(black.rgba.data(), w, h, k, pose, config);
+    CHECK(!d.hasSun && !d.hasSpot && d.sunStrength == 0.0, "黑画面：没有方向光");
+
+    // 亮斑出现、消失：方向和强度一起过渡，3 个时间常数以后到了另一头
+    light::Config smooth = config;
+    smooth.tau = 0.5;
+    light::Estimator estimator(smooth);
+    int64_t now = 1000000000;
+    const light::Estimate& first = estimator.push(band.rgba.data(), w, h, k, pose, now);
+    const double from = first.sunStrength;
+    const glm::dvec3 fromDir = glm::normalize(first.sunCentroid);
+    const light::Estimate& afterSpot = [&]() -> const light::Estimate& {
+        for (int i = 0; i < 15; ++i) {
+            now += 100000000;
+            estimator.push(spot.rgba.data(), w, h, k, pose, now);
+        }
+        return estimator.current();
+    }();
+    // 3 个时间常数以后剩下 e 的负 3 次方（4.98%）：差的余量按两头相差的算
+    CHECK(angleDeg(afterSpot.sunCentroid, s1.sunCentroid) < 1.0 && std::abs(afterSpot.sunStrength - s1.sunStrength) < 0.06 * std::abs(from - s1.sunStrength),
+          "亮斑出现以后 1.5 秒：到了亮斑的方向和强度");
+    CHECK(angleDeg(fromDir, s1.sunCentroid) > 10.0 && from != s1.sunStrength, "过渡前后的方向和强度确实不一样");
+    // 回去要久一些：平滑的是“方向 × 强度”，亮斑比默认的强两倍多，它的残余要把方向拖住，到 1 度以内要 5 个时间常数以上
+    for (int i = 0; i < 35; ++i) {
+        now += 100000000;
+        estimator.push(band.rgba.data(), w, h, k, pose, now);
+    }
+    const light::Estimate& back = estimator.current();
+    CHECK(angleDeg(back.sunCentroid, defaultDir) < 1.0 && std::abs(back.sunStrength - want) < 0.01 * std::abs(s1.sunStrength - want),
+          "亮斑消失以后 3.5 秒：回到默认的方向和强度");
+}
+
+// 9. 上下的差
+void testSkyGround(void) {
+    const cam::Intrinsics k = cam::scaledTo(cam::kLakeIntrinsics, 832, 464);
+    const uint32_t w = 832, h = 464;
+    Frame frame(w, h, glm::dvec3(0.0));
+    // 分界取在光轴上（cy = 231.79）：“上半”是相机坐标里 d_y < 0 的采样点，就是地平线以上。233 不是 3 的倍数也不要紧：
+    // 采样的行是 0、3、…、231、234，231 在上半、234 在下半
+    const uint32_t horizon = 233;
+    const glm::dvec3 sky(0.6, 0.7, 0.9), ground(0.2, 0.15, 0.1);
+    for (uint32_t v = 0; v < h; ++v) {
+        for (uint32_t u = 0; u < w; ++u) {
+            frame.set(u, v, v < horizon ? sky : ground);
+        }
+    }
+    const glm::dvec3 up = frame.at(100, 60), down = frame.at(100, 300);     // 量化到 8 位以后的
+    const light::Config config;
+    const glm::dmat3 identity(1.0);
+    const light::Estimate e = light::estimate(frame.rgba.data(), w, h, k, identity, config);
+    const glm::dvec3 facingUp = e.env0 + e.env1 * glm::dvec3(0.0, -1.0, 0.0);
+    const glm::dvec3 facingDown = e.env0 + e.env1 * glm::dvec3(0.0, 1.0, 0.0);
+    CHECK(glm::all(glm::lessThan(glm::abs(e.env0 - (up + down) / 2.0), glm::dvec3(1e-9))), "上下：各向同性的项是上下两半的平均");
+    CHECK(glm::all(glm::lessThan(glm::abs(facingUp - up), glm::dvec3(1e-9))), "上下：法线朝上的面得上半的亮度");
+    CHECK(glm::all(glm::lessThan(glm::abs(facingDown - down), glm::dvec3(1e-9))), "上下：法线朝下的面得下半的亮度");
+    CHECK(glm::all(glm::lessThan(glm::abs(e.env1[0]) + glm::abs(e.env1[2]), glm::dvec3(1e-3))), "上下：左右、前后没有差");
+    std::printf("[量] 上半 (%.3f, %.3f, %.3f)、下半 (%.3f, %.3f, %.3f)：各向同性 (%.4f, %.4f, %.4f)，朝上的面 (%.4f, %.4f, %.4f)，"
+                "朝下的面 (%.4f, %.4f, %.4f)\n",
+                up.x, up.y, up.z, down.x, down.y, down.z, e.env0.x, e.env0.y, e.env0.z,
+                facingUp.x, facingUp.y, facingUp.z, facingDown.x, facingDown.y, facingDown.z);
+
+    // 帧的位姿转 30 度：换到基准里还是 env1·Rᵀ，法线跟着转
+    const glm::dvec3 axis = glm::normalize(glm::dvec3(0.3, -0.5, 0.8));
+    const glm::dmat3 pose = glm::mat3_cast(glm::angleAxis(glm::radians(30.0), axis));
+    const light::Estimate turned = light::estimate(frame.rgba.data(), w, h, k, pose, config);
+    const glm::dvec3 upInBase = pose * glm::dvec3(0.0, -1.0, 0.0);
+    CHECK(matNorm(turned.env1 - e.env1 * glm::transpose(pose)) < 1e-6, "上下：一阶项换到基准里是 env1·Rᵀ");
+    CHECK(glm::all(glm::lessThan(glm::abs(turned.env0 + turned.env1 * upInBase - up), glm::dvec3(1e-9))),
+          "上下：法线跟着转到基准里，朝上的面还是得上半的亮度");
+}
+
 } // namespace
 
 int main(void) {
@@ -393,6 +526,8 @@ int main(void) {
     testOvercast();
     testTiming();
     testWorker();
+    testDefaultSun();
+    testSkyGround();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "[FAIL] lighting: %d/%d checks failed\n", g_failures, g_checks);
