@@ -19,6 +19,11 @@ flight, and the CSV has to show:
            camera's position projects it to (its near face and, seen from above, its top). client_session.csv names
            the model, the frames have the scene pass's GPU time (blank where the runtime has no timestamps).
            --drone without --fly is refused
+  props    with --drone and no path (C18b) the default model is assets/drone/inspire2.glb at 0.70 m; when the file
+           is missing the renderer refuses to start and says how to get it. In a model whose parts hang under a node
+           named like a propeller and centred on it (the pivot), those parts turn with the motor the pivot maps to,
+           by its position, and the log lists the pivots; --no-model-props goes back to the generated blades.
+           --no-props and --no-model-props together are refused
   reset    from a new takeoff until the new rollout's first frame comes up (about a second) the frames on screen
            still belong to the old rollout; the body, already back in front of the chase camera, has to be drawn
            in that rollout's base, i.e. still at the hover spot on screen (beats dumped, three of them read)
@@ -125,6 +130,28 @@ def build_cube_glb(path: Path) -> None:
     path.write_bytes(glb)
 
 
+def build_pivot_glb(path: Path, pivot: str = "prop_test") -> None:
+    """A glTF binary with a node hierarchy, for the model's own propellers (C18b): a magenta cube as the body (node 0,
+    "body"), and a pivot node without a mesh (node 1, named `pivot`, 1.5 to the model's left and 0.5 ahead of the
+    origin) with the same cube for its blade (node 2, "blade", centred on the pivot). A node whose name has "prop" and
+    whose mesh is centred on its origin is a propeller pivot, so the blade turns about node 1 and lands in the
+    front-left corner: motor 3."""
+    cube = path.with_name("cube_magenta.glb")
+    build_cube_glb(cube)
+    glb = cube.read_bytes()
+    json_len = struct.unpack("<I", glb[12:16])[0]
+    doc = json.loads(glb[20:20 + json_len])
+    blob = glb[20 + json_len + 8:]
+    doc["scenes"] = [{"nodes": [0, 1]}]
+    doc["nodes"] = [{"mesh": 0, "name": "body"},
+                    {"name": pivot, "translation": [1.5, 0.0, 0.5], "children": [2]},
+                    {"mesh": 0, "name": "blade"}]
+    js = json.dumps(doc, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    path.write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob))
+                     + struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+
+
 def png_pixels(data: bytes) -> tuple[int, int, list[bytes]]:
     """An 8-bit RGBA, non-interlaced PNG as (width, height, one RGBA row per line), the filters undone."""
     assert data[:8] == b"\x89PNG\r\n\x1a\n", "不是 PNG"
@@ -196,8 +223,8 @@ def magenta_bbox(pixels: list[bytes]) -> tuple[int, int, int, int, int]:
 
 
 class FlyTests(unittest.IsolatedAsyncioTestCase):
-    async def run_renderer(self, *args: str, cap: float = 40.0, config: mock.Config | None = None):
-        """Start a mock, run the renderer once.
+    async def run_renderer(self, *args: str, cap: float = 40.0, config: mock.Config | None = None, cwd: Path | None = None):
+        """Start a mock, run the renderer once (in cwd, or where the tests run from).
 
         Returns (return code, stdout+stderr, the CSV files as dicts of lists, and for each file the number of fields
         in its header, its shortest row and its longest row). The metrics directory is deleted afterwards, so read
@@ -212,7 +239,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             proc = await asyncio.create_subprocess_exec(
                 str(RENDERER), "--port", str(port, ), "--headless", "--window", "832x464", "--buffer-ms", "750",
                 "--metrics-dir", tmp, *args,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=None if cwd is None else str(cwd))
             try:
                 out, err = await asyncio.wait_for(proc.communicate(), cap)
             except asyncio.TimeoutError:
@@ -568,6 +595,68 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(any(int(b["beat"]) == beat for b in beats), f"beats.csv 里没有第 {beat} 拍")
                 _, _, pixels = png_pixels(path.read_bytes())
                 self.assertAtHover(pixels, f"重新起飞以后第 {beat - reset_beat} 拍（上一轮的帧，块 {old_chunk}）")
+
+    async def test_model_props(self):
+        """模型自己的桨（C18b）：名字像桨、网格以它的原点为毂的节点是枢轴，桨跟着对到的电机转；--no-model-props 回到自己画
+        桨叶；--drone 不给路径是默认的模型（文件不在时报错写明取法），这时 --drone-size 默认 0.70。"""
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "props.glb"
+            build_pivot_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--drone", str(glb), "--until-frame", "3", cap=30.0)
+            self.assertEqual(code, 0, out)
+            # 包围盒（模型的坐标）：x 从 -1 到 2.5、y 和 z 从 -1 到 1.5；最长的一边 3.5 缩到 0.30。机体的 x 前后是模型的 z
+            self.assertIn("无人机：props.glb，2 个部件、24 个三角形、1 个材质、0 张贴图；摆到机体上前后 0.214 米、左右 0.300 米、"
+                          "高 0.171 米（比例 0.086）；桨叶用模型自己的，跟着电机的转速转，转快了盖桨盘", out)
+            # 桨盘在桨的上面：桨是个边长 2 的立方体，缩放 0.086，所以盘在枢轴上方 85.7 毫米
+            self.assertRegex(out, r"桨的枢轴 prop_test：在机体的 \(\+0\.021 \+0\.064 \+0\.000\) 米，对到 3 号电机（前左，逆时针），"
+                                r"半径 0\.148 米，桨盘在枢轴上方 85\.7 毫米，转轴离竖直 0\.0 度")
+            self.assertEqual(files["client_session.csv"][0]["drone_model"], "props.glb")
+
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--drone", str(glb), "--no-model-props", "--until-frame", "3", cap=30.0)
+            self.assertEqual(code, 0, out)
+            self.assertIn("桨叶按飞行的参数画四个（--no-model-props），跟着电机的转速转", out)
+            self.assertNotIn("桨的枢轴", out)
+
+            # --drone=路径 也认
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--no-wind", f"--drone={glb}", "--until-frame", "2", cap=30.0)
+            self.assertEqual(code, 0, out)
+            self.assertIn("无人机：props.glb", out)
+
+            # 默认的模型：文件不在时报错，写明取法（在一个空目录里跑：路径按当前目录算）。模型是连上桥接以后才读的
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            code, out, files, widths = await self.run_renderer("--fly", "--no-wind", "--drone", cap=30.0, cwd=empty)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("没有默认的无人机模型 assets/drone/inspire2.glb", out)
+            self.assertIn("assets/drone/prepare.py", out)
+
+            # 默认的文件在：用它，大小默认 0.70 米（给了 --drone-size 就用给的）
+            home = Path(tmp) / "home"
+            (home / "assets" / "drone").mkdir(parents=True)
+            build_pivot_glb(home / "assets" / "drone" / "inspire2.glb")
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--drone", "--until-frame", "3", cap=30.0, cwd=home)
+            self.assertEqual(code, 0, out)
+            self.assertIn("无人机：inspire2.glb，2 个部件、24 个三角形、1 个材质、0 张贴图；摆到机体上前后 0.500 米、左右 0.700 米、"
+                          "高 0.400 米（比例 0.200）；桨叶用模型自己的", out)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--drone", "--drone-size", "0.5", "--until-frame", "3", cap=30.0, cwd=home)
+            self.assertEqual(code, 0, out)
+            self.assertIn("前后 0.357 米、左右 0.500 米、高 0.286 米（比例 0.143）；桨叶用模型自己的", out)
+            self.assertEqual(files["client_session.csv"][0]["drone_model"], "inspire2.glb")
+
+            # 两个都关：拒绝
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--fly", "--drone", str(glb), "--no-props", "--no-model-props", "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("只能给一个", (out + err).decode())
 
     async def test_drone_needs_fly(self):
         if not RENDERER.exists():

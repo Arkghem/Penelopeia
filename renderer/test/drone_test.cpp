@@ -14,6 +14,8 @@
 //   7. 模型怎么摆到机体上：按尺寸缩放、围着包围盒的中心、z 向上的换到 y 向上
 //   8. CPU 的 drone::shade 对手算的式子
 //   9. 时间戳（运行时支持时）：多了 kSceneEnd，场景和合成各有时间
+//  10. 模型自己的桨（12 月 15 日）：枢轴认的是往上爬到的那个节点、转角对解析的投影、对到电机、转向和反扭矩一致；
+//      --no-props 不转；--no-model-props 和 C18 的做法逐字节相同
 //
 // 开验证层：PENELOPEIA_GPU_TEST_VALIDATE=1。
 //
@@ -113,8 +115,13 @@ struct GlbMesh {
 };
 
 struct GlbNode {
-    size_t mesh = 0;
+    static constexpr size_t kNoMesh = static_cast<size_t>(-1);
+    size_t mesh = 0;                                   // kNoMesh：没有网格（比如桨的枢轴）
     std::array<float, 3> translation{ 0.0f, 0.0f, 0.0f };
+    std::array<float, 4> rotation{ 0.0f, 0.0f, 0.0f, 1.0f };   // x y z w
+    std::array<float, 3> scale{ 1.0f, 1.0f, 1.0f };
+    std::string name;                                  // 空：不写名字
+    std::vector<size_t> children;                      // 子节点的序号；不是任何节点的子节点的进场景的根
 };
 
 void putU32(std::vector<uint8_t>& out, uint32_t value) {
@@ -153,6 +160,36 @@ GlbMesh makeCube(float half, const glm::vec3& centre = glm::vec3(0.0f)) {
     addQuad(mesh, centre - half * y, x, z, -y, half, kZeroUv);
     addQuad(mesh, centre + half * z, x, y, z, half, kZeroUv);
     addQuad(mesh, centre - half * z, y, x, -z, half, kZeroUv);
+    return mesh;
+}
+
+// 长方体，中心在 centre，三个方向的半边长，六个面各有各的法线
+GlbMesh makeBox(const glm::vec3& centre, float halfX, float halfY, float halfZ) {
+    GlbMesh mesh;
+    const glm::vec3 x(1.0f, 0.0f, 0.0f), y(0.0f, 1.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+    const glm::vec3 h(halfX, halfY, halfZ);
+    const auto face = [&mesh, &h, centre](glm::vec3 n, glm::vec3 t, glm::vec3 b) {
+        // n 是法线方向，t、b 是面内的两个方向（单位向量）；面的四个角 = 中心 + n·h_n ± t·h_t ± b·h_b
+        const glm::vec3 hn = h * n, ht = h * t, hb = h * b;
+        const glm::vec3 c = centre + hn;
+        const std::array<glm::vec3, 4> corners{ c - ht - hb, c + ht - hb, c + ht + hb, c - ht + hb };
+        const uint32_t base = static_cast<uint32_t>(mesh.positions.size() / 3);
+        for (size_t i = 0; i < 4; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                mesh.positions.push_back(corners[i][k]);
+                mesh.normals.push_back(n[k]);
+            }
+            mesh.tangents.insert(mesh.tangents.end(), { t.x, t.y, t.z, 1.0f });
+            mesh.uvs.insert(mesh.uvs.end(), { 0.0f, 0.0f });
+        }
+        mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+    };
+    face(x, -z, y);
+    face(-x, z, y);
+    face(y, x, -z);
+    face(-y, x, z);
+    face(z, x, y);
+    face(-z, y, x);
     return mesh;
 }
 
@@ -252,9 +289,27 @@ std::vector<uint8_t> buildGlb(const std::vector<GlbMesh>& meshes, const std::vec
     }
 
     std::string nodeJson;
+    std::vector<bool> isChild(nodes.size(), false);
     for (size_t i = 0; i < nodes.size(); ++i) {
-        nodeJson += (i == 0 ? "" : ",") + std::string("{\"mesh\":") + std::to_string(nodes[i].mesh) + ",\"translation\":[" +
-                    num(nodes[i].translation[0]) + "," + num(nodes[i].translation[1]) + "," + num(nodes[i].translation[2]) + "]}";
+        const GlbNode& node = nodes[i];
+        std::string json = node.mesh == GlbNode::kNoMesh ? "{" : "{\"mesh\":" + std::to_string(node.mesh) + ",";
+        json += "\"translation\":[" + num(node.translation[0]) + "," + num(node.translation[1]) + "," +
+                num(node.translation[2]) + "],\"rotation\":[" + num(node.rotation[0]) + "," + num(node.rotation[1]) + "," +
+                num(node.rotation[2]) + "," + num(node.rotation[3]) + "],\"scale\":[" + num(node.scale[0]) + "," +
+                num(node.scale[1]) + "," + num(node.scale[2]) + "]";
+        if (!node.name.empty()) {
+            json += ",\"name\":\"" + node.name + "\"";
+        }
+        if (!node.children.empty()) {
+            json += ",\"children\":[";
+            for (size_t c = 0; c < node.children.size(); ++c) {
+                json += (c == 0 ? "" : ",") + std::to_string(node.children[c]);
+                isChild[node.children[c]] = true;
+            }
+            json += "]";
+        }
+        json += "}";
+        nodeJson += (i == 0 ? "" : ",") + json;
     }
 
     std::string imagesJson;
@@ -272,7 +327,10 @@ std::vector<uint8_t> buildGlb(const std::vector<GlbMesh>& meshes, const std::vec
 
     std::string nodeList;
     for (size_t i = 0; i < nodes.size(); ++i) {
-        nodeList += (i == 0 ? "" : ",") + std::to_string(i);
+        if (isChild[i]) {
+            continue;
+        }
+        nodeList += (nodeList.empty() ? "" : ",") + std::to_string(i);
     }
     const std::string document =
         "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[" + nodeList + "]}],\"nodes\":[" + nodeJson +
@@ -821,6 +879,291 @@ int main() {
             CHECK(std::abs(dark.x - (0.2 + 0.1)) < 1e-12, "背光：反照率·环境光·遮蔽 + 自发光");
             CHECK(std::abs(drone::srgbToLinear(drone::linearToSrgb(0.3)) - 0.3) < 1e-12, "sRGB 的来回");
             CHECK(std::abs(drone::linearToSrgb(1.0) - 1.0) < 1e-12 && drone::linearToSrgb(0.0) == 0.0, "sRGB 的两头");
+        }
+
+        // ---- 10. 模型自己的桨：枢轴、转角对解析的投影、对到电机、转向 ----
+        {
+            fillFrame(0, 0, 0);
+            // 模型（glTF 的轴：+z 前、+x 左、+y 上）里两个枢轴：前左、前右，各带一根桨。桨是沿着模型的 z 的一根对称的细杆，
+            // 长 0.8。和真模型一样有两处绕人的地方：桨的网格原点不在毂上（偏了 3 米），所以名字像桨的网格节点自己不能当枢轴，
+            // 要往上爬到枢轴节点；缩放（0.02）挂在枢轴上面的根节点上，枢轴自己的坐标里的一切都是 50 倍大
+            // （Inspire 2 的根节点上是 0.017，桨在枢轴的坐标里半径是 42、在模型里是 0.69）
+            GlbMesh blade = makeBox(glm::vec3(-150.0f, 0.0f, 0.0f), 1.5f, 0.25f, 20.0f);
+            GlbMesh body = makeCube(2.5f);
+            const std::vector<GlbMaterial> materials{ coloured(1.0f, 0.0f, 0.0f), coloured(0.0f, 1.0f, 0.0f),
+                                                      coloured(0.0f, 0.0f, 1.0f) };
+            blade.material = 0;
+            GlbMesh bladeRight = blade;
+            bladeRight.material = 1;
+            body.material = 2;
+            std::vector<GlbNode> nodes(6);
+            nodes[0].name = "root";
+            nodes[0].mesh = GlbNode::kNoMesh;
+            nodes[0].scale = { 0.02f, 0.02f, 0.02f };
+            nodes[0].children = { 1, 3, 4 };
+            nodes[1].name = "prop_front_left";           // 前左：模型的 +x（左）0.5、+z（前）0.5（根的坐标里是 25）
+            nodes[1].mesh = GlbNode::kNoMesh;
+            nodes[1].translation = { 25.0f, 0.0f, 25.0f };
+            nodes[1].children = { 2 };
+            nodes[2].name = "prop_blade_left";           // 名字像桨，可原点不在毂上
+            nodes[2].mesh = 0;
+            nodes[2].translation = { 150.0f, 0.0f, 0.0f };
+            nodes[3].name = "body";
+            nodes[3].mesh = 2;
+            nodes[4].name = "prop_front_right";
+            nodes[4].mesh = GlbNode::kNoMesh;
+            nodes[4].translation = { -25.0f, 0.0f, 25.0f };
+            nodes[4].children = { 5 };
+            nodes[5].name = "blade_right";
+            nodes[5].mesh = 1;
+            nodes[5].translation = { 150.0f, 0.0f, 0.0f };
+            const std::vector<uint8_t> glb = buildGlb({ blade, bladeRight, body }, materials, nodes, nullptr);
+            const std::string path = writeGlb("props.glb", glb);
+            // 桨开着、不给自己生成的桨叶（力臂和半径是 0）：转模型自己的桨，只建桨盘
+            Drone drone(device, drone::ModelOptions{ .path = path, .sizeMeters = 0.0 }, drone::Propellers{}, 2);
+            // (a) 认出的枢轴是那两个没有网格的节点，不是原点不在毂上的网格节点
+            CHECK(drone.info().pivots.size() == 2, "认出两个枢轴");
+            if (drone.info().pivots.size() == 2) {
+                const drone::PivotInfo& left = drone.info().pivots[0];
+                const drone::PivotInfo& right = drone.info().pivots[1];
+                CHECK(left.name == "prop_front_left" && right.name == "prop_front_right", "枢轴是往上爬到的那两个节点");
+                CHECK(left.motor == 3 && right.motor == 0, "前左的对到 3 号电机，前右的对到 0 号电机");
+                CHECK(std::abs(left.position.x - 0.5) < 1e-5 && std::abs(left.position.y - 0.5) < 1e-5 &&
+                          std::abs(right.position.y + 0.5) < 1e-5 && std::abs(left.position.z) < 1e-5,
+                      "枢轴在机体里的位置：x 前、y 左");
+                CHECK(std::abs(left.radius - 0.403f) < 0.01f, "半径取包围球的（0.403）");
+                CHECK(left.tiltDeg < 0.01f, "转轴就是竖直轴");
+            }
+            // (b) 转角对解析的投影。机体在相机的前下方 0.6 米（桨盘是水平的）；相机是单位矩阵
+            SceneInput in;
+            in.drone = &drone;
+            in.light = drone::Light{};
+            in.bodyToWorld = bodyToBase(glm::dvec3(0.0, 0.6, 2.0));
+            // 解析：机体里的一点 → 像素
+            const auto project = [&in, k](const glm::dvec3& p) {
+                const glm::dvec3 b = in.bodyToWorld * glm::dvec4(p, 1.0);
+                return glm::dvec2(k.fx * b.x / b.z + k.cx, k.fy * b.y / b.z + k.cy);
+            };
+            // 杆的八个角转了 theta 以后的像素范围（左下、右上）
+            const auto barBounds = [&project](const glm::dvec2& hub, double theta) {
+                const double c = std::cos(theta), s = std::sin(theta);
+                glm::dvec2 lo(1e30), hi(-1e30);
+                for (int i = 0; i < 8; ++i) {
+                    // 机体里（原点在毂上）：x 前后 ±0.4（杆长），y 左右 ±0.03（宽），z 上下 ±0.005（厚）
+                    const glm::dvec3 corner((i & 1) ? 0.03 : -0.03, (i & 2) ? 0.005 : -0.005, (i & 4) ? 0.4 : -0.4);
+                    // 绕机体 +z 转 theta：停着时杆沿着机体的 x
+                    const glm::dvec3 turned(corner.z * c - corner.x * s, corner.z * s + corner.x * c, corner.y);
+                    const glm::dvec2 uv = project(glm::dvec3(hub.x + turned.x, hub.y + turned.y, turned.z));
+                    lo = glm::min(lo, uv);
+                    hi = glm::max(hi, uv);
+                }
+                return std::make_pair(lo, hi);
+            };
+            // 一种颜色（r、g、b 各自的门槛）亮着的像素的范围和个数：像素中心的坐标
+            struct Blob { double u0 = 1e30, v0 = 1e30, u1 = -1e30, v1 = -1e30; size_t count = 0; double vLeft = 0, vRight = 0; size_t nLeft = 0, nRight = 0; };
+            const auto blob = [](const std::vector<uint8_t>& pixels, int which, double splitU) {
+                Blob out;
+                for (uint32_t y = 0; y < kHeight; ++y) {
+                    for (uint32_t x = 0; x < kWidth; ++x) {
+                        const Rgb px = pixelAt(pixels, x, y);
+                        const int on[3] = { px.r >= 250 && px.g <= 5 && px.b <= 5, px.g >= 250 && px.r <= 5 && px.b <= 5,
+                                            px.b >= 250 && px.r <= 5 && px.g <= 5 };
+                        if (!on[which]) {
+                            continue;
+                        }
+                        const double u = x + 0.5, v = y + 0.5;
+                        out.u0 = std::min(out.u0, u);
+                        out.u1 = std::max(out.u1, u);
+                        out.v0 = std::min(out.v0, v);
+                        out.v1 = std::max(out.v1, v);
+                        ++out.count;
+                        if (u < splitU) {
+                            out.vLeft += v;
+                            ++out.nLeft;
+                        } else {
+                            out.vRight += v;
+                            ++out.nRight;
+                        }
+                    }
+                }
+                return out;
+            };
+            const glm::dvec2 hubLeft = project(glm::dvec3(0.5, 0.5, 0.0));
+            const glm::dvec2 hubRight = project(glm::dvec3(0.5, -0.5, 0.0));
+
+            // 停着：两根杆都沿着机体的 x（对着相机的纵深）
+            const auto [rest, restTimes] = draw(true, in);
+            (void)restTimes;
+            const Blob redRest = blob(rest, 0, hubLeft.x);
+            const Blob greenRest = blob(rest, 1, hubRight.x);
+            const Blob bodyRest = blob(rest, 2, 0.0);
+            {
+                const auto [lo, hi] = barBounds(glm::dvec2(0.5, 0.5), 0.0);
+                CHECK(redRest.count > 100, "停着时左边的杆画出来了");
+                CHECK(std::abs(redRest.u0 - lo.x) <= 1.0 && std::abs(redRest.v0 - lo.y) <= 1.0 &&
+                          std::abs(redRest.u1 - hi.x) <= 1.0 && std::abs(redRest.v1 - hi.y) <= 1.0,
+                      "停着时左边的杆的范围对解析的投影，1 个像素以内");
+                std::cout << "停着（左杆）：像素 " << redRest.u0 << " " << redRest.v0 << " 到 " << redRest.u1 << " " << redRest.v1
+                          << "；解析 " << lo.x << " " << lo.y << " 到 " << hi.x << " " << hi.y << "\n";
+            }
+            CHECK(greenRest.count > 100 && bodyRest.count > 50, "停着时右边的杆和机身都画出来了");
+
+            // 转到 90 度。转速给 0.1（不到 0.15，桨盘不画，不掺进来），物理时钟一共走 π/2 ÷ 80 ÷ 0.1 秒；一拍最多走 0.1 秒，
+            // 分两拍。3 号（前左）逆时针：杆从机体的 x 转到机体的 y（左），0 号（前右）顺时针：转到机体的 −y（右）。两根都横过来了
+            SceneInput quarter = in;
+            quarter.motors = { 0.1, 0.0, 0.0, 0.1 };
+            quarter.flightT = 0.1;
+            draw(false, quarter);
+            quarter.flightT = (kPi / 2.0) / drone::kSpinRadPerSec / 0.1;
+            const auto [turned, turnedTimes] = draw(false, quarter);
+            (void)turnedTimes;
+            const Blob red90 = blob(turned, 0, hubLeft.x);
+            const Blob green90 = blob(turned, 1, hubRight.x);
+            {
+                const auto [lo, hi] = barBounds(glm::dvec2(0.5, 0.5), kPi / 2.0);
+                std::cout << "90 度（左杆）：像素 " << red90.u0 << " " << red90.v0 << " 到 " << red90.u1 << " " << red90.v1
+                          << "；解析 " << lo.x << " " << lo.y << " 到 " << hi.x << " " << hi.y << "\n";
+                CHECK(red90.u1 - red90.u0 > 110.0 && red90.v1 - red90.v0 < 8.0, "转了 90 度，左边的杆横过来了");
+                CHECK(std::abs(red90.u0 - lo.x) <= 1.0 && std::abs(red90.v0 - lo.y) <= 1.0 &&
+                          std::abs(red90.u1 - hi.x) <= 1.0 && std::abs(red90.v1 - hi.y) <= 1.0,
+                      "90 度时左边的杆的范围对解析的投影，1 个像素以内");
+            }
+            CHECK(green90.u1 - green90.u0 > 110.0, "转了 90 度，右边的杆也横过来了");
+            CHECK(blob(turned, 2, 0.0).count == bodyRest.count, "机身没动");
+
+            // 重新起飞（时钟倒退）归零，再转 45 度：从上往下看，逆时针的左杆是左远右近（画面里左边高），顺时针的右杆反过来
+            const auto [again, againTimes] = draw(false, in);             // flightT = 0 < 上一次：归零
+            (void)againTimes;
+            CHECK(again == rest, "时钟倒退以后转角归零，画面和停着时逐字节相同");
+            SceneInput eighth = in;
+            eighth.motors = { 0.1, 0.0, 0.0, 0.1 };
+            eighth.flightT = (kPi / 4.0) / drone::kSpinRadPerSec / 0.1;
+            const auto [diagonal, diagonalTimes] = draw(false, eighth);
+            (void)diagonalTimes;
+            const Blob red45 = blob(diagonal, 0, hubLeft.x);
+            const Blob green45 = blob(diagonal, 1, hubRight.x);
+            CHECK(red45.nLeft > 20 && red45.nRight > 20 && green45.nLeft > 20 && green45.nRight > 20, "45 度时杆的两半都在画面里");
+            if (red45.nLeft > 0 && red45.nRight > 0 && green45.nLeft > 0 && green45.nRight > 0) {
+                const double redTilt = red45.vRight / static_cast<double>(red45.nRight) - red45.vLeft / static_cast<double>(red45.nLeft);
+                const double greenTilt = green45.vRight / static_cast<double>(green45.nRight) - green45.vLeft / static_cast<double>(green45.nLeft);
+                std::cout << "45 度：左杆右半比左半低 " << redTilt << " 个像素，右杆右半比左半低 " << greenTilt << " 个像素\n";
+                CHECK(redTilt > 5.0, "逆时针的电机（3 号）：杆从上往下看往逆时针转（左远右近）");
+                CHECK(greenTilt < -5.0, "顺时针的电机（0 号）：杆从上往下看往顺时针转（左近右远）");
+            }
+            // 转角的积分：正负、取余
+            {
+                const std::array<double, 4> a = drone::advancePropAngle({ 0.0, 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0, 1.0 }, 0.02);
+                CHECK(std::abs(a[0] + 1.6) < 1e-12 && std::abs(a[1] - 1.6) < 1e-12 && std::abs(a[2] + 1.6) < 1e-12 && std::abs(a[3] - 1.6) < 1e-12,
+                      "满转速 0.02 秒转 1.6 个弧度；0、2 号（顺时针）是负的");
+                const std::array<double, 4> half = drone::advancePropAngle(a, { 0.5, 0.5, 0.5, 0.5 }, 0.02);
+                CHECK(std::abs(half[0] + 2.4) < 1e-12 && std::abs(half[3] - 2.4) < 1e-12, "转速乘在转角上");
+                const std::array<double, 4> b = drone::advancePropAngle(a, { 1.0, 1.0, 1.0, 1.0 }, 100.0);
+                for (double angle : b) {
+                    CHECK(angle > -kPi && angle <= kPi, "转角对 2π 取余");
+                }
+                CHECK(drone::motorAt(glm::dvec3(0.3, 0.1, 0.0)) == 3 && drone::motorAt(glm::dvec3(0.3, -0.1, 0.0)) == 0 &&
+                          drone::motorAt(glm::dvec3(-0.3, 0.1, 0.0)) == 2 && drone::motorAt(glm::dvec3(-0.3, -0.1, 0.0)) == 1,
+                      "位置对电机：前左 3、前右 0、后左 2、后右 1");
+            }
+
+            // (b2) 桨盘在枢轴上、桨的上面：开着灯画一次，电机的转速 1。桨盘是灰的、半透明的，量灰像素（三个通道差不多）
+            // 的中心和个数，对针孔投影的圆盘（半径取包围球的 0.403）。缩放挂在枢轴上面时它也在桨的上面，不在半空里：
+            // 12 月 15 日真模型上量出来四片盘飘在飞机上方 0.6 到 1.7 米，是枢轴坐标里的高度没有换成模型的坐标
+            SceneInput discInput = in;
+            discInput.light = drone::defaultLight(glm::dmat4(1.0));
+            discInput.motors = { 1.0, 0.0, 0.0, 1.0 };
+            discInput.flightT = 0.2;
+            const auto [withDisc, withDiscTimes] = draw(false, discInput);
+            (void)withDiscTimes;
+            const auto greyBlob = [&withDisc, k](double splitU) {
+                Blob out;
+                for (uint32_t y = 0; y < kHeight; ++y) {
+                    for (uint32_t x = 0; x < kWidth; ++x) {
+                        const Rgb px = pixelAt(withDisc, x, y);
+                        const int high = std::max({ px.r, px.g, px.b }), low = std::min({ px.r, px.g, px.b });
+                        if (high < 10 || high > 80 || high - low > 8) {
+                            continue;
+                        }
+                        const double u = x + 0.5, v = y + 0.5;
+                        if ((splitU < k.cx) != (u < k.cx)) {
+                            continue;                 // 只看毂所在的半边
+                        }
+                        out.u0 = std::min(out.u0, u);
+                        out.v0 = std::min(out.v0, v);
+                        ++out.nLeft;
+                        out.vLeft += u;
+                        out.vRight += v;
+                    }
+                }
+                return out;
+            };
+            for (const glm::dvec2& hub : { hubLeft, hubRight }) {
+                const Blob grey = greyBlob(hub.x);
+                const glm::dvec3 hubBase = in.bodyToWorld * glm::dvec4(hub.x == hubLeft.x ? glm::dvec3(0.5, 0.5, 0.0) : glm::dvec3(0.5, -0.5, 0.0), 1.0);
+                const double distance = glm::length(hubBase);
+                const double area = kPi * 0.403 * 0.403 * k.fx * k.fy / (hubBase.z * hubBase.z) * (std::abs(hubBase.y) / distance);
+                const glm::dvec2 centre(grey.vLeft / static_cast<double>(grey.nLeft), grey.vRight / static_cast<double>(grey.nLeft));
+                std::cout << "桨盘：灰像素 " << grey.nLeft << " 个，解析的圆盘 " << area << " 个像素（去掉桨叶盖住的部分以前）；中心 (" << centre.x
+                          << ", " << centre.y << ")，毂的投影 (" << hub.x << ", " << hub.y << ")\n";
+                CHECK(grey.nLeft > 0, "桨盘画出来了");
+                CHECK(std::abs(centre.x - hub.x) <= 4.0 && std::abs(centre.y - hub.y) <= 4.0, "桨盘的中心在毂上，4 个像素以内");
+                CHECK(grey.nLeft > 0.45 * area && grey.nLeft < 1.05 * area, "桨盘的大小对解析的圆盘（桨叶盖住一成上下）");
+            }
+
+            // (c) --no-props：桨不转。时钟走了、电机转着，画面和停着时一样
+            Drone still(device, drone::ModelOptions{ .path = path, .sizeMeters = 0.0 }, drone::Propellers{ .enabled = false }, 2);
+            CHECK(still.info().pivots.size() == 2, "--no-props 时枢轴照样认得出（只是不转）");
+            SceneInput off;
+            off.drone = &still;
+            off.light = drone::Light{};
+            off.bodyToWorld = in.bodyToWorld;
+            draw(true, off);
+            SceneInput offMoving = off;
+            offMoving.motors = { 1.0, 1.0, 1.0, 1.0 };
+            offMoving.flightT = 0.05;
+            const auto [offPixels, offTimes] = draw(false, offMoving);
+            (void)offTimes;
+            const auto [offRest, offRestTimes] = draw(true, SceneInput{});   // 重新传一帧黑的上去了
+            (void)offRestTimes;
+            const auto [offRestPixels, offRestTimes2] = draw(false, off);
+            (void)offRestTimes2;
+            CHECK(offPixels == offRestPixels, "--no-props：电机的转速和时钟都不影响画面");
+
+            // (d) --no-model-props：回到 C18 的做法，画面和“模型里没有桨”的一样（自己画的桨叶和桨盘）
+            std::vector<GlbNode> plain = nodes;
+            plain[1].name = "hub_left";
+            plain[2].name = "part_left";
+            plain[4].name = "hub_right";
+            plain[5].name = "part_right";
+            const std::string plainPath = writeGlb("plain.glb", buildGlb({ blade, bladeRight, body }, materials, plain, nullptr));
+            const drone::Propellers props{ .enabled = true, .armDistance = 0.3, .radius = 0.2 };
+            Drone offModel(device, drone::ModelOptions{ .path = path, .sizeMeters = 0.0, .modelProps = false }, props, 2);
+            Drone noNames(device, drone::ModelOptions{ .path = plainPath, .sizeMeters = 0.0 }, props, 2);
+            CHECK(offModel.info().pivots.empty() && noNames.info().pivots.empty(), "--no-model-props 和名字里没有桨的：都认不出枢轴");
+            SceneInput a;
+            a.drone = &offModel;
+            a.light = drone::Light{};
+            a.bodyToWorld = in.bodyToWorld;
+            SceneInput bInput = a;
+            bInput.drone = &noNames;
+            draw(true, a);
+            const auto [aRest, aRestTimes] = draw(false, a);
+            (void)aRestTimes;
+            draw(true, bInput);
+            const auto [bRest, bRestTimes] = draw(false, bInput);
+            (void)bRestTimes;
+            CHECK(aRest == bRest, "--no-model-props 停着的画面和模型里没有桨的逐字节相同");
+            SceneInput aMoving = a;
+            aMoving.motors = { 0.7, 0.7, 0.7, 0.7 };
+            aMoving.flightT = 0.03;
+            SceneInput bMoving = bInput;
+            bMoving.motors = aMoving.motors;
+            bMoving.flightT = aMoving.flightT;
+            const auto [aMoved, aMovedTimes] = draw(false, aMoving);
+            (void)aMovedTimes;
+            const auto [bMoved, bMovedTimes] = draw(false, bMoving);
+            (void)bMovedTimes;
+            CHECK(aMoved == bMoved && aMoved != aRest, "转起来（自己画的桨叶）也逐字节相同，而且和停着时不一样");
         }
 
         std::filesystem::remove_all(dir);

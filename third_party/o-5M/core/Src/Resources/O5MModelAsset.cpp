@@ -396,12 +396,14 @@ O5MModelAsset::~O5MModelAsset() {
 
 O5MModelAsset::O5MModelAsset(O5MModelAsset&& other) noexcept :
     m_parts(std::move(other.m_parts)),
+    m_nodes(std::move(other.m_nodes)),
     m_meshes(std::move(other.m_meshes)),
     m_materials(std::move(other.m_materials)),
     m_textures(std::move(other.m_textures)),
     m_defaultMaterial(other.m_defaultMaterial),
     m_ownedIds(std::move(other.m_ownedIds)) {
     other.m_parts.clear();
+    other.m_nodes.clear();
     other.m_meshes.clear();
     other.m_materials.clear();
     other.m_textures.clear();
@@ -417,6 +419,7 @@ O5MModelAsset& O5MModelAsset::operator=(O5MModelAsset&& other) noexcept {
     release();
 
     m_parts = std::move(other.m_parts);
+    m_nodes = std::move(other.m_nodes);
     m_meshes = std::move(other.m_meshes);
     m_materials = std::move(other.m_materials);
     m_textures = std::move(other.m_textures);
@@ -424,6 +427,7 @@ O5MModelAsset& O5MModelAsset::operator=(O5MModelAsset&& other) noexcept {
     m_ownedIds = std::move(other.m_ownedIds);
 
     other.m_parts.clear();
+    other.m_nodes.clear();
     other.m_meshes.clear();
     other.m_materials.clear();
     other.m_textures.clear();
@@ -439,6 +443,7 @@ void O5MModelAsset::release() {
     }
     m_ownedIds.clear();
     m_parts.clear();
+    m_nodes.clear();
     m_meshes.clear();
     m_materials.clear();
     m_textures.clear();
@@ -807,8 +812,11 @@ O5MModelAsset O5MModelAsset::importGLB(O5MDevice& device,
             }
 
             std::unordered_set<int> visiting;
-            std::function<void(int, const glm::mat4&)> visitNode =
-                [&](int nodeIndex, const glm::mat4& parentTransform) {
+            // glTF node index -> row in the node table; -1 until first visited
+            std::vector<int32_t> tableRow(model.nodes.size(), -1);
+            asset.m_nodes.reserve(model.nodes.size());
+            std::function<void(int, const glm::mat4&, int32_t)> visitNode =
+                [&](int nodeIndex, const glm::mat4& parentTransform, int32_t parentRow) {
                     if (nodeIndex < 0 ||
                         static_cast<size_t>(nodeIndex) >= model.nodes.size()) {
                         throw std::runtime_error(
@@ -825,25 +833,30 @@ O5MModelAsset O5MModelAsset::importGLB(O5MDevice& device,
                                   << " uses a skin; skinning is not supported\n";
                     }
 
-                    const glm::mat4 worldTransform =
-                        parentTransform * nodeLocalTransform(node);
+                    const glm::mat4 localTransform = nodeLocalTransform(node);
+                    const glm::mat4 worldTransform = parentTransform * localTransform;
+                    if (tableRow[nodeIndex] < 0) {
+                        tableRow[nodeIndex] = static_cast<int32_t>(asset.m_nodes.size());
+                        asset.m_nodes.push_back({ node.name, localTransform, parentRow });
+                    }
                     if (node.mesh >= 0 &&
                         static_cast<size_t>(node.mesh) < asset.m_meshes.size() &&
                         asset.m_meshes[node.mesh].get() != nullptr) {
                         asset.m_parts.push_back({
                             asset.m_meshes[node.mesh],
-                            worldTransform
+                            worldTransform,
+                            tableRow[nodeIndex]
                         });
                     }
 
                     for (int child : node.children) {
-                        visitNode(child, worldTransform);
+                        visitNode(child, worldTransform, tableRow[nodeIndex]);
                     }
                     visiting.erase(nodeIndex);
                 };
 
             for (int root : model.scenes[sceneIndex].nodes) {
-                visitNode(root, glm::mat4(1.0f));
+                visitNode(root, glm::mat4(1.0f), -1);
             }
         }
 

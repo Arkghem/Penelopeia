@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <limits>
 #include <numeric>
@@ -703,8 +704,15 @@ int run(const Args& args) {
                flightSim->camera().config().distance, flightSim->camera().config().height);
     }
 
-    // 读无人机的模型，建场景图（C18）。模型按包围盒摆到机体上，桨叶按飞行的参数画。
+    // 读无人机的模型，建场景图（C18）。模型按包围盒摆到机体上。桨：模型自己带桨、认得出枢轴时转它自己的（C18b），
+    // 认不出时按飞行的参数画四个
     if (!args.dronePath.empty()) {
+        if (args.droneIsDefault && !std::filesystem::exists(args.dronePath)) {
+            throw std::runtime_error(
+                "没有默认的无人机模型 " + args.dronePath + "。它是 CC BY-NC 4.0，不进仓库：按 assets/drone/来源说明.md 下载"
+                "原文件，再运行 python3 -I assets/drone/prepare.py <下载的 glb> assets/drone/inspire2.glb；"
+                "或者用 --drone 路径 指定别的模型");
+        }
         const flight::Params params = flight::FlightSim::paramsFor(flightSim->config());
         drone::Propellers props{
             .enabled = !args.noProps,
@@ -713,14 +721,26 @@ int run(const Args& args) {
         };
         drone = std::make_unique<Drone>(device,
             drone::ModelOptions{ .path = args.dronePath, .sizeMeters = args.droneSize, .yawDeg = args.droneYawDeg,
-                                 .upAxis = args.droneUp },
+                                 .upAxis = args.droneUp, .modelProps = !args.noModelProps },
             props, kFramesInFlight);
         const drone::ModelInfo& info = drone->info();
+        const bool ownProps = !info.pivots.empty() && props.enabled;
+        const char* propText = !props.enabled ? "不画也不转（--no-props）"
+            : ownProps ? "用模型自己的，跟着电机的转速转，转快了盖桨盘"
+            : args.noModelProps ? "按飞行的参数画四个（--no-model-props），跟着电机的转速转"
+            : "按飞行的参数画四个，跟着电机的转速转（模型里没认出桨）";
         printf("无人机：%s，%zu 个部件、%u 个三角形、%zu 个材质、%zu 张贴图；摆到机体上前后 %.3f 米、左右 %.3f 米、"
                "高 %.3f 米（比例 %.3f）；桨叶%s\n",
                info.name.c_str(), info.parts, info.triangles, info.materials, info.textures,
-               info.sizeMeters.x, info.sizeMeters.y, info.sizeMeters.z, info.scale,
-               props.enabled ? "按飞行的参数画，跟着电机的转速转" : "不画（--no-props）");
+               info.sizeMeters.x, info.sizeMeters.y, info.sizeMeters.z, info.scale, propText);
+        static const char* kMotorNames[4] = { "前右，顺时针", "后右，逆时针", "后左，顺时针", "前左，逆时针" };
+        for (const drone::PivotInfo& pivot : info.pivots) {
+            const int motor = std::clamp(pivot.motor, 0, 3);
+            printf("    桨的枢轴 %s：在机体的 (%+.3f %+.3f %+.3f) 米，对到 %d 号电机（%s），半径 %.3f 米，桨盘在枢轴上方 %.1f 毫米，"
+                   "转轴离竖直 %.1f 度\n",
+                   pivot.name.c_str(), pivot.position.x, pivot.position.y, pivot.position.z, motor, kMotorNames[motor],
+                   pivot.radius, pivot.discOffset * 1000.0f, pivot.tiltDeg);
+        }
     }
 
     // 从画面解算的光照（C19）：每上一张新的神经帧算一次，在一条工作线程上（light::Worker）。--no-image-light 用 C18 的

@@ -11,6 +11,11 @@ struct BeatDumpSpec {
     std::string dir;        // PNG 和 beats.csv 写在这里；里面已经有留图就报错
 };
 
+// 默认的无人机模型（C18b，12 月 15 日本人定）：geoffreycouppey 的 DJI Inspire 2 with Zenmuse X5S，CC BY-NC 4.0。
+// 不进仓库，取法见 assets/drone/来源说明.md。路径按仓库的根目录给（命令都是在那里执行的）
+constexpr char kDefaultDroneModel[] = "assets/drone/inspire2.glb";
+constexpr double kDefaultDroneSize = 0.70;   // 米，水平方向最长的一边：按 13 寸桨算的真实大小（估计）
+
 struct Args {
     std::string host = "127.0.0.1";
     uint16_t port = 9000;
@@ -54,11 +59,14 @@ struct Args {
     bool noWind = false;             // --no-wind
     bool scriptFlight = false;       // 没有窗口时照脚本飞（flight/FlightInput.h 的 FlightScript），要配 --fly
     // 无人机的模型（C18，render/Drone.h）。不给 --drone 就不画无人机。都要配 --fly
-    std::string dronePath;           // --drone：.glb
+    std::string dronePath;           // --drone 路径：.glb；路径不给是默认的模型 kDefaultDroneModel
+    bool droneIsDefault = false;     // --drone 没给路径
+    bool droneSizeGiven = false;     // --drone-size 给了（不给时默认的模型用 kDefaultDroneSize，别的模型用 0.30）
     double droneSize = 0.30;         // --drone-size：模型在水平方向最长的一边画成多少米；0 用模型原来的尺寸和位置
     double droneYawDeg = 0.0;        // --drone-yaw：先绕模型的竖直轴转多少度（机头不朝模型 +z 的）
     char droneUp = 'y';              // --drone-up y|z：模型的竖直轴是 y（glTF 的规定）还是 z
-    bool noProps = false;            // --no-props：不自己画桨叶和桨盘（模型自己带桨的时候）
+    bool noProps = false;            // --no-props：桨不画也不转（模型自己的桨停在原地，桨盘也不盖）
+    bool noModelProps = false;       // --no-model-props：不转模型自己的桨，回到自己画四个桨叶的做法（对照）
 
     // 无人机的光照（C19）。都要配 --drone
     bool noImageLight = false;       // --no-image-light：用固定的占位灯光（对照）；默认从上屏的神经帧里解算

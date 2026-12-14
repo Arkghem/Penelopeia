@@ -2,8 +2,9 @@
 
 // 无人机（C18）：客户端模拟的四旋翼画在神经背景上。模型是 glTF（o-5M 的 O5MModelAsset::importGLB 读进来），
 // 着色是 Cook-Torrance（GGX 的法线分布、Smith 的遮蔽、Schlick 的菲涅耳），照上游的 shaders/pbr/pbr.glsl 抄，
-// 带法线贴图、金属度粗糙度贴图、遮蔽贴图和自发光；桨叶是按飞行的参数自己生成的四个，跟着电机的转速转，
-// 转快了换成半透明的桨盘。
+// 带法线贴图、金属度粗糙度贴图、遮蔽贴图和自发光。
+// 桨：模型自己带的桨认得出枢轴时转它自己的（12 月 15 日，findPropPivot），认不出时画自己生成的四个桨叶；
+// 两种都在转快了时盖一片半透明的桨盘。
 //
 // 两层世界（书签分支 surveying-v3 里前景层的那几条，12 月 13 日在 MoltenVK 和 KosmicKrisp 上都验过）：
 //   - 投影是针孔，和重投影同一条：像素 (u, v) = (fx·x/z + cx, fy·y/z + cy)，(x, y, z) 是相机坐标，OpenCV 的轴
@@ -49,15 +50,34 @@ struct ModelOptions {
     // 模型画多大：包围盒在水平方向（机体的前后和左右）最长的一边缩放到它。不大于 0 时用模型原来的尺寸和位置
     double sizeMeters = 0.30;
     double yawDeg = 0.0;          // 先绕模型的竖直轴转多少度（机头不朝模型 +z 的）
-    char upAxis = 'y';            // 模型的竖直轴：y（glTF 的规定）或 z（按 Blender 的坐标导出、没换成 y 向上的；占位，等真模型再对）
+    char upAxis = 'y';            // 模型的竖直轴：y（glTF 的规定）或 z（按 Blender 的坐标导出、没换成 y 向上的）
+    // 模型自己带的桨（认得出枢轴的）跟着电机转，这时不再画自己生成的桨叶（12 月 15 日）。false 回到 C18 的做法：--no-model-props，对照
+    bool modelProps = true;
 };
 
-// 桨叶的几何按飞行的参数来（flight::armDistance、flight::Params 的 propRadius）
+// 桨叶的几何按飞行的参数来（flight::armDistance、flight::Params 的 propRadius）。模型自己带桨、认得出枢轴时，
+// 转的是模型自己的桨，这里只留桨盘（盖在模型的枢轴上，半径取模型的）；--no-props 连桨盘也不画、模型的桨也不转
 struct Propellers {
-    bool enabled = true;          // 自己画四个桨。模型自己带的桨叶不会转（认不出哪几个节点是桨），带了就和这里的重了，用 --no-props 关掉这边的
+    bool enabled = true;
     double armDistance = 0.0;     // 米，电机到重心的力臂
     double radius = 0.0;          // 米，桨的半径
 };
+
+// 模型自己的桨：枢轴的认法是几何的（Drone.cpp 的 findPropPivot），不认具体的名字
+// 某个网格部件从它自己的节点往上找，第一个“名字里带 prop 或 rotor、而且这个部件的包围球以它的原点为毂（球心离原点
+// 不到半径的三成）”的节点是枢轴；网格的原点不在桨上的节点自己不算，往上爬到真正的枢轴。
+struct PropPivot {
+    int32_t row = -1;             // 枢轴在节点表里的序号；找不到是 -1
+    glm::dmat4 toPivot{ 1.0 };    // 部件的坐标 → 枢轴的坐标：从枢轴往下到部件的各节局部变换的积（不含枢轴自己的）
+};
+// sphere 是部件网格的包围球（球心、半径，网格自己的坐标），partRow 是部件的节点在 nodes 里的序号
+PropPivot findPropPivot(const std::vector<O5MModelNode>& nodes, int32_t partRow, const glm::dvec4& sphere);
+// 位置（机体的坐标，米）落在哪个电机的角上：0 前右、1 后右、2 后左、3 前左（和 flight::torqueFromThrust 同一个布局）
+int motorAt(const glm::dvec3& positionInBody);
+// 桨每秒转多少弧度（视觉上的，电机满转速时），转角的正负和反扭矩一致：顺时针的电机（0、2）从上往下看往顺时针转
+constexpr double kSpinRadPerSec = 80.0;
+// 下一拍的转角：motors 是四个电机的转速（0 到 1），dt 是物理时钟走过的时间
+std::array<double, 4> advancePropAngle(const std::array<double, 4>& angle, const std::array<double, 4>& motors, double dt);
 
 // 灯光，基准的坐标里，都是线性的
 struct Light {
@@ -75,6 +95,15 @@ Light defaultLight(const glm::dmat4& cameraC2w);
 Light lightFrom(const light::Estimate& estimate);
 
 // 读进来的模型的样子，给日志和测试看
+struct PivotInfo {
+    std::string name;                     // 枢轴节点的名字
+    int motor = -1;                       // 对到的电机（motorAt）
+    glm::vec3 position{ 0.0f };           // 枢轴在机体里的位置，米
+    float radius = 0.0f;                  // 桨的半径（包围球的），米
+    float discOffset = 0.0f;              // 桨盘在枢轴上方多远（沿着转轴，米）
+    float tiltDeg = 0.0f;                 // 转轴离机体竖直轴的角度
+};
+
 struct ModelInfo {
     std::string name;                     // 文件名
     size_t parts = 0;                     // 节点，也就是绘制项
@@ -85,6 +114,7 @@ struct ModelInfo {
     glm::vec3 boundsMax{ 0.0f };
     glm::vec3 sizeMeters{ 0.0f };         // 包围盒各边的长，摆到机体上以后的
     float scale = 1.0f;                   // 摆到机体上时乘的比例
+    std::vector<PivotInfo> pivots;        // 模型自己带的桨（ModelOptions::modelProps 开着时认出来的）；空的是没有、或者关着
 };
 
 // 粗糙度的下限：再小的话 GGX 的分布在正反射方向上除以 0
@@ -150,6 +180,11 @@ private:
         glm::mat4 model{ 1.0f };           // 模型的坐标（米）→ 机体
         uint32_t material = 0;
         float opacity = 1.0f;              // 不透明度乘在材质的 alpha 上（桨盘）
+        // 模型自己的桨（pivot 不小于 0）：转着画时矩阵是“枢轴节点的变换 · 绕 axis 的旋转 · pivotLocal”，
+        // 也就是枢轴节点转了、它下面的网格跟着走；不转时就是 model
+        int32_t pivot = -1;
+        glm::mat4 pivotBase{ 1.0f };       // 枢轴节点的坐标 → 机体
+        glm::mat4 pivotLocal{ 1.0f };      // 部件的坐标 → 枢轴的坐标（不含缩放和摆到机体上的变换）
     };
 
     // 管线的四种：单面/双面 × 不透明/半透明
@@ -159,7 +194,8 @@ private:
     uint32_t addModelMaterial(const O5MResourceHandle<O5MMaterialResource>& source);
     uint32_t addFlatMaterial(const glm::vec4& albedo, float metallic, float roughness, const glm::vec4& emissive,
                              bool doubleSided, bool blend);
-    void buildPropGeometry(double armDistance, double radius);
+    // 桨的几何和两个平的材质：桨盘总有（单位半径的一片），blades 时加自己生成的两片桨叶
+    void buildPropGeometry(bool blades);
     void finalizeMaterials(void);
 
     O5MDevice& m_device;
@@ -191,8 +227,9 @@ private:
 
     std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)> m_pipelines;
 
-    // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角
-    bool m_props = false;
+    // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角。桨盘是单位半径的一片，record 时缩放
+    bool m_props = false;              // 自己生成的桨叶和桨盘都在（C18 的做法）
+    bool m_discs = false;              // 桨盘在（自己生成的，或者盖在模型的枢轴上的）
     std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> m_propVertices = { nullptr, nullptr };
     std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> m_propIndices = { nullptr, nullptr };
     uint32_t m_bladeIndexCount = 0;
@@ -202,7 +239,20 @@ private:
     uint32_t m_bladeMaterial = 0;
     uint32_t m_discMaterial = 0;
     std::array<glm::dvec3, 4> m_motorPositions{};   // 机体系，米
-    std::array<double, 4> m_propAngle{};            // 弧度
+    double m_propRadius = 0.0;                      // 自己生成的桨的半径，米
+    std::array<double, 4> m_propAngle{};            // 弧度，四个电机的桨各一个
     double m_lastFlightT = 0.0;
     bool m_flightStarted = false;
+
+    // 模型自己的桨：枢轴
+    struct Pivot {
+        glm::dvec3 axis{ 0.0, 0.0, 1.0 };    // 转轴，枢轴自己的坐标，已归一、在机体里朝上（+z）
+        glm::dvec3 position{ 0.0 };           // 枢轴的原点在机体里的位置，米
+        glm::dmat3 frame{ 1.0 };              // 桨盘的坐标 → 机体：第三列是转轴在机体里的方向
+        double discOffset = 0.0;              // 桨盘离枢轴的原点多远（沿着转轴，米）：桨沿转轴最高的地方，桨未必在枢轴的原点上
+        double radius = 0.0;                  // 桨的半径，米
+        int motor = -1;
+    };
+    std::vector<Pivot> m_pivots;
+    bool m_modelProps = false;                // 模型自己的桨在转（认出了枢轴，桨也开着）
 };

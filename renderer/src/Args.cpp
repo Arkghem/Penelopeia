@@ -66,12 +66,17 @@ const char* kUsage =
     "  --meters-per-u 数    场景的尺度，极速和相机速度的换算用，默认 0.9（长城量到 0.90 到 0.92，巨石阵 0.58）\n"
     "  --no-wind            没有风（默认有：定常 0.6 米/秒加阵风 0.3）\n"
     "  --script-flight      没有窗口时照脚本飞（起飞、加速、巡航、转半圈、飞回来、逆风、落地，44 秒），要配 --fly\n"
-    "  --drone 路径.glb     无人机的模型（glTF 2.0 的 .glb，贴图嵌在里面或者和它放在一个目录），要配 --fly。\n"
-    "                      按背景此刻对应的相机和同一份内参投影，Cook-Torrance 着色；不给就不画\n"
-    "  --drone-size 数      模型在水平方向最长的一边画成多少米，默认 0.30；0 用模型原来的尺寸和位置\n"
+    "  --drone [路径.glb]   无人机的模型（glTF 2.0 的 .glb，贴图嵌在里面或者和它放在一个目录），要配 --fly。\n"
+    "                      按背景此刻对应的相机和同一份内参投影，Cook-Torrance 着色；不给 --drone 就不画。\n"
+    "                      路径不给是默认的模型 assets/drone/inspire2.glb（DJI Inspire 2，不进仓库，\n"
+    "                      取法见 assets/drone/来源说明.md）\n"
+    "  --drone-size 数      模型在水平方向最长的一边画成多少米；默认的模型是 0.70（真实大小），给了路径的模型是 0.30；\n"
+    "                      0 用模型原来的尺寸和位置\n"
     "  --drone-yaw 度       先绕模型的竖直轴转多少度（机头不朝模型 +z 的），默认 0\n"
     "  --drone-up y|z       模型的竖直轴：y（glTF 的规定，默认）或 z（按 Blender 的坐标导出、没换的）\n"
-    "  --no-props           不自己画桨叶和桨盘（默认按飞行的参数画四个，跟着电机的转速转）\n"
+    "  --no-props           桨不画也不转。默认：模型自己带桨、认得出枢轴时转它自己的，认不出时按飞行的参数画四个；\n"
+    "                      转快了盖一片半透明的桨盘\n"
+    "  --no-model-props     不转模型自己的桨，按飞行的参数画四个桨叶（对照）\n"
     "  --no-image-light    无人机的灯光用固定的占位光（对照）。默认从上屏的神经帧里解算：环境光是一阶球谐，太阳是亮斑的质心\n"
     "  --sun x,y,z,强度    方向光的方向手动给：基准里指向太阳的方向（x 右、y 下、z 前），不给就是默认的；强度可以不给\n"
     "                      （从画面来），给 0 是关掉方向光。环境光总是从画面解算。例：--sun -0.5,-0.55,-0.67,2.4\n"
@@ -278,10 +283,19 @@ Args parseArgs(int argc, char** argv) {
             args.noWind = true;
         } else if (arg == "--script-flight") {
             args.scriptFlight = true;
-        } else if (const auto v = valueOf(arg, "drone", i, argc, argv)) {
-            args.dronePath = std::string(*v);
+        } else if (arg == "--drone" || arg.rfind("--drone=", 0) == 0) {
+            // 路径可以不给：不给是默认的模型。下一个参数以 - 开头（或者没有了）就当没给
+            if (arg.size() > 8) {                    // "--drone=" 是 8 个字符
+                args.dronePath = std::string(arg.substr(8));
+            } else if (i + 1 < argc && argv[i + 1][0] != '-') {
+                args.dronePath = argv[++i];
+            } else {
+                args.dronePath = kDefaultDroneModel;
+                args.droneIsDefault = true;
+            }
         } else if (const auto v = valueOf(arg, "drone-size", i, argc, argv)) {
             args.droneSize = real(*v, "drone-size", 0.0, 10.0);
+            args.droneSizeGiven = true;
         } else if (const auto v = valueOf(arg, "drone-yaw", i, argc, argv)) {
             args.droneYawDeg = real(*v, "drone-yaw", -360.0, 360.0);
         } else if (const auto v = valueOf(arg, "drone-up", i, argc, argv)) {
@@ -291,6 +305,8 @@ Args parseArgs(int argc, char** argv) {
             args.droneUp = (*v)[0];
         } else if (arg == "--no-props") {
             args.noProps = true;
+        } else if (arg == "--no-model-props") {
+            args.noModelProps = true;
         } else if (arg == "--no-image-light") {
             args.noImageLight = true;
         } else if (arg == "--post") {
@@ -351,6 +367,13 @@ Args parseArgs(int argc, char** argv) {
     }
     if (!args.dronePath.empty() && !args.fly) {
         throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);
+    }
+    if (args.noProps && args.noModelProps) {
+        throw std::runtime_error(std::string("--no-props 和 --no-model-props 只能给一个\n\n") + kUsage);
+    }
+    // 默认的模型按真实大小画，--drone-size 给了就用给的
+    if (args.droneIsDefault && !args.droneSizeGiven) {
+        args.droneSize = kDefaultDroneSize;
     }
     if (args.dronePath.empty() && (args.noImageLight || args.hasSun)) {
         throw std::runtime_error(std::string("--no-image-light 和 --sun 要配 --drone\n\n") + kUsage);

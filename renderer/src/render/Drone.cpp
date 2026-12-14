@@ -1,6 +1,7 @@
 #include "render/Drone.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -18,7 +19,7 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr float kPiF = 3.14159265358979f;
 constexpr uint32_t kMaxMaterials = 32;      // 材质的表的大小，着色器里也是这个数
 constexpr double kNear = 0.05;              // 平面不被裁掉的最小深度（u），和书签分支里的前景层一样
-constexpr double kSpinRadPerSec = 80.0;     // 电机满转速时桨叶看着每秒转多少弧度（视觉上的，不是真转速）
+constexpr double kPivotCentreTolerance = 0.3;   // 枢轴：部件包围球的球心离节点的原点不到半径的这么多，才算以它为毂（三叶桨是 0.25）
 
 // 每帧的相机和灯光，std140：九个 vec4。不用 mat4，std140 和 std430 的排法就吵不起来。
 struct FrameUniforms {
@@ -362,6 +363,63 @@ double linearToSrgb(double linear) {
     return linear <= 0.0031308 ? linear * 12.92 : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055;
 }
 
+namespace {
+
+// 节点的名字像不像桨：带 prop（propeller、props）或 rotor，不分大小写
+bool looksLikeProp(const std::string& name) {
+    std::string lower;
+    lower.reserve(name.size());
+    for (const char c : name) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    return lower.find("prop") != std::string::npos || lower.find("rotor") != std::string::npos;
+}
+
+} // namespace
+
+PropPivot findPropPivot(const std::vector<O5MModelNode>& nodes, int32_t partRow, const glm::dvec4& sphere) {
+    PropPivot found;
+    if (partRow < 0 || static_cast<size_t>(partRow) >= nodes.size() || !(sphere.w > 0.0)) {
+        return found;
+    }
+    const glm::dvec3 centre(sphere);
+    // toPivot：部件的坐标 → 当前候选节点的坐标，是从候选节点往下到部件的各节局部变换的积。从部件自己开始（单位矩阵），
+    // 每往上一级，把下面那一节的局部变换乘在左边。部件的包围球顺着它换到候选节点的坐标里
+    glm::dmat4 toPivot(1.0);
+    for (size_t steps = 0; partRow >= 0 && steps <= nodes.size(); ++steps) {
+        const O5MModelNode& node = nodes[static_cast<size_t>(partRow)];
+        const glm::dvec3 centreInPivot = glm::dvec3(toPivot * glm::dvec4(centre, 1.0));
+        const double radiusInPivot = static_cast<double>(sphere.w) * glm::length(glm::dvec3(toPivot[0]));
+        if (radiusInPivot > 0.0 && glm::length(centreInPivot) <= kPivotCentreTolerance * radiusInPivot &&
+            looksLikeProp(node.name)) {
+            found.row = partRow;
+            found.toPivot = toPivot;
+            return found;
+        }
+        toPivot = glm::dmat4(node.localTransform) * toPivot;
+        partRow = node.parent;
+    }
+    return found;
+}
+
+int motorAt(const glm::dvec3& positionInBody) {
+    const bool front = positionInBody.x >= 0.0;
+    const bool left = positionInBody.y >= 0.0;
+    return left ? (front ? 3 : 2) : (front ? 0 : 1);
+}
+
+std::array<double, 4> advancePropAngle(const std::array<double, 4>& angle, const std::array<double, 4>& motors,
+                                       double dt) {
+    // 顺时针的电机（0、2）从上往下看往顺时针转，绕机体 +z 的转角是负的，和反扭矩一致（flight::torqueFromThrust 里它们
+    // 给正的偏航力矩）。C18 起自己画的桨是反的，12 月 15 日改。转角对 2π 取余，飞久了也不丢有效数字
+    std::array<double, 4> out{};
+    for (size_t i = 0; i < 4; ++i) {
+        const double turned = angle[i] + (i % 2 == 0 ? -1.0 : 1.0) * std::clamp(motors[i], 0.0, 1.0) * kSpinRadPerSec * dt;
+        out[i] = turned - 2.0 * kPi * std::floor((turned + kPi) / (2.0 * kPi));
+    }
+    return out;
+}
+
 } // namespace drone
 
 Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::Propellers& props,
@@ -400,6 +458,10 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
     glm::dvec3 lower(std::numeric_limits<double>::max());
     glm::dvec3 upper(std::numeric_limits<double>::lowest());
     std::unordered_map<const O5MMaterialResource*, uint32_t> materialOf;
+    // 模型自己的桨：每个绘制项挂在哪个枢轴下（节点表里的序号，-1 是不在桨上）
+    const std::vector<O5MModelNode> nodeTable(m_asset.nodes().begin(), m_asset.nodes().end());
+    std::vector<double> itemRadius;                 // 每个绘制项：包围球的半径（模型的坐标）
+    std::vector<std::pair<glm::vec3, glm::vec3>> itemBounds;   // 每个绘制项：网格的包围盒（网格自己的坐标）
     for (const O5MModelPart& part : m_asset.parts()) {
         const O5MMeshResource& mesh = *part.mesh;
         const glm::dmat4 world(part.worldTransform);
@@ -412,6 +474,10 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
             lower = glm::min(lower, p);
             upper = glm::max(upper, p);
         }
+        const glm::dvec4 sphere(mesh.getBoundsSphere());
+        const double radiusModel = sphere.w * glm::length(glm::dvec3(world[0]));
+        const drone::PropPivot pivot = model.modelProps ? drone::findPropPivot(nodeTable, part.node, sphere)
+                                                        : drone::PropPivot{};
         for (const O5MMeshResource::SubMesh& sub : mesh.getSubMeshes()) {
             if (sub.indexCount == 0 || !sub.material) {
                 continue;
@@ -427,13 +493,76 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
                 found = materialOf.emplace(sub.material.get(), addModelMaterial(sub.material)).first;
             }
             item.material = found->second;
+            item.pivot = pivot.row;
+            item.pivotLocal = glm::mat4(pivot.toPivot);
             m_model.push_back(item);
+            itemRadius.push_back(radiusModel);
+            itemBounds.emplace_back(meshMin, meshMax);
             m_info.triangles += sub.indexCount / 3;
         }
         ++m_info.parts;
     }
     m_info.materials = m_materials.size();
     m_info.textures = m_asset.textures().size();
+
+    // ---- 模型自己的桨：归并枢轴（这时绘制项还在模型的坐标里）----
+    // 每个枢轴：节点的世界变换（模型的坐标）从它下面随便哪个部件拿（部件的世界变换乘 toPivot 的逆），转轴取它三根局部轴里
+    // 最接近模型竖直轴的那一根、再掰成朝上；半径取它下面部件的包围球里最大的；桨盘放在桨沿转轴最高的地方再抬半毫米
+    // （桨未必在枢轴的原点上，也不一定在它的哪一侧）
+    std::vector<glm::dmat4> pivotWorlds;
+    std::vector<int32_t> pivotRows;                 // 每个枢轴的节点在表里的序号
+    {
+        const bool zUp = model.upAxis == 'z' || model.upAxis == 'Z';
+        const glm::dvec3 modelUp = zUp ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(0.0, 1.0, 0.0);
+        for (DrawItem& item : m_model) {
+            if (item.pivot < 0) {
+                continue;
+            }
+            size_t p = 0;
+            while (p < pivotRows.size() && pivotRows[p] != item.pivot) {
+                ++p;
+            }
+            if (p == pivotRows.size()) {
+                pivotWorlds.push_back(glm::dmat4(item.model) * glm::inverse(glm::dmat4(item.pivotLocal)));
+                pivotRows.push_back(item.pivot);
+                m_pivots.push_back(Pivot{});
+                const glm::dmat4& pivotWorld = pivotWorlds.back();
+                const glm::dmat3 rotation(pivotWorld);
+                int best = 0;
+                double bestAlong = 0.0;
+                for (int a = 0; a < 3; ++a) {
+                    const double along = glm::dot(glm::normalize(glm::dvec3(rotation[a])), modelUp);
+                    if (a == 0 || std::abs(along) > std::abs(bestAlong)) {
+                        best = a;
+                        bestAlong = along;
+                    }
+                }
+                glm::dvec3 axis(0.0);
+                axis[best] = bestAlong < 0.0 ? -1.0 : 1.0;
+                m_pivots.back().axis = axis;
+            }
+            item.pivot = static_cast<int32_t>(p);
+        }
+        for (size_t i = 0; i < m_model.size(); ++i) {
+            if (m_model[i].pivot < 0) {
+                continue;
+            }
+            Pivot& pivot = m_pivots[static_cast<size_t>(m_model[i].pivot)];
+            pivot.radius = std::max(pivot.radius, itemRadius[i]);
+            // 包围盒的八个角换到枢轴的坐标里，沿转轴最高的那一个，再乘上枢轴自己的缩放换成模型的坐标（缩放可以挂在枢轴
+            // 上面：Inspire 2 的根节点上是 0.017，枢轴的坐标里桨的半径是 42，模型里是 0.69）
+            const glm::dmat4 toPivot(m_model[i].pivotLocal);
+            const glm::dmat4& pivotWorld = pivotWorlds[static_cast<size_t>(m_model[i].pivot)];
+            const double pivotScale = glm::length(glm::dvec3(pivotWorld[0]));
+            for (int c = 0; c < 8; ++c) {
+                const glm::dvec3 corner(c & 1 ? itemBounds[i].second.x : itemBounds[i].first.x,
+                                        c & 2 ? itemBounds[i].second.y : itemBounds[i].first.y,
+                                        c & 4 ? itemBounds[i].second.z : itemBounds[i].first.z);
+                pivot.discOffset = std::max(pivot.discOffset,
+                                            glm::dot(pivot.axis, glm::dvec3(toPivot * glm::dvec4(corner, 1.0))) * pivotScale);
+            }
+        }
+    }
 
     // 不透明的排在前面、半透明的在后面（桨盘最后画）
     std::stable_partition(m_model.begin(), m_model.end(), [this](const DrawItem& item) {
@@ -478,6 +607,49 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
         for (DrawItem& item : m_model) {
             item.model = glm::mat4(fit) * item.model;
         }
+        // 枢轴换到机体里：位置、桨盘的坐标（z 是转轴在机体里的方向）、米制的半径和桨盘的位置、对到的电机
+        for (size_t p = 0; p < m_pivots.size(); ++p) {
+            Pivot& pivot = m_pivots[p];
+            const glm::dmat4 inBody = fit * pivotWorlds[p];
+            pivot.position = glm::dvec3(inBody[3]);
+            const glm::dvec3 axisBody = glm::normalize(glm::dmat3(inBody) * pivot.axis);
+            glm::dvec3 u = std::abs(axisBody.z) < 0.9 ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(1.0, 0.0, 0.0);
+            u = glm::normalize(u - axisBody * glm::dot(u, axisBody));
+            pivot.frame = glm::dmat3(u, glm::cross(axisBody, u), axisBody);
+            pivot.radius *= scale;
+            pivot.discOffset *= scale;
+            pivot.motor = drone::motorAt(pivot.position);
+            drone::PivotInfo info;
+            info.name = nodeTable[static_cast<size_t>(pivotRows[p])].name;
+            info.motor = pivot.motor;
+            info.position = glm::vec3(pivot.position);
+            info.radius = static_cast<float>(pivot.radius);
+            info.discOffset = static_cast<float>(pivot.discOffset);
+            info.tiltDeg = static_cast<float>(glm::degrees(std::acos(std::clamp(axisBody.z, -1.0, 1.0))));
+            m_info.pivots.push_back(info);
+        }
+        for (DrawItem& item : m_model) {
+            if (item.pivot >= 0) {
+                item.pivotBase = glm::mat4(fit * pivotWorlds[static_cast<size_t>(item.pivot)]);
+            }
+        }
+    }
+
+    // ---- 桨的几何 ----
+    // 模型自己有桨（认出了枢轴、桨也开着）：转它的，只建桨盘。没有：C18 的做法，自己生成桨叶和桨盘。--no-props 什么都不建
+    const bool generated = props.enabled && props.radius > 0.0 && props.armDistance > 0.0;
+    m_modelProps = !m_pivots.empty() && props.enabled;
+    if (generated && m_pivots.empty()) {
+        // 电机的位置（机体系，米）：0 右前（顺时针）、1 右后（逆时针）、2 左后（顺时针）、3 左前（逆时针），和
+        // flight::torqueFromThrust 的布局一样
+        const double d = props.armDistance;
+        m_motorPositions = {
+            glm::dvec3(d, -d, 0.0), glm::dvec3(-d, -d, 0.0), glm::dvec3(-d, d, 0.0), glm::dvec3(d, d, 0.0),
+        };
+        m_propRadius = props.radius;
+        buildPropGeometry(true);
+    } else if (m_modelProps) {
+        buildPropGeometry(false);
     }
 
     // ---- 描述符的布局、默认的贴图 ----
@@ -529,10 +701,6 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
     }
     m_frameSets = frameSets;
 
-    // ---- 桨叶和桨盘 ----
-    if (props.enabled && props.radius > 0.0 && props.armDistance > 0.0) {
-        buildPropGeometry(props.armDistance, props.radius);
-    }
     finalizeMaterials();
 
     // ---- 管线：单面/双面 × 不透明/半透明。合成通道带着深度附件开 rendering，管线都按深度格式建 ----
@@ -611,36 +779,32 @@ uint32_t Drone::addFlatMaterial(const glm::vec4& albedo, float metallic, float r
     return static_cast<uint32_t>(m_materials.size() - 1);
 }
 
-void Drone::buildPropGeometry(double armDistance, double radius) {
-    // 电机的位置（机体系，米）：0 右前（顺时针）、1 右后（逆时针）、2 左后（顺时针）、3 左前（逆时针），和
-    // flight::torqueFromThrust 的布局一样
-    const double d = armDistance;
-    m_motorPositions = {
-        glm::dvec3(d, -d, 0.0), glm::dvec3(-d, -d, 0.0), glm::dvec3(-d, d, 0.0), glm::dvec3(d, d, 0.0),
-    };
-    // 桨叶：两片，沿桨自己的 ±x，平的，双面
-    const float r0 = 0.012f, r1 = static_cast<float>(radius);
-    const float root = 0.013f, tip = 0.019f;
+void Drone::buildPropGeometry(bool blades) {
+    // 桨叶（blades 时）：两片，沿桨自己的 ±x，平的，双面，半径是 m_propRadius
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
-    const auto quad = [&vertices, &indices](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
-        const uint32_t base = static_cast<uint32_t>(vertices.size());
-        for (const glm::vec3& p : { a, b, c, d }) {
-            vertices.push_back(flatVertex(p));
-        }
-        indices.insert(indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
-    };
-    quad(glm::vec3(r0, -root, 0.0f), glm::vec3(r1, -tip, 0.0f), glm::vec3(r1, tip, 0.0f), glm::vec3(r0, root, 0.0f));
-    quad(glm::vec3(-r0, root, 0.0f), glm::vec3(-r1, tip, 0.0f), glm::vec3(-r1, -tip, 0.0f), glm::vec3(-r0, -root, 0.0f));
-    m_bladeFirst = 0;
-    m_bladeIndexCount = static_cast<uint32_t>(indices.size());
-    // 桨盘：32 边形的一片，比桨叶高半毫米，半透明
+    if (blades) {
+        const float r0 = 0.012f, r1 = static_cast<float>(m_propRadius);
+        const float root = 0.013f, tip = 0.019f;
+        const auto quad = [&vertices, &indices](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (const glm::vec3& p : { a, b, c, d }) {
+                vertices.push_back(flatVertex(p));
+            }
+            indices.insert(indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+        };
+        quad(glm::vec3(r0, -root, 0.0f), glm::vec3(r1, -tip, 0.0f), glm::vec3(r1, tip, 0.0f), glm::vec3(r0, root, 0.0f));
+        quad(glm::vec3(-r0, root, 0.0f), glm::vec3(-r1, tip, 0.0f), glm::vec3(-r1, -tip, 0.0f), glm::vec3(-r0, -root, 0.0f));
+        m_bladeFirst = 0;
+        m_bladeIndexCount = static_cast<uint32_t>(indices.size());
+    }
+    // 桨盘：单位半径的 32 边形的一片，平的 z = 0；record 时缩放到桨的半径、沿着转轴抬半毫米（盖在桨叶上面）
     constexpr int kSegments = 32;
     const uint32_t centre = static_cast<uint32_t>(vertices.size());
-    vertices.push_back(flatVertex(glm::vec3(0.0f, 0.0f, 0.0005f)));
+    vertices.push_back(flatVertex(glm::vec3(0.0f)));
     for (int i = 0; i < kSegments; ++i) {
         const float angle = 2.0f * kPiF * static_cast<float>(i) / static_cast<float>(kSegments);
-        vertices.push_back(flatVertex(glm::vec3(r1 * std::cos(angle), r1 * std::sin(angle), 0.0005f)));
+        vertices.push_back(flatVertex(glm::vec3(std::cos(angle), std::sin(angle), 0.0f)));
     }
     m_discFirst = static_cast<uint32_t>(indices.size());
     for (int i = 0; i < kSegments; ++i) {
@@ -662,9 +826,12 @@ void Drone::buildPropGeometry(double armDistance, double radius) {
     std::memcpy(indexMapped, indices.data(), static_cast<size_t>(indexBytes));
     m_propIndices.second.unmapMemory();
 
-    m_bladeMaterial = addFlatMaterial(glm::vec4(0.05f, 0.05f, 0.055f, 1.0f), 0.0f, 0.55f, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), true, false);
+    if (blades) {
+        m_bladeMaterial = addFlatMaterial(glm::vec4(0.05f, 0.05f, 0.055f, 1.0f), 0.0f, 0.55f, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), true, false);
+    }
     m_discMaterial = addFlatMaterial(glm::vec4(0.30f, 0.30f, 0.32f, 1.0f), 0.0f, 0.8f, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), true, true);
-    m_props = true;
+    m_props = blades;
+    m_discs = true;
 }
 
 void Drone::finalizeMaterials(void) {
@@ -734,7 +901,7 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
 
 void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dmat4& bodyToWorld,
                    double metresPerU, const std::array<double, 4>& motors, double flightT) {
-    if (m_model.empty() && !m_props) {
+    if (m_model.empty() && !m_discs) {
         return;
     }
     // 米 → u：模型矩阵的旋转部分乘上比例
@@ -746,18 +913,25 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
     const DescriptorSet& frameSet = m_frameSets[frameSlot % m_frameSets.size()];
     const vk::ShaderStageFlags stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
-    // 桨叶的转角按物理时钟积分；时钟倒退是重新起飞，归零
+    // 桨的转角按物理时钟积分；时钟倒退是重新起飞，归零
     if (m_flightStarted && flightT < m_lastFlightT) {
         m_propAngle.fill(0.0);
     }
     const double dt = m_flightStarted ? std::clamp(flightT - m_lastFlightT, 0.0, 0.1) : 0.0;
     m_lastFlightT = flightT;
     m_flightStarted = true;
-    for (size_t i = 0; i < 4; ++i) {
-        m_propAngle[i] += (i % 2 == 0 ? 1.0 : -1.0) * std::clamp(motors[i], 0.0, 1.0) * kSpinRadPerSec * dt;
-    }
+    m_propAngle = drone::advancePropAngle(m_propAngle, motors, dt);
 
-    const auto draw = [&](const DrawItem& item) {
+    // 模型的一个绘制项在基准里的矩阵。模型自己的桨绕枢轴转：枢轴节点转了，它下面的网格跟着走
+    const auto matrixOf = [&](const DrawItem& item) {
+        if (item.pivot < 0 || !m_modelProps) {
+            return body * item.model;
+        }
+        const Pivot& pivot = m_pivots[static_cast<size_t>(item.pivot)];
+        const glm::mat4 spin(glm::rotate(glm::dmat4(1.0), m_propAngle[static_cast<size_t>(pivot.motor)], pivot.axis));
+        return body * item.pivotBase * spin * item.pivotLocal;
+    };
+    const auto draw = [&](const DrawItem& item, const glm::mat4& matrix) {
         const Material& material = m_materials[item.material];
         O5MPipeline& pipeline = *m_pipelines[variantOf(material)];
         pipeline.bindPipeline(cmd);
@@ -765,14 +939,14 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
         pipeline.bindDescriptorSets(cmd, 0, sets);
         cmd.bindVertexBuffers(0, item.vertices, vk::DeviceSize(0));
         cmd.bindIndexBuffer(item.indices, 0, vk::IndexType::eUint32);
-        pipeline.pushConstant(cmd, stages, DronePush{ body * item.model, item.material, item.opacity });
+        pipeline.pushConstant(cmd, stages, DronePush{ matrix, item.material, item.opacity });
         cmd.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
     };
 
     // 不透明的先画，半透明的后画，桨盘最后
     for (const DrawItem& item : m_model) {
         if (!m_materials[item.material].blend) {
-            draw(item);
+            draw(item, matrixOf(item));
         }
     }
     if (m_props) {
@@ -784,33 +958,45 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
             blade.indices = *m_propIndices.first;
             blade.firstIndex = m_bladeFirst;
             blade.indexCount = m_bladeIndexCount;
-            blade.model = glm::mat4(rotor);
             blade.material = m_bladeMaterial;
-            blade.opacity = 1.0f;
-            draw(blade);
+            draw(blade, body * glm::mat4(rotor));
         }
     }
     for (const DrawItem& item : m_model) {
         if (m_materials[item.material].blend) {
-            draw(item);
+            draw(item, matrixOf(item));
         }
     }
-    if (m_props) {
-        for (size_t i = 0; i < 4; ++i) {
-            // 转快了桨叶在画面上闪，盖一片半透明的桨盘
-            const float alpha = 0.30f * smoothstep(0.15f, 0.6f, static_cast<float>(motors[i]));
+    if (m_discs) {
+        // 转快了桨叶在画面上闪，盖一片半透明的桨盘：单位半径的一片缩放到桨的半径，沿着转轴抬半毫米，盖在桨叶上面
+        const auto disc = [&](const glm::dmat4& placement, double radius, size_t motor) {
+            const float alpha = 0.30f * smoothstep(0.15f, 0.6f, static_cast<float>(motors[motor]));
             if (alpha < 0.01f) {
-                continue;
+                return;
             }
             DrawItem disc;
             disc.vertices = *m_propVertices.first;
             disc.indices = *m_propIndices.first;
             disc.firstIndex = m_discFirst;
             disc.indexCount = m_discIndexCount;
-            disc.model = glm::mat4(glm::translate(glm::dmat4(1.0), m_motorPositions[i]));
+            disc.model = glm::mat4(placement * glm::translate(glm::dmat4(1.0), glm::dvec3(0.0, 0.0, 0.0005)) *
+                                   glm::scale(glm::dmat4(1.0), glm::dvec3(radius)));
             disc.material = m_discMaterial;
             disc.opacity = alpha;
-            draw(disc);
+            draw(disc, body * disc.model);
+        };
+        if (m_props) {
+            for (size_t i = 0; i < 4; ++i) {
+                disc(glm::translate(glm::dmat4(1.0), m_motorPositions[i]), m_propRadius, i);
+            }
+        }
+        if (m_modelProps) {
+            // 模型自己的桨：盘在枢轴上，桨的平面不一定过枢轴的原点，放在桨沿转轴最高的地方
+            for (const Pivot& pivot : m_pivots) {
+                glm::dmat4 placement(pivot.frame);
+                placement[3] = glm::dvec4(pivot.position + pivot.frame * glm::dvec3(0.0, 0.0, pivot.discOffset), 1.0);
+                disc(placement, pivot.radius, static_cast<size_t>(std::max(pivot.motor, 0)));
+            }
         }
     }
 }

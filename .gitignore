@@ -60,6 +60,9 @@ data/recordings/
 *.mov
 *.webm
 
+# 无人机的模型是 CC BY-NC 4.0，不进仓库（assets/drone/来源说明.md）；仓库里只有来源说明和准备脚本
+assets/drone/*.glb
+
 # 日志
 *.log
 logs/
