@@ -113,6 +113,13 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | 飞行状态塞进左上的调试面板，832×464 下连帮助行都看不见 | 试跑的截图 | AI 助手 | 给玩家看的飞行 OSD 单独开在右上角（不跟着 `H` 走），调试信息留在左边 |
 | `run_flight.sh` 只做过 `bash -n`，真跑报 `unbound variable`；`analyze.py` 里两个数算错 | 第一次真跑；试跑的汇总表 | AI 助手，是自己造成的 | `$name：` 改成 `${name}：`（和当天凌晨 `scene_bridge.sh` 同一个坑）；修了分析脚本。规则：量数据的脚本要在机器空着时跑，试跑的产物放别的目录 |
 | 用脚本改 `AGENTS.md`，往列表的切片里赋了一个字符串，Python 按字符拆开插入，文件从 325 行涨到 2020 行 | 改完数行数 | AI 助手，是自己造成的 | `git checkout` 取回来重做，整行用 `insert` 或者先拆成列表再插 |
+| 无人机的管线里一个开放的四边形被背面剔除掉了；封闭的立方体测试全过，看不出正反 | 加了开放曲面的测试 | AI 助手，是自己造成的 | glTF 的正面是“从外面看逆时针”，模型到相机只经旋转，应是 `VK_FRONT_FACE_COUNTER_CLOCKWISE`；书签分支里前景层的 CLOCKWISE 来自摆模型时翻了一次 y。规则写进 `AGENTS.md`（提交 `a8c456b`） |
+| glTF 的基色在 GPU 上蓝色是 0，红绿对 | 逐像素的测试里棋盘格的一个采样点差了几十个灰阶 | AI 助手，是自己造成的 | 顶点颜色的属性格式写成 `eR32G32Sfloat`（少一个 B）；写了一个打印着色器中间值的探针驱动才定位到，改成 `eR32G32B32Sfloat` |
+| 棋盘格贴图的暗格在 GPU 上比 CPU 的期望亮 2 到 3 个灰阶 | 同上，改完格式以后还差 | AI 助手 | 硬件的双线性权重只有 8 位精度，亚像素的偏移下暗格混进亮格；测试里把纹理的中心对到像素的中心上，之后逐码相同 |
+| CPU 版的 Cook-Torrance 和 GPU 的差在 1e-7 的量级，对拍的容差 1e-9 不过 | 单元测试 | AI 助手 | 容差放到 1e-6（Smith 遮蔽项在 GPU 上是 32 位浮点算的） |
+| 按 R 重新起飞以后机体立刻压机头加速（0.13 秒 10 度），不悬停 | 做 C18 的“按 R 以后机体在不在原处”的逐拍留图时机体不在原处 | AI 助手，是 C17 里留下的错 | 脚本飞行的时钟在重置时不清（`flightScriptStarted`），重新起飞以后照旧按巡航的杆量飞；三处重置都清掉，端到端测试加“重新起飞以后 1.8 秒内倾角不到 0.5°、油门在悬停值上”（提交 `451169b`） |
+| 端到端测试里机体的上边比针孔投影算出来的高 11 像素 | `test_drone` 的四条边断言 | AI 助手，是测试期望的错 | 相机在机体上方 0.6 米，看得见顶面：轮廓是正对的那个面加顶面的梯形，期望改成两者 |
+| 数据脚本一晚上四次在真跑时报 `unbound variable`（`$OUT（`、`$name：`、`$KK）`） | `run_shots.sh`、`run_ab.sh`、`run_tests.sh`、C17 的 `run_flight.sh` 各一次 | AI 助手，是自己造成的 | 同一个 bash 3.2 的坑（变量后面紧跟汉字或全角符号）；写了一个一行的 perl 检查，脚本写完先过一遍再跑，记进 `AGENTS.md` 的操作规则 |
 
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
@@ -316,3 +323,11 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
   - AI 助手在这一段里自己出的错和纠正：见上面“手动解决的工程问题”里这一天的后八行。
   - 本人在这一段里说的：“不需要管电池”。起因是 AI 助手在汇报里提了电池的状态，还在两处把“接着电源”写成了量数据的前提；AI 助手去掉了这几处说法（`AGENTS.md`、`run_flight.sh`、`JOURNAL.md`），电池那条规则是 12 月 13 日本人定的，原文没有动。等本人的：挑模型的候选、提案里占位的默认值、开 Docker Desktop、带窗口飞一飞。
   - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-14_C17_flight/`（`flight_test.txt`、`gain_sweep.txt`、`gain_sweep.cpp`、`run_flight.sh`、`analyze.py`）；`docs/游戏提案.md`；`docs/报告草稿.md` 第 5 节；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
+
+- 第十六段（C18：无人机的 PBR；C17 和 C18 的数据；B3 的诊断重量；22:00 到 23:30，在 `foreground` 上）：接上一段，按本人批准的计划做 C18，比排期早两天。本人没有新的输入；22:20 以后游戏关着，机器空着。
+  - AI 助手做的：`renderer/src/render/Drone.{h,cpp}`（o-5M 的 `importGLB` 读 glTF，Cook-Torrance 照上游的 `shaders/pbr/pbr.glsl` 抄，五张贴图，CPU 版的着色给测试对拍，桨叶和桨盘跟着电机的转速转）、`render/SceneTarget`（RGBA16F 加深度）、`Composer` 的场景通道、`cam::backgroundCamera`、`--drone` 等五个参数、CSV 的三列、HUD 的“景”；o-5M 裁剪版改了两处（glTF 导入留下切线的正负号、网格留下包围盒，`third_party/o-5M/接入说明.md` 有记）。提交 `11d5b3e`、`80f0578`、`a8c456b`、`451169b`、`33fecdc`。顺手修了 C17 里的一处（脚本飞行重新起飞时不从头来）。
+  - AI 助手做的核对：`penelopeia_drone_test` 逐像素（MoltenVK 34 项、KosmicKrisp 32 项，验证层各 0 条）；老路的 `warp_test` 42 项、`gpu_timer_test` 383 项、`camera_test` 1237 项；o-5M 自己的 7 个回归测试；`mock/test_flight_play.py` 6 条（MoltenVK 全过，带无人机的 3 条在 KosmicKrisp 上也过）；机器空着时全套 ctest 14 条、Python 73 条全过。数据在 `data/metrics/2026-12-14_C18_drone/`（`RESULTS.md`、`check_numbers.py` MISSING: 0）：四张 1:1 截图、背景的差（机体以外最大差 1 个灰阶，差 1 的像素 9.1% 到 9.5%）、带不带无人机交替各三遍（场景通道 0.21 到 0.22 毫秒，帧率不变）。C17 的数据补在 `data/metrics/2026-12-14_C17_flight/`（`RESULTS.md`、`check_numbers.py` MISSING: 0）；B3 的诊断重量在 `data/metrics/2026-12-14_B3_pacer/`。
+  - AI 助手替本人做的判断（等本人确认）：无人机的模型先用上游的替身（头盔是 CC BY-NC 的，不进仓库），不等本人挑；默认 0.30 米；太阳是占位的方向光（C19 换成从画面解算）；持续转向时背景落后约 46 度（C17 的数据里量到的），没有动偏航率，等本人飞过再定。
+  - AI 助手在这一段里自己出的错和纠正：见上面“手动解决的工程问题”里这一天的后七行。
+  - 本人在这一段里做的：没有新的输入。等本人的：挑模型的候选、带窗口飞一飞（定转向时背景落后受不受得了、无人机的大小）、提案里占位的默认值、开 Docker Desktop、定从 Mac 怎么连目标机器。
+  - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-14_C18_drone/`；`data/metrics/2026-12-14_C17_flight/`；`data/metrics/2026-12-14_B3_pacer/`；`third_party/o-5M/接入说明.md`；`docs/游戏提案.md`；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
