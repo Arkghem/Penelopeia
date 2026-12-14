@@ -47,7 +47,7 @@
 在仓库根目录执行。`mock/`、`bridge/`、`protocol/` 的 Python 只用标准库，不需要装任何东西；`train/` 另外要 torch、numpy、Pillow、OpenCV、scipy，本机的 Python 3.12 和 pod 上引擎的 venv 里都有。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线、逐拍留图、场景内参、飞行和无人机的测试，73 条，机器空着时约 70 秒；其中逐拍留图的三条（test_dump_beats.py）和飞行的六条（test_flight_play.py）要显卡和构建好的渲染器（后者飞 14 秒、9.5 秒、2 秒和三次一两秒的，约 28 秒），其余 64 条不用 GPU。机器被占着时 test_dump_beats.test_dump 会不过（它要相邻两拍是同一个神经帧，20 帧/秒时没有）
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线、逐拍留图、场景内参、飞行、无人机和光照的测试，75 条，机器空着时约 75 秒；其中逐拍留图的三条（test_dump_beats.py）和飞行的八条（test_flight_play.py）要显卡和构建好的渲染器（后者飞 14 秒、9.5 秒、2 秒、2 秒和四次一两秒的，约 32 秒），其余 64 条不用 GPU。机器被占着时 test_dump_beats.test_dump 会不过（它要相邻两拍是同一个神经帧，20 帧/秒时没有）
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -106,7 +106,7 @@ bash bridge/scene_bridge.sh <场景> [JPEG 质量]        # 换场景重起桥�
 /opt/homebrew/bin/cmake --build renderer/build
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -UPython3_EXECUTABLE     # 换了 Python 或者 PATH 变了：清掉缓存里选的解释器，让它重挑（见下面“ctest 和 Python”）
 PKG_CONFIG_PATH=/opt/homebrew/opt/libjpeg-turbo/lib/pkgconfig /opt/homebrew/bin/cmake -S renderer -B /tmp/pj_pkgconfig -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE   # 单独试 libjpeg-turbo 走 pkg-config 的那条路（Linux 的包没有 CMake 配置时用的就是它）；配完编一个目标就够，比如 --target penelopeia_decoder_test
-/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 14 个测试：wire_cpp、net_cpp、camera_cpp、pacer、camera、flight（飞行动力学内核，约 2 秒）、framebuffer、decoder、gpu_timer、warp、beatdump、dump_beats（逐拍留图端到端，约 13 秒）、flight_play（飞行和无人机端到端，约 28 秒）、drone（无人机的管线，逐像素，约 0.3 秒）
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 15 个测试：wire_cpp、net_cpp、camera_cpp、pacer、camera、flight（飞行动力学内核，约 2 秒）、lighting（从画面解算光照，75 项，不用 GPU，约 1 秒）、framebuffer、decoder、gpu_timer、warp、beatdump、dump_beats（逐拍留图端到端，约 13 秒）、flight_play（飞行和无人机端到端，约 32 秒）、drone（无人机的管线，逐像素，约 0.3 秒）
 renderer/build/penelopeia_gpu_timer_test        # 校准时间戳并量 Composer 的通道，要显卡，带“[量]”的行是数；KosmicKrisp 上自己跳过。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_warp_test              # 重投影通道（含画外边缘雾化）的 GPU 逐像素测试，要显卡；开验证层也是加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
@@ -182,13 +182,20 @@ python3 data/metrics/2026-12-14_C17_flight/check_numbers.py     # 把 C17 的 RE
 无人机（C18）。`--drone` 要配 `--fly`；模型定了放 `assets/drone/`，现在用上游的替身（不进 git）：
 
 ```bash
-renderer/build/penelopeia_drone_test                  # 无人机的管线，逐像素，要显卡；34 项（KosmicKrisp 上没有时间戳，32 项）。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
+renderer/build/penelopeia_drone_test                  # 无人机的管线，逐像素，要显卡；36 项（KosmicKrisp 上没有时间戳，34 项）。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --port 9000 --fly --drone third_party/o-5M-upstream/assets/models/DamagedHelmet.glb --buffer-ms 750     # 画无人机：替身模型，Cook-Torrance 加四个桨叶。--drone-size 米（默认 0.30）、--drone-yaw 度、--drone-up y|z、--no-props
 renderer/build/penelopeia_renderer --port 9000 --fly --drone third_party/o-5M-upstream/assets/models/DamagedHelmet.glb --script-flight --no-wind --no-hud --headless --window 1664x928 --until-frame 12 --screenshot /tmp/drone.png --metrics-dir /tmp/drone     # 悬停时的一张截图（接假桥接或回放）
 bash data/metrics/2026-12-14_C18_drone/run_tests.sh   # C18 的 GPU 测试在两个运行时上各跑一遍（开验证层）加老路的两个，输出写回同目录，约 10 秒
 bash data/metrics/2026-12-14_C18_drone/run_shots.sh   # C18 的截图（湖的录制上不画、立方体、头盔、放大的头盔）和背景的差，约 20 秒；要 numpy 和 Pillow
 bash data/metrics/2026-12-14_C18_drone/run_ab.sh      # 带不带无人机交替各三遍，约 2 分钟；机器要空着
 python3 data/metrics/2026-12-14_C18_drone/check_numbers.py     # 把 C18 的 RESULTS.md 对着原始记录核一遍，最后一行应是 MISSING: 0
+
+画面解算的光照（C19）。开着无人机（`--drone`）时默认就做：每上一张新的神经帧，在工作线程上从它的像素里解算环境光和方向光（`light/ImageLight`）。
+
+```bash
+renderer/build/penelopeia_lighting_test               # 从画面解算光照的单元测试，75 项，不用 GPU，约 1 秒；带“[量]”的行是数
+renderer/build/penelopeia_renderer --port 9000 --fly --drone third_party/o-5M-upstream/assets/models/DamagedHelmet.glb --buffer-ms 750     # 光照从画面解算（默认）：环境光是一阶的（竖直按地平线上下两半、左右前后按一阶的矩），方向光是画面里集中的亮斑、没有就用默认的方向。--no-image-light 用 C18 的固定光，--sun x,y,z,强度 手动给方向光（强度不给跟着画面，给 0 关掉），--light-tau 秒 平滑的时间常数（默认 0.5）
+```
 ```
 
 （原来这里有前景层 C1 和游戏 C3 的命令，12 月 14 日随玩法撤掉，在书签分支 `surveying-v3` 里。）
@@ -243,7 +250,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 | `bridge/` | 云端 pod（过渡）；最终是 Linux 真机 | Python、Bash | 从引擎取帧、编码、发送；接收按键和位姿。目前有桥接 v0 `bridge.py`（脚本按键或客户端按键，JPEG 发送，每 chunk 的记录，客户端位姿透传；暂停和节流待补）、录制脚本 `record_chunks.py`、显存探针 `probe_vram.py`、安装脚本 `setup_pod.sh`、取引擎文件的 `fetch_engine.py`、取 wheel 的 `fetch_wheels.py`、跑基线的 `baseline.sh`、在 pod 上跑长任务的 `pod_job.sh`、引擎补丁 `engine_patches/rollout_stream.patch`（本项目唯一一处改引擎源码）、按 sha1 打补丁的 `apply_engine_patch.sh`、在真编码器上检查补丁前提的 `rollout_stream_check.py`；人工测试用的换场景重起桥接 `scene_bridge.sh`（在 Mac 上跑），核对场景内参的 `check_intrinsics.py`（在 pod 上跑） |
 | `third_party/o-5M/` | Mac | C++20、Vulkan | 用户的 o-5M 引擎裁剪版，渲染器的基础。进 git，见其中的 `接入说明.md` |
 | `third_party/imgui/` | Mac | C++、Vulkan | Dear ImGui v1.93.1 核心与 Vulkan 后端源码，进 git，见其中的 `来源说明.md` |
-| `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、自适应速率节拍器（B3）、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（闭环位姿窗口、四元数 `slerp` 插值与引擎相机记录），纯数学不开窗口；重投影只做旋转，带画外的边缘雾化（`camera/Reproject`、`render/WarpTarget`、`Composer` 的 warp 通道）；`render/DepthTarget`（深度图，场景图用）。无人机的管线（C18）：`render/Drone`（glTF 的模型、Cook-Torrance、桨叶和桨盘，CPU 版的着色 `drone::shade` 给测试对拍）、`render/SceneTarget`（RGBA16F 加深度，按帧槽）、`Composer` 的场景通道、`cam::backgroundCamera`。逐拍留图 `render/BeatDump`（`--dump-beats`，4 线程写 PNG 和 `beats.csv`）。`flight/` 是飞行动力学内核（C17：`Quadrotor`、`FlightController`、`ChaseCamera`、`WindField`、`FlightSim`、`FlightInput`，纯数学不开窗口，`--fly` 时追尾相机的位姿交给 `ClientCamera::drive()`）。新设计要加的几块（路线图的 C19 到 C21，提案第四版）还没有代码：`render/` 里画面解算的光照、HDR 后处理链、溶解噪声 |
+| `renderer/` | Mac（开发）；最终是 Linux 真机，移植是 B10 | C++20、Vulkan、GLFW、Dear ImGui、libjpeg-turbo | 协议 C++ 端、收发与解码线程、抖动缓冲、自适应速率节拍器（B3）、纹理环、全屏合成、离屏截图、HUD 与输入叠层、三份 CSV 指标；GPU 时间戳 `render/GpuTimer`（只在通道边界上打标记）；`camera/` 是客户端相机（闭环位姿窗口、四元数 `slerp` 插值与引擎相机记录），纯数学不开窗口；重投影只做旋转，带画外的边缘雾化（`camera/Reproject`、`render/WarpTarget`、`Composer` 的 warp 通道）；`render/DepthTarget`（深度图，场景图用）。无人机的管线（C18）：`render/Drone`（glTF 的模型、Cook-Torrance、桨叶和桨盘，CPU 版的着色 `drone::shade` 给测试对拍）、`render/SceneTarget`（RGBA16F 加深度，按帧槽）、`Composer` 的场景通道、`cam::backgroundCamera`。逐拍留图 `render/BeatDump`（`--dump-beats`，4 线程写 PNG 和 `beats.csv`）。`flight/` 是飞行动力学内核（C17：`Quadrotor`、`FlightController`、`ChaseCamera`、`WindField`、`FlightSim`、`FlightInput`，纯数学不开窗口，`--fly` 时追尾相机的位姿交给 `ClientCamera::drive()`）。`light/` 是从画面解算的光照（C19：`ImageLight` 的估计器和工作线程 `Worker`，纯数学不开窗口）。新设计要加的几块（路线图的 C20、C21，提案第四版）还没有代码：`render/` 里 HDR 后处理链、溶解噪声 |
 | `sidecar/` | Mac（开发）；最终是 Linux 真机 | Python、PyTorch（Mac 上 MPS，真机上 CUDA；不用 MLX，它只有 Apple 平台有） | 可选项，还没有代码：单目深度（平移的重投影；12 月 13 日定，排在玩法之后）、RIFE 插值。玩法不用感知模型：第二版起不用 CLIP 判定，第三版（12 月 13 日）起也不用深度条件；深度估计的伪标签只在 D1 的训练里做 |
 | `mock/` | Mac | Python 标准库 | 假桥接 `mock_bridge.py`：合成测试卡，或回放录制数据；客户端发位姿时按位姿动并回显，回放也回显（画面不倒带）。测试 `test_protocol.py`、`test_bridge.py`（假帧源驱动桥接的协议部分，外加对着 CPU 假模型的钩子测试和端到端）、`test_camera_cpp.py`（拿引擎自己的规划器当标准答案对拍相机的数学和重投影）、`test_wire_cpp.py`、`test_net_cpp.py`（和 C++ 对拍）、`test_rollout_stream.py`（引擎补丁的逐位对拍，在子进程里拿小模型跑打过和没打补丁的引擎）、`test_dump_beats.py`（逐拍留图的端到端：渲染器离屏对着假桥接，每拍一张、索引和逐帧的指标对得上、留到止拍就退；要显卡）、`test_flight_play.py`（飞行和无人机的端到端：`--fly` 的包线、重新起飞、CSV 的列，`--drone` 时截图里机体的位置对针孔投影；要显卡） |
 | `data/metrics/` | 无 | CSV | 实测指标，字段见 `SCHEMA.md`。报告里的数字都要能在这里找到出处 |
@@ -295,6 +302,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 - **无人机画在“上屏那一帧所属那一轮的基准”里（C18，12 月 14 日）。** 机体在飞行的世界系里（米）。每一拍换成 `cameraInBase · inverse(camera.pose()) · bodyInFlight`：`cameraInBase` 是 `cam::poseView` 给的、相机在那一帧那一轮基准里的位姿（帧的位姿未知时就是 `camera.pose()`），`inverse(camera.pose())` 把当前基准里的东西换回飞行世界系，`bodyInFlight` 是机体在飞行世界系里的位姿（`flight::toEnginePos`，旋转矩阵的三列是 `toEngineDir(e_x)`、`toEngineDir(e_y)`、`toEngineDir(e_z)`）。按 R 到新一轮首帧之间上屏的还是上一轮的帧，靠这一条机体才留在追尾相机前方（`mock/test_flight_play.py` 逐拍留图核对）。背景此刻对应的相机是 `cam::backgroundCamera`：重投影了就是玩家此刻的朝向（帧的朝向右乘实际转过去的旋转），否则是帧的朝向；位置都是玩家此刻的。无人机和背景取错了，转向时机体和背景朝相反的方向错开。
 - **glTF 的几条（C18，12 月 14 日）。** 正面是“从外面看逆时针”，模型到相机只经旋转，所以是 `VK_FRONT_FACE_COUNTER_CLOCKWISE` 加背面剔除（书签分支里前景层的 CLOCKWISE 来自摆模型时翻了一次 y；封闭的立方体看不出正反，是一个单独的四边形被剔掉了才发现的）。`TANGENT` 的 w 是副切线的正负号，o-5M 的顶点放不下第四个数，存在 `m_norm.w` 里（没有切线时是 0）。导入器不给出节点的名字，认不出模型自带的桨叶，所以桨叶是自己生成的四个；模型带了桨叶就用 `--no-props`。要逐码对上贴图，纹理的中心要对在像素的中心上（硬件的双线性权重只有 8 位精度，亚像素的偏移下暗格会亮几个灰阶）。画进 RGBA16F 再搬回 sRGB，约 9.5% 的背景像素差 1 个灰阶（16 位浮点的舍入，sRGB 曲线下每个通道 3% 到 5% 的码值会翻），机体以外没有更大的差；不开无人机走原来的路，一个字节不变。模型按包围盒摆到机体上：水平方向最长的一边缩放到 `--drone-size`，中心挪到原点，再按 glTF 的轴（+z 前、+x 左、+y 上）换成机体的（+x 前、+y 左、+z 上）。
 - **脚本飞行在每次重新起飞时从头来（12 月 14 日改）。** `flightScriptStarted` 在按 R、`--script-reset` 和引擎重开一轮（FIRST）三处都清掉；不清的话脚本的时钟接着走，重新起飞以后照旧按巡航的杆量飞。
+- **无人机的光照从上屏的神经帧里解算（C19，12 月 14 日夜里到 15 日凌晨）。** 每上一张新的神经帧，在一条工作线程上算（`light::Worker`：主循环把像素交出去就走，排队的最多两张；主线程每拍大部分时间在睡，系统把它排在冷的核上，在它上面算要 1.5 到 3 毫秒）。环境光是辐照度除过 π 的一阶模型 `max(env0 + env1·n, 0)`，在那一帧所属那一轮的基准里（按帧自己的位姿从相机坐标换过去，`env1·Rᵀ`）：竖直的那一项把视场里地平线上下两半（相机坐标里 d_y 的正负，相机没有滚转）各当成均匀的半球，`env0 = (L上 + L下)/2`、竖直分量 `(L下 − L上)/2`；左右、前后是一阶的矩除以 2π（没看到的按平均值补）。不用“看到的份额”去缩、也不用视场的矩算竖直的那一项：视场只有 90° × 60°，矩看不到天顶和天底。方向光是辐照度（着色器里对它除 π，环境光不除），**方向是给定的、不从画面来**（`--sun`，没有就是基准里固定的默认方向，和 C18 的占位光起飞时的方向相同），**强度和颜色从画面来**：至少是 π × 环境光的亮度 × 1.5 × 0.8，画面里有集中的亮斑（亮度超过平均的 2 倍、集中度到 0.35 以上）更强、颜色取亮斑的；亮斑的质心只留作诊断。**这一条和批准的计划不一样（计划里是亮斑的质心给方向、阴天时强度归零），12 月 15 日试跑湖的回放改的：太阳不在画面里时 95% 的时间没有方向光；退到默认的方向以后亮斑来去时方向又要摆（一秒内 86 度）。画面里推不出太阳的方向。要本人定。** `--sun x,y,z,强度`：方向手动给，强度给了就用它（0 是关掉）。时间上指数平滑（平滑的是强度），换了基准（按 R、引擎重开）从那一张重新开始。CSV 的八列记的是这一拍着色用的那一份（最近一次解算完的），`light_conc` 是这一张亮斑的集中度。`Drone::setFrame` 要的是按 832×464 给的内参、自己按绘制的区域缩放，主循环要传 `sourceIntrinsics`，不能传已经缩到流的像素上的 `intrinsics`（12 月 15 日修，以前只有 832×464 的流所以没看出来；`test_drone_big_stream` 按住它）。
 - **渲染器在 macOS 和 Linux 上都要能编。** 最终跑在 Linux 上（路线图的 B10），开发在 Mac 上，新代码不要再引入平台专用的 API。平台相关的代码现在只在三处：`renderer/src/platform/WindowVisibility.{h,cpp,mm}`（被挡住时不出帧，别的平台一律当作可见）、`Metrics.cpp` 里按 `__APPLE__` 和 `__linux__` 分支取的机器型号、`Hud.cpp` 里按平台的字体候选路径。和窗口、系统打交道的差异放进 `renderer/src/platform/`。依赖只用 CMake 的包来找（`glfw3`、`glm`、Vulkan、libjpeg-turbo），不写 Homebrew 的路径。
 
 ## Mac 上的 Vulkan

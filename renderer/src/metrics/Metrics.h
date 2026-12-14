@@ -126,7 +126,6 @@ public:
         double sunZ = 0.0;
         double sunLum = 0.0;            // 太阳的辐亮度的亮度
         double concentration = 0.0;     // 最新一张神经帧里亮斑的集中度
-        bool sunFromSpot = false;       // 方向光是从亮斑来的（给 HUD 印“默认”用；不进 CSV，看 concentration 就知道）
         double ms = 0.0;                // 最新一次解算用了多少毫秒
     };
 

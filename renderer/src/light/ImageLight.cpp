@@ -188,27 +188,24 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
         }
     }
 
-    // ---- 方向光：集中的亮斑，没有就退到默认的方向（强度跟着整幅的亮度）；--sun 手动给 ----
-    if (spotStrength > 0.0) {
-        e.sunCentroid = centroid * spotStrength;
-        e.sunStrength = spotStrength;
-    } else if (config.fallbackContrast > 0.0 && e.meanLum >= config.minMeanLum) {
-        e.sunStrength = kPi * e.meanLum * config.contrastGain * config.fallbackContrast;
-        e.sunCentroid = glm::normalize(config.fallbackDirection) * e.sunStrength;
-        e.sunColour = glm::dvec3(1.0);
+    // ---- 方向光：方向是给定的，强度和颜色从画面来 ----
+    const glm::dvec3 dir = glm::normalize(config.manualDirection ? config.manualSunDirection : config.fallbackDirection);
+    if (e.hasSpot) {
+        e.spotDirection = glm::normalize(centroid);
     }
-    if (config.manualDirection) {
-        e.sunCentroid = glm::normalize(config.manualSunDirection) * e.sunStrength;
+    double strength = 0.0;
+    if (e.meanLum >= config.minMeanLum) {
+        strength = kPi * e.meanLum * config.contrastGain * config.fallbackContrast;     // 下限：跟着整幅的亮度走
+        if (spotStrength > 0.0) {
+            strength = std::max(strength, spotStrength);                              // 有集中的亮斑：更强，颜色是亮斑的
+        }
     }
     if (config.manualStrength) {
-        // 强度换了，方向留着（还没有方向光时用手动的，没有手动的用默认的）
-        const double length = glm::length(e.sunCentroid);
-        const glm::dvec3 dir = length > 1e-9 ? e.sunCentroid / length
-            : glm::normalize(config.manualDirection ? config.manualSunDirection : config.fallbackDirection);
-        e.sunStrength = config.manualSunStrength;
-        e.sunCentroid = dir * e.sunStrength;
+        strength = config.manualSunStrength;
     }
-    e.hasSun = e.sunStrength > 0.0;
+    e.sunStrength = strength;
+    e.sunCentroid = dir * strength;
+    e.hasSun = strength > 0.0;
     e.nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
     return e;
 }

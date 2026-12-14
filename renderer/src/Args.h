@@ -62,7 +62,7 @@ struct Args {
 
     // 无人机的光照（C19）。都要配 --drone
     bool noImageLight = false;       // --no-image-light：用固定的占位灯光（对照）；默认从上屏的神经帧里解算
-    bool hasSun = false;             // --sun：手动给太阳的方向（环境光仍然从画面解算）
+    bool hasSun = false;             // --sun：手动给方向光的方向（强度和颜色仍然从画面解算）
     double sunX = 0.0;               // 基准的坐标里指向太阳的方向（x 右、y 下、z 前，重新起飞时的朝向）
     double sunY = 0.0;
     double sunZ = 1.0;

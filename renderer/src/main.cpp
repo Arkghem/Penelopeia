@@ -370,7 +370,6 @@ struct LiveTelemetry {
         d.hasLight = light.has_value();
         if (light.has_value()) {
             d.lightManualSun = lightManualSun;
-            d.lightSunDefault = !light->sunFromSpot;
             d.lightEnvLum = light->envLum;
             d.lightEnv1Lum = light->env1Lum;
             d.lightSunLum = light->sunLum;
@@ -436,7 +435,6 @@ std::optional<Metrics::Light> metricsLight(const std::optional<light::Estimate>&
     }
     l.sunLum = light::luminance(e->sunColour) * e->sunStrength;
     l.concentration = e->concentration;
-    l.sunFromSpot = e->hasSpot && e->concentration >= 0.35;      // 集中度的门以下方向光是默认的（light::Config::concLow）
     l.ms = static_cast<double>(e->nanoseconds) * 1e-6;
     return l;
 }
@@ -717,9 +715,8 @@ int run(const Args& args) {
         lightConfig.manualStrength = args.hasSunStrength;
         lightConfig.manualSunStrength = args.sunStrength;
         imageLight = std::make_unique<light::Worker>(lightConfig);
-        printf("光照：从上屏的神经帧里解算，环境光是一阶球谐，平滑的时间常数 %.2f 秒；方向光%s\n", args.lightTau,
-               args.hasSun ? "的方向手动给（--sun），环境光仍然解算"
-                           : "是画面里集中的亮斑，没有亮斑就用默认的方向、强度跟着画面的亮度");
+        printf("光照：从上屏的神经帧里解算，环境光是一阶的，平滑的时间常数 %.2f 秒；方向光的强度和颜色从画面来，方向%s\n",
+               args.lightTau, args.hasSun ? "手动给（--sun）" : "是默认的（基准里固定，左、上、偏后；--sun 改）");
     } else if (drone) {
         printf("光照：固定的占位光（--no-image-light）\n");
     }

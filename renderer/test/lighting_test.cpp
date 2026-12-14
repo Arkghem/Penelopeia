@@ -3,14 +3,15 @@
 //   1. 纯色的帧：各向同性的环境光等于这个颜色（线性），一阶项是 0，没有方向光（第 1、2、4、5 项里都把“没有亮斑时退到
 //      默认的方向”关掉，那一件事在第 8 项）
 //   2. 左右渐变的帧：一阶项对一个独立算的积分（全分辨率、矩除以 2π）差不到 1%，符号对
-//   3. 已知位置的一个亮斑：方向和解析的差不到 1 度，集中度高，强度大于 0；帧的位姿转了以后再量还是不到 1 度
+//   3. 已知位置的一个亮斑：质心的方向和解析的差不到 1 度，集中度高，方向光比没有亮斑时强、颜色是亮斑的、方向不跟它走；
+//      帧的位姿转了以后再量质心还是不到 1 度
 //   4. 亮斑拿掉以后：3 个时间常数内强度降到 5% 以下，方向不变；头一张直接就是原始的估计
 //   5. 铺开的亮带（阴天）：亮斑在，但铺开了，从它来的强度是 0
 //   6. 解算用的时间：832×464 和 1664×928（只看量级，门槛放到清单的 3 倍）
 //   7. 工作线程（light::Worker）：结果和顺序调 Estimator 的逐位相同；像素的所有权交过去；换了基准从这一张重新开始；
 //      排队里最多两张；不 drain 就析构也不挂
-//   8. 没有集中的亮斑时退到默认的方向：铺开的亮带上方向是默认的、强度跟着整幅的亮度；集中的亮斑在就用亮斑的；
-//      --sun 只给方向、给方向和强度、强度给 0；黑画面没有方向光；亮斑出现、消失的时候过渡得过去
+//   8. 方向光：方向是给定的（默认的，或者 --sun），不跟亮斑走；强度从画面来，没有集中的亮斑时是下限、有亮斑更强，
+//      颜色有亮斑时是亮斑的；--sun 只给方向、给强度、强度给 0；黑画面没有方向光；亮斑出现、消失时强度平滑、方向不变
 //   9. 上下的差：上半一种亮度、下半另一种的一张图，当成两个均匀的半球，法线朝上的面得上半的亮度、朝下的得下半的
 //
 // 清单在 docs/sessions/C19-画面解算光照.md。退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
@@ -187,18 +188,28 @@ void testSunSpot(void) {
     const glm::dmat3 identity(1.0);
     const light::Estimate e = light::estimate(frame.rgba.data(), w, h, k, identity, config);
     const glm::dvec3 want = analyticDirection(u0, v0, k, identity);
-    CHECK(e.hasSun, "亮斑：有太阳");
-    CHECK(angleDeg(e.sunCentroid, want) < 1.0, "亮斑：太阳的方向和解析的差不到 1 度");
+    const glm::dvec3 defaultDir = glm::normalize(config.fallbackDirection);
+    CHECK(e.hasSpot, "亮斑：有亮斑");
+    CHECK(angleDeg(e.spotDirection, want) < 1.0, "亮斑：质心的方向和解析的差不到 1 度");
     CHECK(e.concentration > 0.9, "亮斑：集中度高");
-    CHECK(e.sunStrength > 0.0, "亮斑：强度大于 0");
-    std::printf("[量] 亮斑半径 %u 像素在 (%u, %u)：方向差 %.4f 度，集中度 %.4f，环境光的亮度 %.4f，太阳的强度 %.4f\n",
-                radius, u0, v0, angleDeg(e.sunCentroid, want), e.concentration, e.meanLum, e.sunStrength);
+    CHECK(e.hasSun && e.sunStrength > 0.0, "亮斑：有方向光");
+    // 没有亮斑的同一张图：强度是下限；有集中的亮斑更强
+    Frame plain(w, h, glm::dvec3(0.2));
+    const light::Estimate base = light::estimate(plain.rgba.data(), w, h, k, identity, config);
+    const double floor = kPi * base.meanLum * config.contrastGain * config.fallbackContrast;
+    CHECK(base.hasSun && std::abs(base.sunStrength - floor) < 1e-9 * floor, "没有亮斑：方向光的强度是下限（跟着整幅的亮度）");
+    CHECK(e.sunStrength > base.sunStrength, "亮斑：有集中的亮斑时方向光更强");
+    CHECK(angleDeg(e.sunCentroid, defaultDir) < 1e-3, "亮斑：方向光的方向是默认的，不跟亮斑走");
+    CHECK(e.sunColour.x > e.sunColour.z && base.sunColour == glm::dvec3(1.0), "亮斑：有亮斑时颜色是亮斑的，没有是白的");
+    std::printf("[量] 亮斑半径 %u 像素在 (%u, %u)：质心的方向差 %.4f 度，集中度 %.4f，环境光的亮度 %.4f，方向光的强度 %.4f"
+                "（没有亮斑 %.4f）\n",
+                radius, u0, v0, angleDeg(e.spotDirection, want), e.concentration, e.meanLum, e.sunStrength, base.sunStrength);
 
-    // 帧的位姿转 30 度（绕一个斜的轴）：方向跟着转
+    // 帧的位姿转 30 度（绕一个斜的轴）：质心的方向跟着转
     const glm::dvec3 axis = glm::normalize(glm::dvec3(0.3, -0.5, 0.8));
     const glm::dmat3 pose = glm::mat3_cast(glm::angleAxis(glm::radians(30.0), axis));
     const light::Estimate turned = light::estimate(frame.rgba.data(), w, h, k, pose, config);
-    CHECK(angleDeg(turned.sunCentroid, pose * want) < 1.0, "亮斑：帧的位姿转 30 度以后，方向差还是不到 1 度");
+    CHECK(angleDeg(turned.spotDirection, pose * want) < 1.0, "亮斑：帧的位姿转 30 度以后，质心的方向差还是不到 1 度");
     // 位姿是 R：换到基准里的一阶项是 env1_相机·Rᵀ（斜率和份额都在相机坐标里算）
     CHECK(matNorm(turned.env1 - e.env1 * glm::transpose(pose)) < 1e-6, "亮斑：一阶项换到基准里是 env1·Rᵀ");
 }
@@ -382,8 +393,8 @@ void testWorker(void) {
     CHECK(true, "工作线程：不 drain 就析构也不挂");
 }
 
-// 8. 没有集中的亮斑时退到默认的方向；--sun
-void testDefaultSun(void) {
+// 8. 方向光：方向是给定的（默认的，或者 --sun），强度和颜色从画面来
+void testDirectionalLight(void) {
     const cam::Intrinsics k = cam::scaledTo(cam::kLakeIntrinsics, 832, 464);
     const uint32_t w = 832, h = 464;
     // 铺开的亮带
@@ -407,23 +418,26 @@ void testDefaultSun(void) {
     light::Config config;
     const glm::dvec3 defaultDir = glm::normalize(config.fallbackDirection);
     const light::Estimate b = light::estimate(band.rgba.data(), w, h, k, pose, config);
-    const double want = kPi * b.meanLum * config.contrastGain * config.fallbackContrast;
-    CHECK(b.hasSpot && b.concentration < config.concLow, "默认的方向：亮带在，铺开了");
-    CHECK(b.hasSun && std::abs(b.sunStrength - want) < 1e-9 * want, "默认的方向：强度 = π × 环境光的亮度 × 增益 × fallbackContrast");
-    CHECK(angleDeg(b.sunCentroid, defaultDir) < 1e-3, "默认的方向：方向是配置里给的那个");
-    CHECK(b.sunColour == glm::dvec3(1.0), "默认的方向：颜色是白的");
-    std::printf("[量] 铺开的亮带退到默认的方向：环境的亮度 %.4f，强度 %.4f（对着它的白面再亮 %.4f）\n",
+    const double floor = kPi * b.meanLum * config.contrastGain * config.fallbackContrast;
+    CHECK(b.hasSpot && b.concentration < config.concLow, "方向光：亮带在，铺开了");
+    CHECK(b.hasSun && std::abs(b.sunStrength - floor) < 1e-9 * floor, "方向光：没有集中的亮斑时强度是下限 = π × 环境光的亮度 × 增益 × fallbackContrast");
+    CHECK(angleDeg(b.sunCentroid, defaultDir) < 1e-3, "方向光：方向是默认的");
+    CHECK(b.sunColour == glm::dvec3(1.0), "方向光：颜色是白的");
+    std::printf("[量] 铺开的亮带：环境的亮度 %.4f，方向光的强度 %.4f（对着它的白面再亮 %.4f）\n",
                 b.meanLum, b.sunStrength, b.sunStrength / kPi);
 
-    // 集中的亮斑在：就用亮斑的，和不退的时候一样
+    // 集中的亮斑：更强，颜色是亮斑的，方向不变
+    const light::Estimate s1 = light::estimate(spot.rgba.data(), w, h, k, pose, config);
+    CHECK(s1.hasSun && s1.sunStrength > kPi * s1.meanLum * config.contrastGain * config.fallbackContrast, "方向光：有集中的亮斑时比下限强");
+    CHECK(angleDeg(s1.sunCentroid, defaultDir) < 1e-3 && s1.sunColour.x > s1.sunColour.z, "方向光：方向还是默认的，颜色是亮斑的");
+
+    // 没有下限（fallbackContrast 是 0）：有亮斑才有方向光，这是计划里原先写的“阴天时强度归零”
     light::Config off = config;
     off.fallbackContrast = 0.0;
-    const light::Estimate s1 = light::estimate(spot.rgba.data(), w, h, k, pose, config);
-    const light::Estimate s0 = light::estimate(spot.rgba.data(), w, h, k, pose, off);
-    CHECK(s1.hasSun && s1.sunStrength > 0.0 && s1.sunStrength == s0.sunStrength, "有集中的亮斑：用亮斑的强度，不加默认的");
-    CHECK(s1.sunCentroid == s0.sunCentroid && s1.sunColour == s0.sunColour, "有集中的亮斑：方向和颜色是亮斑的");
+    CHECK(!light::estimate(band.rgba.data(), w, h, k, pose, off).hasSun, "方向光：没有下限时铺开的亮带不给方向光");
+    CHECK(light::estimate(spot.rgba.data(), w, h, k, pose, off).hasSun, "方向光：没有下限时集中的亮斑还给");
 
-    // --sun 只给方向：方向换了，强度照旧
+    // --sun 只给方向
     light::Config dirOnly = config;
     dirOnly.manualDirection = true;
     dirOnly.manualSunDirection = glm::dvec3(0.0, -1.0, 0.0);
@@ -432,9 +446,9 @@ void testDefaultSun(void) {
     CHECK(angleDeg(m1.sunCentroid, glm::dvec3(0.0, -1.0, 0.0)) < 1e-3, "--sun 只给方向：方向是给的");
     const light::Estimate m1s = light::estimate(spot.rgba.data(), w, h, k, pose, dirOnly);
     CHECK(angleDeg(m1s.sunCentroid, glm::dvec3(0.0, -1.0, 0.0)) < 1e-3 && m1s.sunStrength == s1.sunStrength,
-          "--sun 只给方向：画面里有亮斑也用手动的方向，强度还是亮斑的");
+          "--sun 只给方向：有亮斑时也用手动的方向，强度还是跟着亮斑");
 
-    // --sun 给方向和强度；强度 0 是关掉
+    // --sun 给强度；0 是关掉
     light::Config both = dirOnly;
     both.manualStrength = true;
     both.manualSunStrength = 2.0;
@@ -448,33 +462,32 @@ void testDefaultSun(void) {
     const light::Estimate d = light::estimate(black.rgba.data(), w, h, k, pose, config);
     CHECK(!d.hasSun && !d.hasSpot && d.sunStrength == 0.0, "黑画面：没有方向光");
 
-    // 亮斑出现、消失：方向和强度一起过渡，3 个时间常数以后到了另一头
+    // 亮斑出现、消失：强度平滑地过去，方向一直不变
     light::Config smooth = config;
     smooth.tau = 0.5;
     light::Estimator estimator(smooth);
     int64_t now = 1000000000;
-    const light::Estimate& first = estimator.push(band.rgba.data(), w, h, k, pose, now);
-    const double from = first.sunStrength;
-    const glm::dvec3 fromDir = glm::normalize(first.sunCentroid);
-    const light::Estimate& afterSpot = [&]() -> const light::Estimate& {
-        for (int i = 0; i < 15; ++i) {
+    estimator.push(band.rgba.data(), w, h, k, pose, now);
+    const double from = estimator.current().sunStrength;
+    double minStrength = from, maxStrength = from;
+    bool directionSteady = true;
+    const auto run = [&](const Frame& f, int steps) {
+        for (int i = 0; i < steps; ++i) {
             now += 100000000;
-            estimator.push(spot.rgba.data(), w, h, k, pose, now);
+            const light::Estimate& e = estimator.push(f.rgba.data(), w, h, k, pose, now);
+            minStrength = std::min(minStrength, e.sunStrength);
+            maxStrength = std::max(maxStrength, e.sunStrength);
+            directionSteady = directionSteady && angleDeg(e.sunCentroid, defaultDir) < 1e-3;
         }
-        return estimator.current();
-    }();
-    // 3 个时间常数以后剩下 e 的负 3 次方（4.98%）：差的余量按两头相差的算
-    CHECK(angleDeg(afterSpot.sunCentroid, s1.sunCentroid) < 1.0 && std::abs(afterSpot.sunStrength - s1.sunStrength) < 0.06 * std::abs(from - s1.sunStrength),
-          "亮斑出现以后 1.5 秒：到了亮斑的方向和强度");
-    CHECK(angleDeg(fromDir, s1.sunCentroid) > 10.0 && from != s1.sunStrength, "过渡前后的方向和强度确实不一样");
-    // 回去要久一些：平滑的是“方向 × 强度”，亮斑比默认的强两倍多，它的残余要把方向拖住，到 1 度以内要 5 个时间常数以上
-    for (int i = 0; i < 35; ++i) {
-        now += 100000000;
-        estimator.push(band.rgba.data(), w, h, k, pose, now);
-    }
-    const light::Estimate& back = estimator.current();
-    CHECK(angleDeg(back.sunCentroid, defaultDir) < 1.0 && std::abs(back.sunStrength - want) < 0.01 * std::abs(s1.sunStrength - want),
-          "亮斑消失以后 3.5 秒：回到默认的方向和强度");
+    };
+    run(spot, 15);
+    CHECK(std::abs(estimator.current().sunStrength - s1.sunStrength) < 0.06 * std::abs(s1.sunStrength - from),
+          "亮斑出现以后 1.5 秒：强度到了亮斑的");
+    run(band, 15);
+    CHECK(std::abs(estimator.current().sunStrength - floor) < 0.06 * std::abs(s1.sunStrength - floor),
+          "亮斑消失以后 1.5 秒：强度回到下限");
+    CHECK(directionSteady, "亮斑来去的时候方向一直不变");
+    CHECK(from <= minStrength + 1e-12 && maxStrength <= s1.sunStrength + 1e-12, "强度在两头之间，不过冲");
 }
 
 // 9. 上下的差
@@ -526,7 +539,7 @@ int main(void) {
     testOvercast();
     testTiming();
     testWorker();
-    testDefaultSun();
+    testDirectionalLight();
     testSkyGround();
 
     if (g_failures > 0) {

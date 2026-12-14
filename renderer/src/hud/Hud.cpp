@@ -554,10 +554,9 @@ void Hud::drawFlightPanel(const HudData& data, float displayWidth) {
         std::snprintf(line, sizeof(line), m_hasCjkFont ? "光照 环境 %.2f   斜率 %.2f" : "light env %.2f  slope %.2f",
                       data.lightEnvLum, data.lightEnv1Lum);
         ImGui::TextUnformatted(line);
-        std::snprintf(line, sizeof(line), m_hasCjkFont ? "方向光 %.2f   集中 %.2f%s" : "key %.2f  conc %.2f%s",
+        std::snprintf(line, sizeof(line), m_hasCjkFont ? "方向光 %.2f   亮斑集中 %.2f%s" : "key %.2f  spot %.2f%s",
                       data.lightSunLum, data.lightConc,
-                      data.lightManualSun ? (m_hasCjkFont ? "  手动" : "  manual")
-                                          : (data.lightSunDefault ? (m_hasCjkFont ? "  默认" : "  default") : ""));
+                      data.lightManualSun ? (m_hasCjkFont ? "  手动" : "  manual") : "");
         ImGui::TextUnformatted(line);
         std::snprintf(line, sizeof(line), m_hasCjkFont ? "解算 %.2f ms" : "solve %.2f ms", data.lightMs);
         ImGui::TextUnformatted(line);
