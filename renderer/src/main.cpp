@@ -177,6 +177,7 @@ struct LiveTelemetry {
     std::deque<double> recentGpuUploadMs;
     std::deque<double> recentGpuWarpMs;
     std::deque<double> recentGpuSceneMs;
+    std::deque<double> recentGpuBloomMs;
     std::deque<double> recentGpuCompositeMs;
     int64_t nextDepthSampleNs = 0;
 
@@ -216,6 +217,9 @@ struct LiveTelemetry {
         }
         if (gpu.hasScene) {
             pushCapped(recentGpuSceneMs, gpu.sceneMs, 120);
+        }
+        if (gpu.hasBloom) {
+            pushCapped(recentGpuBloomMs, gpu.bloomMs, 120);
         }
     }
 
@@ -294,6 +298,8 @@ struct LiveTelemetry {
             d.gpuWarpMsP50 = d.hasGpuWarp ? medianOf(recentGpuWarpMs) : 0.0;
             d.hasGpuScene = !recentGpuSceneMs.empty();
             d.gpuSceneMsP50 = d.hasGpuScene ? medianOf(recentGpuSceneMs) : 0.0;
+            d.hasGpuBloom = !recentGpuBloomMs.empty();
+            d.gpuBloomMsP50 = d.hasGpuBloom ? medianOf(recentGpuBloomMs) : 0.0;
         }
 
         if (recentNeuralTimesNs.size() >= 2) {
@@ -628,6 +634,24 @@ int run(const Args& args) {
     // 场景图（C18）：开着无人机（--drone）时每个帧槽一张，大小和目标图一样；下面读完模型才建。要建在 idleGuard 以后
     std::unique_ptr<SceneTarget> sceneTargets;
     std::unique_ptr<Drone> drone;         // 无人机的模型（C18），--drone 才有；声明在这里是因为交换链重建时要认它
+    // 后处理（C20）：泛光的各级小图。开着无人机时默认开，--no-post 关；不画无人机时 --post 才开
+    const bool usePost = args.post || (!args.dronePath.empty() && !args.noPost);
+    std::unique_ptr<PostChain> postChain;
+    const post::Config postConfig{ static_cast<float>(args.bloomThreshold), static_cast<float>(args.bloomKnee),
+                                   static_cast<float>(args.bloomStrength), !args.noToneMap };
+    // 场景图（画无人机或者做后处理才建）和泛光的小图，按目标图的大小建；换了大小就整个重建
+    const auto buildSceneTargets = [&](vk::Extent2D extent) {
+        sceneTargets = (drone || usePost)
+            ? std::make_unique<SceneTarget>(device, extent, ring.sampler(), kFramesInFlight) : nullptr;
+        postChain.reset();
+        if (usePost && sceneTargets) {
+            std::vector<vk::ImageView> views;
+            for (size_t i = 0; i < kFramesInFlight; ++i) {
+                views.push_back(sceneTargets->slot(i).colorView);
+            }
+            postChain = std::make_unique<PostChain>(device, extent, ring.sampler(), kFramesInFlight, views);
+        }
+    };
 
     // 交换链按窗口现在的尺寸重建。窗口最小化时尺寸是 0，这时不重建，返回假。
     const auto rebuildSwapchain = [&]() {
@@ -641,10 +665,7 @@ int run(const Args& args) {
         // 中间图要和目标图一样大。rebuild 里面等过队列空闲，在飞的帧已经画完，旧的可以放掉
         warpTargets = std::make_unique<WarpTarget>(
             device, swapchain->getExtent(), ring.sampler(), kFramesInFlight);
-        if (drone) {
-            sceneTargets = std::make_unique<SceneTarget>(
-                device, swapchain->getExtent(), ring.sampler(), kFramesInFlight);
-        }
+        buildSceneTargets(swapchain->getExtent());
         return true;
     };
 
@@ -694,8 +715,6 @@ int run(const Args& args) {
             drone::ModelOptions{ .path = args.dronePath, .sizeMeters = args.droneSize, .yawDeg = args.droneYawDeg,
                                  .upAxis = args.droneUp },
             props, kFramesInFlight);
-        sceneTargets = std::make_unique<SceneTarget>(
-            device, swapchain ? swapchain->getExtent() : offscreen->extent(), ring.sampler(), kFramesInFlight);
         const drone::ModelInfo& info = drone->info();
         printf("无人机：%s，%zu 个部件、%u 个三角形、%zu 个材质、%zu 张贴图；摆到机体上前后 %.3f 米、左右 %.3f 米、"
                "高 %.3f 米（比例 %.3f）；桨叶%s\n",
@@ -719,6 +738,15 @@ int run(const Args& args) {
                args.lightTau, args.hasSun ? "手动给（--sun）" : "是默认的（基准里固定，左、上、偏后；--sun 改）");
     } else if (drone) {
         printf("光照：固定的占位光（--no-image-light）\n");
+    }
+    buildSceneTargets(swapchain ? swapchain->getExtent() : offscreen->extent());
+    if (usePost) {
+        printf("后处理：开，泛光（软阈值 %.2f、膝 %.2f、强度 %.2f，4 级降采样、3 级升采样）%s\n", args.bloomThreshold,
+               args.bloomKnee, args.bloomStrength,
+               args.noToneMap ? "，不做色调映射（--no-tonemap）"
+                              : "和色调映射（PBR Neutral 的高光压缩，0.76 以下原样）");
+    } else {
+        printf("后处理：关\n");
     }
     if (window) {
         window->getEventBus().addEvent<O5MMouseMovedEvent>([&](const O5MEvent& base) {
@@ -810,6 +838,7 @@ int run(const Args& args) {
         .droneModel = drone ? drone->info().name : std::string(),
         .lightSource = !drone ? std::string()
                               : (args.noImageLight ? "fixed" : (args.hasSun ? "image+sun" : "image")),
+        .post = usePost,
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -848,6 +877,10 @@ int run(const Args& args) {
         if (const std::optional<double> sc = t->sceneMs()) {
             gpu.hasScene = true;
             gpu.sceneMs = *sc;
+        }
+        if (const std::optional<double> bl = t->bloomMs()) {
+            gpu.hasBloom = true;
+            gpu.bloomMs = *bl;
         }
         gpu.compositeMs = t->compositeMs().value_or(0.0);
         gpu.frameMs = t->frameMs();
@@ -888,7 +921,7 @@ int run(const Args& args) {
     std::optional<light::Estimate> lightEstimate;
     const auto composerSceneOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
                                      size_t frameSlot, const vk::Extent2D& targetExtent) -> const Composer::Scene* {
-        if (!drone || !flightSim) {
+        if (!sceneTargets || (drone && !flightSim)) {
             return nullptr;
         }
         // 机体按“背景此刻对应的相机”投影（cam::backgroundCamera）：这一拍重投影了，背景是玩家此刻的朝向；
@@ -899,6 +932,13 @@ int run(const Args& args) {
         const glm::dmat4 backgroundCamera = pose.frameC2w.has_value()
             ? cam::backgroundCamera(*pose.frameC2w, warp, cameraAt)
             : cameraInBase;
+        composerScene.targets = sceneTargets.get();
+        composerScene.frameSlot = frameSlot;
+        // 不画无人机、只要后处理（--post）：场景通道只画背景
+        if (!drone) {
+            composerScene.record = nullptr;
+            return &composerScene;
+        }
         // 机体：飞行的世界系 → 那一轮的基准。相机在那一轮基准里的位姿 · 相机在飞行世界系里的位姿的逆 ·
         // 机体在飞行世界系里的位姿（轴换成引擎的，米换成 u）。按 R 到 FIRST 的那一秒多里，相机和机体已经在新的一次
         // 起飞里、画面还是上一轮的，这个乘法把机体放回上一轮的基准里，和画面对得上
@@ -917,13 +957,22 @@ int run(const Args& args) {
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
         drone->setFrame(frameSlot, backgroundCamera, sourceIntrinsics, drawRect.extent.width, drawRect.extent.height,
                         light);
-        composerScene.targets = sceneTargets.get();
-        composerScene.frameSlot = frameSlot;
         composerScene.record = [&drone, body = bodyInBase, metresPerU = args.metersPerU, motors = state.motor,
                                 flightT = flightSim->timeSeconds(), frameSlot](vk::raii::CommandBuffer& cmd) {
             drone->record(cmd, frameSlot, body, metresPerU, motors, flightT);
         };
         return &composerScene;
+    };
+    // 后处理（C20）交给合成器的样子。不开时返回空指针。
+    Composer::Post composerPost;
+    const auto composerPostOf = [&](size_t frameSlot) -> const Composer::Post* {
+        if (!postChain) {
+            return nullptr;
+        }
+        composerPost.chain = postChain.get();
+        composerPost.frameSlot = frameSlot;
+        composerPost.config = postConfig;
+        return &composerPost;
     };
     // 新的一张神经帧要上屏了：把它的像素交给工作线程去解算光照（C19；像素传给纹理环以后就没有别人用了，所有权
     // 一起交过去，解算完丢掉）。方向按这一帧自己的位姿（ACK 回显的）换到那一帧所属那一轮的基准里，无人机也在这个
@@ -1313,7 +1362,7 @@ int run(const Args& args) {
         composer.draw(ring, activeSlot, upload, target, overlay,
                       frame.command, &frame.fence, waitSem, signalSem, dumpBeat ? &beatBuffer : nullptr,
                       gpuTimer && !dumpBeat ? &timing : nullptr, composerWarpOf(warp, frameSlot),
-                      composerSceneOf(pose, warp, frameSlot, target.extent));
+                      composerSceneOf(pose, warp, frameSlot, target.extent), composerPostOf(frameSlot));
         if (dumpBeat) {
             BeatDump::Info info;
             info.beat = beat;
@@ -1398,7 +1447,8 @@ int run(const Args& args) {
         const Composer::Readback readback = offscreen->readback();
         composer.draw(ring, activeSlot, upload, offscreen->target(frameSlot), overlay,
                       frame.command, &frame.fence, nullptr, nullptr, &readback, nullptr,
-                      composerWarpOf(warp, frameSlot), composerSceneOf(pose, warp, frameSlot, offscreen->extent()));
+                      composerWarpOf(warp, frameSlot), composerSceneOf(pose, warp, frameSlot, offscreen->extent()),
+                      composerPostOf(frameSlot));
         if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
             throw std::runtime_error("等截图读回 fence 失败");
         }

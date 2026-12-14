@@ -76,6 +76,11 @@ const char* kUsage =
     "  --sun x,y,z,强度    方向光的方向手动给：基准里指向太阳的方向（x 右、y 下、z 前），不给就是默认的；强度可以不给\n"
     "                      （从画面来），给 0 是关掉方向光。环境光总是从画面解算。例：--sun -0.5,-0.55,-0.67,2.4\n"
     "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
+    "  --post              后处理（C20）：场景图上做泛光和色调映射。开着无人机时默认就开；不画无人机时要它就写这个\n"
+    "  --no-post           关掉后处理，走 C18 的路\n"
+    "  --bloom-threshold x 泛光的软阈值的起点（线性的亮度），默认 0.8；--bloom-knee x 膝的宽，默认 0.4；\n"
+    "                      --bloom-strength x 加到场景上的比例，默认 0.15\n"
+    "  --no-tonemap        后处理只留泛光，不做色调映射（默认做 PBR Neutral 的高光压缩：最大的通道到 0.76 以上的像素压暗一点，白从 255 到 241）\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
@@ -288,6 +293,18 @@ Args parseArgs(int argc, char** argv) {
             args.noProps = true;
         } else if (arg == "--no-image-light") {
             args.noImageLight = true;
+        } else if (arg == "--post") {
+            args.post = true;
+        } else if (arg == "--no-post") {
+            args.noPost = true;
+        } else if (arg == "--no-tonemap") {
+            args.noToneMap = true;
+        } else if (const auto v = valueOf(arg, "bloom-threshold", i, argc, argv)) {
+            args.bloomThreshold = real(*v, "bloom-threshold", 0.0, 64.0);
+        } else if (const auto v = valueOf(arg, "bloom-knee", i, argc, argv)) {
+            args.bloomKnee = real(*v, "bloom-knee", 0.01, 8.0);
+        } else if (const auto v = valueOf(arg, "bloom-strength", i, argc, argv)) {
+            args.bloomStrength = real(*v, "bloom-strength", 0.0, 4.0);
         } else if (const auto v = valueOf(arg, "light-tau", i, argc, argv)) {
             args.lightTau = real(*v, "light-tau", 0.0, 60.0);
         } else if (const auto v = valueOf(arg, "sun", i, argc, argv)) {
@@ -337,6 +354,14 @@ Args parseArgs(int argc, char** argv) {
     }
     if (args.dronePath.empty() && (args.noImageLight || args.hasSun)) {
         throw std::runtime_error(std::string("--no-image-light 和 --sun 要配 --drone\n\n") + kUsage);
+    }
+    if (args.post && args.noPost) {
+        throw std::runtime_error(std::string("--post 和 --no-post 只能给一个\n\n") + kUsage);
+    }
+    // 后处理开着无人机时默认开；不画无人机时 --post 才开
+    const bool postOn = args.post || (!args.dronePath.empty() && !args.noPost);
+    if (args.noToneMap && !postOn) {
+        throw std::runtime_error(std::string("--no-tonemap 要后处理开着（--drone，或者 --post）\n\n") + kUsage);
     }
     return args;
 }

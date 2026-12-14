@@ -70,6 +70,9 @@ SESSION_SCENE_COLUMNS = ("drone_model", "gpu_scene_ms_p50")
 LIGHT_COLUMNS = ("light_env_lum", "light_env1_lum", "light_sun_x", "light_sun_y", "light_sun_z", "light_sun_lum",
                  "light_conc", "light_ms")
 SESSION_LIGHT_COLUMNS = ("light_source", "light_ms_p50")
+# 末尾一列（C20）：泛光的 7 个通道在 GPU 上的时间，只在开着后处理、量到时间的拍上有；会话记后处理开没开
+POST_COLUMNS = ("gpu_bloom_ms",)
+SESSION_POST_COLUMNS = ("post", "gpu_bloom_ms_p50")
 # 湖的内参（camera/Reproject.h），假桥接的 HELLO 不带内参，渲染器用的就是这一组
 LAKE_INTRINSICS = (415.53, 401.85, 415.7778, 231.7867)   # fx, fy, cx, cy
 
@@ -349,8 +352,9 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
         self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2)
         self.assertEqual(len(FLIGHT_COLUMNS), 22)
-        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1 + len(LIGHT_COLUMNS))
-        self.assertEqual(list(frames[0])[len(frames[0]) - len(LIGHT_COLUMNS) - 1], SCENE_COLUMN, f"{SCENE_COLUMN} 在光照的八列前面")
+        self.assertEqual(widths["client_frames.csv"][0], 37 + len(FLIGHT_COLUMNS) + 1 + len(LIGHT_COLUMNS) + len(POST_COLUMNS))
+        self.assertEqual(list(frames[0])[len(frames[0]) - len(LIGHT_COLUMNS) - len(POST_COLUMNS) - 1], SCENE_COLUMN,
+                         f"{SCENE_COLUMN} 在光照的八列和泛光的一列前面")
         self.assertTrue(all(r[SCENE_COLUMN] == "" for r in frames), "不开无人机就没有场景通道：留空")
         for name in SESSION_SCENE_COLUMNS:
             self.assertIn(name, session)
@@ -361,6 +365,69 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(name, session)
         self.assertEqual(session["light_source"], "")
         self.assertEqual(session["light_ms_p50"], "")
+        self.assertEqual(list(frames[0])[-1], POST_COLUMNS[0], "最后一列是 gpu_bloom_ms")
+        self.assertTrue(all(r[name] == "" for r in frames for name in POST_COLUMNS), "不开后处理就没有泛光：留空")
+        for name in SESSION_POST_COLUMNS:
+            self.assertIn(name, session)
+        self.assertEqual(session["post"], "0")
+        self.assertEqual(session["gpu_bloom_ms_p50"], "")
+        self.assertIn("后处理：关", out)
+
+    async def test_post_columns(self):
+        """后处理（C20）：开着无人机时默认开（--no-post 关），不画无人机时 --post 才开；--no-tonemap 只留泛光。
+        这么短的运行还没过会话的预热，汇总里的 p50 是空的（设计如此），所以看每一拍。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "cube_magenta.glb"
+            build_cube_glb(glb)
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--no-wind", "--drone", str(glb), "--no-tonemap", "--until-frame", "4", cap=30.0)
+            self.assertEqual(code, 0, out)
+            session = files["client_session.csv"][0]
+            self.assertIn("后处理：开", out)
+            self.assertIn("不做色调映射（--no-tonemap）", out)
+            self.assertEqual(session["post"], "1")
+            self.assertEqual(session["drone_model"], "cube_magenta.glb")
+            self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2, "每行的列数和表头一样")
+            # KosmicKrisp 上没有时间戳，GPU 的列都留空；量到时间的拍上场景通道和泛光都有
+            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
+            self.assertGreater(len(withGpu), 0)
+            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu))
+            self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [True] * len(withGpu))
+
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--no-wind", "--drone", str(glb), "--no-post", "--until-frame", "4", cap=30.0)
+            self.assertEqual(code, 0, out)
+            session = files["client_session.csv"][0]
+            self.assertIn("后处理：关", out)
+            self.assertEqual(session["post"], "0")
+            self.assertEqual(session["drone_model"], "cube_magenta.glb")
+            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
+            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu), "--no-post 还有场景通道")
+            self.assertTrue(all(r[POST_COLUMNS[0]] == "" for r in files["client_frames.csv"]), "--no-post：泛光的列留空")
+
+            code, out, files, widths = await self.run_renderer("--poses", "--post", "--duration-s", "2", cap=20.0)
+            self.assertEqual(code, 0, out)
+            session = files["client_session.csv"][0]
+            self.assertIn("后处理：开", out)
+            self.assertEqual(session["post"], "1")
+            self.assertEqual(session["drone_model"], "", "--post 不需要无人机")
+            withGpu = [r for r in files["client_frames.csv"] if r["gpu_frame_ms"]]
+            self.assertGreater(len(withGpu), 0)
+            self.assertEqual([r[SCENE_COLUMN] != "" for r in withGpu], [True] * len(withGpu), "--post：场景通道也有了（只画背景）")
+            self.assertEqual([r[POST_COLUMNS[0]] != "" for r in withGpu], [True] * len(withGpu))
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        for extra, message in ((("--post", "--no-post"), "只能给一个"), (("--no-tonemap",), "要后处理开着"),
+                               (("--post", "--bloom-strength", "5"), "要在 0 到 4 之间"),
+                               (("--post", "--bloom-threshold", "-1"), "要在 0 到 64 之间"),
+                               (("--post", "--bloom-knee", "0"), "要在 0.01 到 8 之间")):
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--poses", *extra, "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+            self.assertEqual(proc.returncode, 2, (out + err).decode())
+            self.assertIn(message, (out + err).decode())
 
     async def test_drone(self):
         with tempfile.TemporaryDirectory() as tmp:

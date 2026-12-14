@@ -169,6 +169,7 @@ add_library(penelopeia_drone STATIC
     src/render/DepthTarget.cpp
     src/render/SceneTarget.cpp
     src/render/Drone.cpp
+    src/render/PostChain.cpp
 )
 target_include_directories(penelopeia_drone PUBLIC src)
 target_link_libraries(penelopeia_drone PUBLIC o5m_core penelopeia_camera penelopeia_light)
@@ -181,6 +182,7 @@ add_executable(penelopeia_renderer
     src/render/BeatDump.cpp
     src/video/TextureRing.cpp
     src/render/Composer.cpp
+    src/render/PostChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -237,6 +239,7 @@ target_compile_options(penelopeia_lighting_test PRIVATE -Wall -Wextra)
 add_executable(penelopeia_gpu_timer_test
     test/gpu_timer_test.cpp
     src/render/Composer.cpp
+    src/render/PostChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/video/TextureRing.cpp
@@ -273,6 +276,7 @@ add_test(NAME gpu_timer COMMAND penelopeia_gpu_timer_test)
 add_executable(penelopeia_warp_test
     test/warp_test.cpp
     src/render/Composer.cpp
+    src/render/PostChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -298,6 +302,7 @@ add_test(NAME flight_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_D
 add_executable(penelopeia_drone_test
     test/drone_test.cpp
     src/render/Composer.cpp
+    src/render/PostChain.cpp
     src/render/GpuTimer.cpp
     src/render/Screenshot.cpp
     src/render/WarpTarget.cpp
@@ -308,6 +313,21 @@ target_link_libraries(penelopeia_drone_test PRIVATE o5m_core stb penelopeia_vide
     penelopeia_drone)
 target_compile_options(penelopeia_drone_test PRIVATE -Wall -Wextra)
 add_test(NAME drone COMMAND penelopeia_drone_test)
+# 后处理链（C20）：色调映射对 CPU、泛光的 7 张小图对 CPU 的同一套采样、能量守恒、背景不变、泛光是 0 时和不开后处理
+# 逐字节相同、时间戳。没有无人机，场景通道只画背景。走真的 Composer::draw，离屏，要显卡
+add_executable(penelopeia_post_test
+    test/post_test.cpp
+    src/render/Composer.cpp
+    src/render/PostChain.cpp
+    src/render/GpuTimer.cpp
+    src/render/Screenshot.cpp
+    src/render/WarpTarget.cpp
+    src/video/TextureRing.cpp
+)
+target_include_directories(penelopeia_post_test PRIVATE src)
+target_link_libraries(penelopeia_post_test PRIVATE o5m_core stb penelopeia_video penelopeia_camera penelopeia_drone)
+target_compile_options(penelopeia_post_test PRIVATE -Wall -Wextra)
+add_test(NAME post COMMAND penelopeia_post_test)
 set_tests_properties(dump_beats PROPERTIES ENVIRONMENT "PENELOPEIA_REQUIRE_BINARY=1" TIMEOUT 120)
 
 # 窗口有没有被挡住：macOS 上问 AppKit，别的平台一律当作可见。

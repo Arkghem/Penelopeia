@@ -313,6 +313,10 @@ void Hud::drawMainPanel(const HudData& data, float maxHeight) {
             used += std::snprintf(line + used, sizeof line - static_cast<size_t>(used),
                                   m_hasCjkFont ? "  景 %.3f" : "  scn %.3f", data.gpuSceneMsP50);
         }
+        if (data.hasGpuBloom) {
+            used += std::snprintf(line + used, sizeof line - static_cast<size_t>(used),
+                                  m_hasCjkFont ? "  泛 %.3f" : "  blm %.3f", data.gpuBloomMsP50);
+        }
         std::snprintf(line + used, sizeof line - static_cast<size_t>(used), m_hasCjkFont ? "  合 %.3f" : "  cmp %.3f",
                       data.gpuCompositeMsP50);
         ImGui::TextUnformatted(line);

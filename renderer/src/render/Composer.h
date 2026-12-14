@@ -8,6 +8,9 @@
 //
 // 开着无人机（Scene，C18）时合成之前多一个场景通道：背景画进 RGBA16F 的场景图，同一个 rendering 里接着画
 // 无人机（深度只在画出来的三维物体之间起作用），合成通道再把场景图 1:1 搬到目标图上、画叠层。
+//
+// 后处理（Post，C20）跟着场景通道：场景之后多 7 个全屏的通道（泛光 4 级降采样、3 级升采样，图在 render/PostChain.h），
+// 合成通道换成“场景 + 泛光，色调映射”，叠层照旧画在它后面。不开时走上面的路，一个字节不变。
 
 #include <cstddef>
 #include <functional>
@@ -22,6 +25,7 @@
 #include "RHI/O5MPipeline.h"
 #include "Resources/O5MShaderResource.h"
 #include "render/GpuTimer.h"
+#include "render/PostChain.h"
 #include "render/SceneTarget.h"
 #include "video/TextureRing.h"
 
@@ -82,10 +86,17 @@ public:
         std::function<void(vk::raii::CommandBuffer&)> record;
     };
 
+    // 后处理（C20）。非空、而且这一拍有场景通道时，场景之后多泛光的通道，合成通道换成色调映射的那一条。
+    struct Post {
+        const PostChain* chain = nullptr;
+        size_t frameSlot = 0;
+        post::Config config;
+    };
+
     // 通道的边界上打 GPU 时间戳（见 GpuTimer.h）：
     //   kFrameStart 打在这一拍第一个通道的开头（upload，没有就是 warp，再没有就是 composite）；
     //   upload 通道的最后是 kUploadEnd，warp 通道的最后是 kWarpEnd，场景通道的最后是 kSceneEnd，
-    //   composite 通道的最后是 kFrameEnd。
+    //   最后一个升采样通道的最后是 kBloomEnd（开着后处理时），composite 通道的最后是 kFrameEnd。
     // 所以“合成”是场景通道之后（没有就是重投影之后，再没有就是上传之后）到这一拍结束，包括叠层。带读回通道的
     // 那一帧不要量，那一帧多一个截图用的通道，不代表常规帧。
     // warp 非空但这一拍没有画面时不重投影；中间图和目标图不一样大是调用方的错，抛异常。
@@ -95,7 +106,7 @@ public:
               vk::raii::Semaphore* waitSemaphore = nullptr,
               vk::raii::Semaphore* signalSemaphore = nullptr,
               const Readback* readback = nullptr, const Timing* timing = nullptr,
-              const Warp* warp = nullptr, const Scene* scene = nullptr);
+              const Warp* warp = nullptr, const Scene* scene = nullptr, const Post* post = nullptr);
 
     // 保持宽高比的绘制区域，放在目标图像正中，多余部分留黑边。
     static vk::Rect2D fitRect(vk::Extent2D source, vk::Extent2D target);
@@ -111,4 +122,14 @@ private:
     O5MPipeline m_pipeline;
     O5MPipeline m_warpPipeline;
     O5MPipeline m_scenePipeline;    // 场景通道里画背景的那条：目标换成 RGBA16F 的场景图，带着深度附件
+
+    // 后处理（C20）：两张图的描述符集布局（降采样读一张图的那条用调用方给的 textureLayout）
+    O5MDescriptorAllocator m_descriptors;
+    DescriptorSetLayoutHandle m_pairLayout;
+    O5MShaderResource m_bloomDownFs;
+    O5MShaderResource m_bloomUpFs;
+    O5MShaderResource m_postFs;
+    O5MPipeline m_bloomDownPipeline;
+    O5MPipeline m_bloomUpPipeline;
+    O5MPipeline m_postPipeline;
 };

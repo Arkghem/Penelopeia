@@ -51,6 +51,8 @@ struct HudData {
     // 场景通道（开着无人机）的时间同理，最近两秒一拍都没有时 hasGpuScene 为假
     bool hasGpuScene = false;
     double gpuSceneMsP50 = 0.0;
+    bool hasGpuBloom = false;       // 泛光（开着后处理）的时间同理
+    double gpuBloomMsP50 = 0.0;
 
     // 无人机的光照（C19，light/ImageLight）：开着无人机、从画面解算时有。飞行 OSD 里印三行
     bool hasLight = false;

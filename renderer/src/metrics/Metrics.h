@@ -40,6 +40,7 @@ public:
         bool flightManual = false;
         double metersPerU = 0.0;
         bool windEnabled = false;
+        bool post = false;              // 后处理（C20）开着：场景图上做泛光和色调映射
         double topSpeedMps = 0.0;         // 按包线定的极速（空速）
         std::string droneModel;           // 无人机的模型（C18），文件名；空：不画无人机
         std::string lightSource;          // 无人机的光照（C19）：image（从画面解算）、image+sun（解算加手动的太阳）、fixed（占位的固定光）；空：不画无人机
@@ -108,8 +109,10 @@ public:
         double warpMs = 0.0;
         double compositeMs = 0.0;
         double frameMs = 0.0;
-        bool hasScene = false;            // 开着无人机：场景通道（背景和无人机画进场景图）的时间，只在有场景通道的拍上有
+        bool hasScene = false;            // 有场景通道（开着无人机，或者 --post）：背景和无人机画进场景图的时间，只在有场景通道的拍上有
         double sceneMs = 0.0;
+        bool hasBloom = false;            // 开着后处理：泛光的 7 个通道的时间，只在有的拍上有
+        double bloomMs = 0.0;
     };
 
     Metrics(const Config& config, int64_t startNs);
@@ -177,7 +180,8 @@ public:
         double frameMsMax = 0.0;
         size_t warpedFrames = 0;        // 预热之后重投影的拍数，不管 GPU 的时间量没量到
         double warpMsP50 = 0.0;         // 只在重投影的拍上算；一拍都没有量到时是 0
-        double sceneMsP50 = 0.0;        // 只在开着无人机的拍上算；一拍都没有量到时是 0
+        double sceneMsP50 = 0.0;        // 只在有场景通道的拍上算；一拍都没有量到时是 0
+        double bloomMsP50 = 0.0;        // 只在开着后处理的拍上算；一拍都没有量到时留空
     };
     GpuSummary gpuSummary(void) const;
 
@@ -242,6 +246,7 @@ private:
     std::vector<double> m_gpuUploadMs;
     std::vector<double> m_gpuWarpMs;
     std::vector<double> m_gpuSceneMs;
+    std::vector<double> m_gpuBloomMs;
     std::vector<double> m_lightMs;          // 预热以后每拍记下的解算时间（最新一次的）
     std::vector<double> m_gpuCompositeMs;
     std::vector<double> m_gpuFrameMs;
