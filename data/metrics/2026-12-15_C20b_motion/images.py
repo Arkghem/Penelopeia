@@ -100,7 +100,7 @@ def main():
     if os.path.exists(on_path) and os.path.exists(off_path):
         on, off = load(on_path), load(off_path)
         box = (0, 264, 640, 664)
-        out = Image.new("RGB", (box[2] - box[0] * 2 - 8, (box[3] - box[1]) * 2 + 8), (255, 255, 255))
+        out = Image.new("RGB", ((box[2] - box[0]) * 2 + 8, (box[3] - box[1]) * 2 + 8), (255, 255, 255))
         out.paste(off.crop(box), (0, 0))
         out.paste(on.crop(box), (box[2] + 8, 0))
         out.paste(off.crop((1024, 264, 1664, 664)), (0, box[3] - box[1] + 8))

@@ -713,7 +713,6 @@ int run(const Args& args) {
     int64_t flightScriptStartNs = 0;
     int64_t flightClockNs = 0;            // --flight-fixed-step：按拍走的时钟，每拍加一拍
     int64_t flightClockStartNs = 0;       // 这一次起飞的起点（重新起飞时脚本从 0 秒重走）
-    bool flightAnyFirstAck = false;       // 连上以后第一个带 FIRST 的 ACK 来过没有
     if (args.fly) {
         flight::FlightConfig config;
         config.metersPerU = args.metersPerU;
@@ -845,9 +844,7 @@ int run(const Args& args) {
     cam::EngineTrack track;
     track.setFrameLerp(!args.noPoseLerp);     // C15：按视频帧插值位姿，--no-pose-lerp 关掉
     int64_t appliedStartNs = 0;      // 0：还没有窗口被消费过，从相机历史的最开头算
-    // --poses：连上后先发一次重开，让引擎相机回到起点。按拍走的测量模式（--flight-fixed-step）里不发：它换来的 FIRST
-    // 到的那一拍随下一块什么时候开始变，飞行就要在那一拍重新起飞，同一拍上两次运行的状态就不一样了
-    bool sendReset = args.poses && !args.flightFixedStep;
+    bool sendReset = args.poses;     // --poses：连上后先发一次重开，让引擎相机回到起点
     bool scriptStarted = false;
     int64_t scriptStartNs = 0;
     // --script-look：转过一次（到了给定的朝向）以后就不再动。
@@ -1260,16 +1257,16 @@ int run(const Args& args) {
                 appliedStartNs = *ack.appliedTClient;
             }
             const bool first = (ack.flags & wire::ack::kFirst) != 0;
-            // 连上以后假桥接的第一块也带 FIRST。按拍走的测量模式
-            // （--flight-fixed-step）里不拿它重新起飞，不然同一拍上两次运行的物理状态不一样
-            const bool initialFirst = first && !flightAnyFirstAck;
-            flightAnyFirstAck = flightAnyFirstAck || first;
+            // 按拍走的测量模式（--flight-fixed-step）里，起飞以后 2 秒内来的 FIRST 不拿来重新起飞：连上以后的那一次重开
+            // 换来的 FIRST 到的那一拍随下一块什么时候开始变（量到 13 到 57 拍），拿了它重新起飞，同一拍上两次运行的物理
+            // 状态就不一样了。相机的基准照常归零（重开以后的帧才带回显的位姿）
+            const bool startupFirst = args.flightFixedStep && flightClockNs - flightClockStartNs < 2 * kNsPerSecond;
             if (first && track.rollouts() - 1 != camera.rollout()) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
                 if (flightSim) {
-                    if (!(args.flightFixedStep && initialFirst)) {
+                    if (!startupFirst) {
                         flightSim->reset();       // 引擎重开一轮，也就是新的一次起飞
                         flightInput.reset(flightSim->drone().hoverThrottle());
                         flightScriptStarted = false;
