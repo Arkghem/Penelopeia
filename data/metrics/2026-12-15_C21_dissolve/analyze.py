@@ -263,8 +263,11 @@ def main():
         scene = [float(table[n]["gpu_scene_ms_p50"]) for n in RUNS if n in table and table[n]["gpu_scene_ms_p50"]]
         off_frame = [float(table[n]["gpu_frame_ms_p50"]) for n in RUNS if n in table and n.startswith("off")]
         on_frame = [float(table[n]["gpu_frame_ms_p50"]) for n in RUNS if n in table and n.startswith("on")]
+        # 每一遍都到 59.98 以上、没有欠载才不写“机器不空”（12 月 16 日机器空着时重跑的那一遍）
+        steady = all(float(table[n]["fps_mean"]) >= 59.98 and table[n]["underruns"] == "0" for n in table)
+        note = "本机的 GPU 时间只看量级，作数的在目标机器上量" if steady else "机器不空，只看量级"
         lines.append(f"- 场景通道的 GPU 时间 p50 {lo_hi(scene)} 毫秒（溶解只在片元着色器里多几十条指令，没有多通道）；整拍的 GPU 时间"
-                     f"关是 {lo_hi(off_frame)} 毫秒、开是 {lo_hi(on_frame)} 毫秒（机器不空，只看量级）。")
+                     f"关是 {lo_hi(off_frame)} 毫秒、开是 {lo_hi(on_frame)} 毫秒（{note}）。")
         lines.append("")
 
     with open(os.path.join(root, "summary.md"), "w", encoding="utf-8") as f:
