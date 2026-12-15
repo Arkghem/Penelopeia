@@ -1,0 +1,74 @@
+LINGBOT_ROLLOUT_STREAM=unset
+16:31:08 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+16:31:09 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+16:31:09 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+16:31:09 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+16:31:15 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+16:31:15 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+16:31:16 INFO torch.compile enabled (mode=1)
+16:31:16 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from client); model built in 13.8 s, warming up
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+  0%|          | 0/22 [00:00<?, ?it/s]16:31:32 INFO empty_cache at the start of a rollout: 52.7 ms
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+  5%|▍         | 1/22 [00:55<19:28, 55.65s/it]  9%|▉         | 2/22 [01:05<09:30, 28.54s/it] 14%|█▎        | 3/22 [01:06<05:02, 15.92s/it] 18%|█▊        | 4/22 [01:07<03:00, 10.02s/it] 23%|██▎       | 5/22 [01:12<02:23,  8.43s/it] 27%|██▋       | 6/22 [01:13<01:34,  5.88s/it]16:32:47 INFO warm-up done at chunk 6 (23.4 s since first chunk)
+16:32:47 WARNING warm-up done at chunk 6: streaming from now on
+ 32%|███▏      | 7/22 [01:14<01:03,  4.26s/it] 36%|███▋      | 8/22 [01:15<00:44,  3.21s/it] 41%|████      | 9/22 [01:16<00:32,  2.50s/it] 45%|████▌     | 10/22 [01:17<00:24,  2.02s/it] 50%|█████     | 11/22 [01:18<00:18,  1.69s/it] 55%|█████▍    | 12/22 [01:19<00:14,  1.46s/it] 59%|█████▉    | 13/22 [01:20<00:11,  1.30s/it] 64%|██████▎   | 14/22 [01:21<00:09,  1.19s/it] 68%|██████▊   | 15/22 [01:22<00:07,  1.12s/it]16:32:55 INFO client 127.0.0.1 connected
+ 73%|███████▎  | 16/22 [01:23<00:06,  1.06s/it]16:32:56 INFO CHUNK chunk=15 rollout=0 frames=16/16 kb=19.0 enc_ms=1.81 s_per_chunk=0.939 queue=0 dropped=0 ack_forward=+0.00
+16:32:56 INFO ACK chunk=16 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+ 73%|███████▎  | 16/22 [01:23<00:31,  5.21s/it]
+16:32:56 INFO rollout 0 reset by the player
+16:32:56 INFO rollout 1 done; looping (seed 43)
+  0%|          | 0/22 [00:00<?, ?it/s]16:32:56 INFO empty_cache at the start of a rollout: 28.5 ms
+  5%|▍         | 1/22 [00:00<00:10,  1.93it/s]  9%|▉         | 2/22 [00:01<00:12,  1.64it/s] 14%|█▎        | 3/22 [00:02<00:13,  1.42it/s] 18%|█▊        | 4/22 [00:02<00:13,  1.29it/s]16:32:59 INFO HELD reason=depth seconds=0.081 depth=16 target=12
+ 23%|██▎       | 5/22 [00:03<00:14,  1.16it/s]16:33:00 INFO HELD reason=depth seconds=0.050 depth=16 target=12
+ 27%|██▋       | 6/22 [00:04<00:14,  1.10it/s]16:33:02 INFO HELD reason=depth seconds=0.312 depth=16 target=12
+ 32%|███▏      | 7/22 [00:06<00:15,  1.02s/it] 36%|███▋      | 8/22 [00:07<00:13,  1.01it/s] 41%|████      | 9/22 [00:08<00:12,  1.02it/s] 45%|████▌     | 10/22 [00:08<00:11,  1.04it/s]16:33:05 INFO CHUNK chunk=25 rollout=1 frames=16/16 kb=20.4 enc_ms=1.94 s_per_chunk=0.940 queue=0 dropped=0 ack_forward=+0.00
+ 50%|█████     | 11/22 [00:09<00:10,  1.04it/s]16:33:06 INFO HELD reason=depth seconds=0.030 depth=16 target=12
+ 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]16:33:07 INFO HELD reason=depth seconds=0.050 depth=16 target=12
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.03it/s]16:33:08 INFO HELD reason=depth seconds=0.060 depth=16 target=12
+ 64%|██████▎   | 14/22 [00:12<00:07,  1.02it/s]16:33:09 INFO HELD reason=depth seconds=0.020 depth=16 target=12
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.02it/s]16:33:10 INFO HELD reason=depth seconds=0.050 depth=16 target=12
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.02it/s]16:33:11 INFO HELD reason=depth seconds=0.040 depth=16 target=12
+ 77%|███████▋  | 17/22 [00:15<00:04,  1.02it/s]16:33:12 INFO HELD reason=depth seconds=0.050 depth=16 target=12
+ 82%|████████▏ | 18/22 [00:16<00:03,  1.01it/s] 86%|████████▋ | 19/22 [00:17<00:02,  1.02it/s]16:33:14 INFO HELD reason=depth seconds=0.020 depth=16 target=12
+ 91%|█████████ | 20/22 [00:18<00:01,  1.02it/s]16:33:15 INFO CHUNK chunk=35 rollout=1 frames=16/16 kb=19.7 enc_ms=1.89 s_per_chunk=0.970 queue=0 dropped=0 ack_forward=+0.00
+16:33:15 INFO HELD reason=depth seconds=0.030 depth=16 target=12
+ 95%|█████████▌| 21/22 [00:19<00:00,  1.02it/s]16:33:36 INFO HELD reason=pause seconds=20.265 depth=16 target=12
+100%|██████████| 22/22 [00:40<00:00,  7.05s/it]100%|██████████| 22/22 [00:40<00:00,  1.86s/it]
+16:33:37 INFO rollout 2 done; looping (seed 44)
+  0%|          | 0/22 [00:00<?, ?it/s]16:33:38 INFO empty_cache at the start of a rollout: 155.4 ms
+  5%|▍         | 1/22 [00:00<00:11,  1.79it/s]  9%|▉         | 2/22 [00:01<00:12,  1.56it/s] 14%|█▎        | 3/22 [00:02<00:13,  1.39it/s] 18%|█▊        | 4/22 [00:02<00:14,  1.28it/s] 23%|██▎       | 5/22 [00:03<00:14,  1.20it/s]16:33:42 INFO HELD reason=depth seconds=0.322 depth=16 target=12
+ 27%|██▋       | 6/22 [00:05<00:15,  1.02it/s] 32%|███▏      | 7/22 [00:06<00:14,  1.03it/s] 36%|███▋      | 8/22 [00:07<00:13,  1.03it/s]16:33:45 INFO CHUNK chunk=45 rollout=2 frames=16/16 kb=19.8 enc_ms=1.69 s_per_chunk=0.967 queue=0 dropped=0 ack_forward=+0.00
+ 41%|████      | 9/22 [00:08<00:12,  1.03it/s] 45%|████▌     | 10/22 [00:08<00:11,  1.04it/s] 50%|█████     | 11/22 [00:09<00:10,  1.04it/s] 55%|█████▍    | 12/22 [00:10<00:09,  1.04it/s]16:33:49 INFO HELD reason=depth seconds=0.050 depth=16 target=12
+ 59%|█████▉    | 13/22 [00:11<00:08,  1.03it/s]16:33:50 INFO HELD reason=depth seconds=0.020 depth=16 target=12
+ 64%|██████▎   | 14/22 [00:12<00:07,  1.02it/s]16:33:51 INFO HELD reason=depth seconds=0.030 depth=16 target=12
+ 68%|██████▊   | 15/22 [00:13<00:06,  1.01it/s]16:33:52 INFO HELD reason=depth seconds=0.010 depth=16 target=12
+ 73%|███████▎  | 16/22 [00:14<00:05,  1.01it/s] 77%|███████▋  | 17/22 [00:15<00:04,  1.01it/s] 82%|████████▏ | 18/22 [00:16<00:03,  1.02it/s]16:33:55 INFO CHUNK chunk=55 rollout=2 frames=16/16 kb=19.1 enc_ms=2.15 s_per_chunk=0.980 queue=0 dropped=0 ack_forward=+0.00
+16:33:55 INFO HELD reason=depth seconds=0.010 depth=16 target=12
+ 86%|████████▋ | 19/22 [00:17<00:02,  1.01it/s] 91%|█████████ | 20/22 [00:18<00:01,  1.01it/s] 95%|█████████▌| 21/22 [00:19<00:00,  1.02it/s]16:33:58 INFO HELD reason=depth seconds=0.020 depth=16 target=12
+100%|██████████| 22/22 [00:20<00:00,  1.01it/s]100%|██████████| 22/22 [00:20<00:00,  1.06it/s]
+16:33:59 INFO rollout 3 done; looping (seed 45)
+  0%|          | 0/22 [00:00<?, ?it/s]16:33:59 INFO empty_cache at the start of a rollout: 28.3 ms
+  5%|▍         | 1/22 [00:00<00:13,  1.61it/s]  9%|▉         | 2/22 [00:01<00:11,  1.68it/s] 14%|█▎        | 3/22 [00:02<00:13,  1.44it/s]16:34:02 INFO HELD reason=depth seconds=0.332 depth=16 target=12
+ 18%|█▊        | 4/22 [00:03<00:16,  1.12it/s] 23%|██▎       | 5/22 [00:04<00:15,  1.10it/s] 27%|██▋       | 6/22 [00:05<00:14,  1.09it/s]16:34:05 INFO CHUNK chunk=65 rollout=3 frames=16/16 kb=19.4 enc_ms=1.89 s_per_chunk=0.934 queue=0 dropped=0 ack_forward=+0.00
+16:34:05 INFO the client asked to quit
+16:34:05 INFO client 127.0.0.1 disconnected; 807 frames and 15.6 MB sent so far
+ 32%|███▏      | 7/22 [00:06<00:13,  1.08it/s] 36%|███▋      | 8/22 [00:06<00:12,  1.08it/s] 41%|████      | 9/22 [00:07<00:12,  1.07it/s] 41%|████      | 9/22 [00:08<00:11,  1.09it/s]
+BRIDGE chunks=62 frames=807 sent=15.6MB enc_ms_p50=1.8814108334481716 kb_p50=19.7548828125 s_per_chunk_median=0.9592977566644549 dropped_engine=0 dropped_bridge=0 rollouts=4 warm_dropped=93 clients=1 served=80.4s error=None THROTTLE waits 21 (pause 1, depth 20), waited 21.86 s (pause 20.27, depth 1.59), deepest buffer 26 frames, controls 4200

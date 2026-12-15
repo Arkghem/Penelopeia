@@ -1,0 +1,12 @@
+Wed Dec 16 00:36:09 CST 2026
+ 0:36  up 55 days,  3:55, 3 users, load averages: 3.53 4.75 6.13
+最占 CPU 的八个进程（两次采样，取第二次）：
+PID    %CPU COMMAND         
+167    48.5 WindowServer    
+1109   25.0 BaiduIM         
+42064  24.7 Google Chrome He
+124    24.3 mds             
+42057  19.7 Google Chrome He
+0      14.8 kernel_task     
+36515  14.6 deleted         
+29862  6.1  Browser Helper (

@@ -1,0 +1,2 @@
+NVIDIA GeForce RTX 5090, 2 MiB, 32607 MiB
+ 16:30:52 up 21:16,  0 users,  load average: 0.00, 0.00, 0.00

@@ -91,8 +91,14 @@ def pause_section(root):
         if (b["chunk"], b["idx"]) != successor(a):
             broken += 1
     first_ok = (after["chunk"], after["idx"]) == successor(before)
+    holes = [(b["frame_id"] - a["frame_id"]) for a, b in zip(sh[i:], sh[i + 1:]) if b["frame_id"] > a["frame_id"]
+             and (b["chunk"], b["idx"]) != successor(a)]
     out.append(f"- 解除以后上屏的第一帧是 {after['chunk']}:{after['idx']}，{'正是' if first_ok else '不是'}停以前那一帧的下一张；"
-               f"之后到重开一轮为止看了 {checked} 次换帧，其中不挨着的 {broken} 次。")
+               f"之后到重开一轮为止看了 {checked} 次换帧，其中不挨着的 {broken} 次"
+               + ("（" + "；".join(x for x in (
+                   f"帧号差 {max(holes)} 的是解除时跳过的" if max(holes) > 16 else "",
+                   "差 4 的是重开一轮的地方：每轮的第一块是 13 帧（1+4+4+4），帧号按每块 16 留着 3 个空号" if min(holes) <= 16 else "")
+                   if x) + "）" if broken else "") + "。")
     # 暂停里到的 chunk：FRAME 到达（Mac 的钟）落在停留的那一段里的
     start, end = before["t_submit_ns"], after["t_submit_ns"]
     arrived = sorted({r["chunk"] for r in bs if start + 250_000_000 < r["t_recv_ns"] < end})
@@ -140,6 +146,28 @@ def fast_section(root):
     return out
 
 
+def generation(root):
+    """timing.tsv：每个 chunk 从生成的起点到解码完（不含等待和编码）的中位数，和其中 DiT 的。第一个 chunk 不算。"""
+    path = os.path.join(root, "bridge", "timing.tsv")
+    if not os.path.exists(path):
+        return None, None, 0
+    with open(path, newline="") as f:
+        r = [x for x in csv.DictReader(f, delimiter="\t") if x["chunk"] != "0"]
+    total = [(float(x["decode_end"]) - float(x["gen_start"])) for x in r]
+    dit = [(float(x["dit_end"]) - float(x["gen_start"])) for x in r]
+    return statistics.median(total), statistics.median(dit), len(r)
+
+
+def startup_repeats(root):
+    """起步那一段欠载重复的拍（重开以前的）有几个、在几秒。"""
+    bs = beats(root)
+    if len(bs) < 2:
+        return 0, (0.0, 0.0)
+    t0 = bs[0]["t_submit_ns"]
+    rep = [(r["t_submit_ns"] - t0) / 1e9 for r in bs if r["repeated"] == "1"]
+    return len(rep), (min(rep), max(rep)) if rep else (0.0, 0.0)
+
+
 def common(root):
     s = session(root)
     log = read(root, "renderer.log") if os.path.exists(os.path.join(root, "renderer.log")) else ""
@@ -152,14 +180,26 @@ def common(root):
     if p:
         out.append(f"- 上屏 {p.group(1)} 个神经帧（{p.group(2)} 帧/秒），收到 {p.group(3)}；欠载 {p.group(6)}，欠载重复 {p.group(7)}，"
                    f"跳过 {p.group(8)}，缓冲溢出 {p.group(9)}，重开 {p.group(10)}。")
+    events = [json.loads(l) for l in read(root, "bridge", "throttle.jsonl").splitlines() if l.strip()] if \
+        os.path.exists(os.path.join(root, "bridge", "throttle.jsonl")) else []
     summ = os.path.join(root, "bridge", "summary.json")
     if os.path.exists(summ):
         j = json.loads(read(summ))
         t = j.get("throttle")
-        out.append(f"- 桥接：{j['chunks']} 个 chunk、{j['frames']} 帧，每个 chunk 生成 {j['s_per_chunk_median']:.3f} 秒（引擎自己记的，不含等待），"
+        out.append(f"- 桥接：{j['chunks']} 个 chunk、{j['frames']} 帧，相邻两个 chunk 开始相隔的中位数 {j['s_per_chunk_median']:.3f} 秒，"
                    f"桥接的发送队列丢 {j['dropped_bridge_chunks']} 个 chunk、引擎丢 {j['dropped_engine']} 个；"
                    + ("节流关着（--no-throttle）。" if t is None else
-                      f"等待 {t['waits']} 回（暂停 {t['pause_waits']}、深度 {t['depth_waits']}），一共 {t['wait_s']:.2f} 秒。"))
+                      f"等待 {t['waits']} 回（暂停 {t['pause_waits']}、深度 {t['depth_waits']}），一共 {t['wait_s']:.2f} 秒"
+                      f"（暂停 {t['pause_s']:.2f}、深度 {t['depth_s']:.2f}），客户端报的最深缓冲 {t['max_depth']} 帧；"
+                      f"深度等待每回 {min(e['seconds'] for e in events if e['reason'] == 'depth'):.2f} 到 "
+                      f"{max(e['seconds'] for e in events if e['reason'] == 'depth'):.2f} 秒。"))
+    gen, dit, n = generation(root)
+    if gen is not None:
+        out.append(f"- 引擎每个 chunk 从生成的起点到解码完（timing.tsv，不含等待和编码）：中位数 {gen:.3f} 秒，其中 DiT {dit:.3f} 秒；"
+                   f"{n} 个 chunk（第一个不算）。")
+    nrep, (a, b) = startup_repeats(root)
+    if nrep:
+        out.append(f"- 起步那一段欠载重复的拍 {nrep} 个，在 {a:.2f} 到 {b:.2f} 秒。")
     chunks_path = os.path.join(root, "bridge", "bridge_chunks.jsonl")
     if os.path.exists(chunks_path):
         ts = [json.loads(l)["t_gen_start_ns"] for l in read(chunks_path).splitlines() if l.strip()]
