@@ -60,23 +60,7 @@ def main():
             rows = list(csv.DictReader(f))
         return rows[beat] if beat < len(rows) else rows[-1]
 
-    # ---- 1. 按帧号停的第 12 个神经帧：相机不动、放的是同一张，背景在各次运行之间逐字节相同 ----
-    plain = load(os.path.join(img, "hover_noblur_12.png"))
-    blur = load(os.path.join(img, "hover_blur_12.png"))
-    describe("第 12 个神经帧（按帧号停），开和关的两张", plain, blur, text)
-    a, b = frame_row("hover_noblur_12", 10 ** 6), frame_row("hover_blur_12", 10 ** 6)
-    text.append(f"第 12 个神经帧：两次运行停下的那一拍物理时钟是 {a['flight_t']} 和 {b['flight_t']} 秒，"
-                f"机头俯仰 {a['drone_pitch_deg']} 和 {b['drone_pitch_deg']} 度（按墙上的钟走，两次不一样）")
-    d = diff_of(plain, blur)
-    ys, xs = np.nonzero(d > 16)
-    if xs.size:
-        box = (max(int(xs.min()) - 40, 0), max(int(ys.min()) - 40, 0), min(int(xs.max()) + 41, plain.width), min(int(ys.max()) + 41, plain.height))
-    else:
-        box = (660, 600, 1030, 790)
-    save(side_by_side([plain, blur], box, 2), "hover_12_crop.jpg")
-    save(blur, "hover_blur_12.jpg")
-
-    # ---- 2. 按拍停的第 45 拍（物理按拍走）：悬停时机体的差对噪声 ----
+    # ---- 1. 按拍停的第 45 拍（物理按拍走）：悬停时的差对噪声 ----
     names = ("hover_noblur_45", "hover_blur_45", "hover_noblur2_45")
     if all(os.path.exists(os.path.join(img, n + ".png")) for n in names):
         plain, blur, plain2 = (load(os.path.join(img, n + ".png")) for n in names)
@@ -93,7 +77,7 @@ def main():
                     f"最大的差 {int((diff_of(plain, blur) * both).max())} 个灰阶")
         save(side_by_side([plain, blur, plain2], (640, 560, 1050, 830), 2), "hover_45_crop.jpg")
 
-    # ---- 3. 转半圈的中途，第 936 拍 ----
+    # ---- 2. 转半圈的中途，第 936 拍 ----
     names = ("turn_noblur_936", "turn_blur_936", "turn_blur360_936")
     shots = {n: load(os.path.join(img, n + ".png")) for n in names}
     rows = [frame_row(n, 936) for n in ("turn_noblur_936", "turn_blur_936", "turn_noblur2_936", "turn_blur360_936")]
@@ -111,7 +95,7 @@ def main():
     text.append("转半圈的中途（turn_edge.jpg、turn_centre.jpg、turn_drone.jpg）：三张并排是 关 | 开（快门 180 度）| 快门 360 度，"
                 "前两张 1:1，机体那张放大两倍")
 
-    # ---- 4. 留图里的一拍：第 915 拍 ----
+    # ---- 3. 留图里的一拍：第 915 拍 ----
     beat = 915
     paths = [os.path.join(root, "dump", n, "png", f"beat_{beat:06d}.png") for n in ("turn_noblur", "turn_blur", "turn_noblur2")]
     if all(os.path.exists(p) for p in paths):

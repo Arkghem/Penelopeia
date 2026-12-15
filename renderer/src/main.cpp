@@ -713,6 +713,7 @@ int run(const Args& args) {
     int64_t flightScriptStartNs = 0;
     int64_t flightClockNs = 0;            // --flight-fixed-step：按拍走的时钟，每拍加一拍
     int64_t flightClockStartNs = 0;       // 这一次起飞的起点（重新起飞时脚本从 0 秒重走）
+    bool flightAnyFirstAck = false;       // 连上以后第一个带 FIRST 的 ACK 来过没有
     if (args.fly) {
         flight::FlightConfig config;
         config.metersPerU = args.metersPerU;
@@ -1257,14 +1258,20 @@ int run(const Args& args) {
                 appliedStartNs = *ack.appliedTClient;
             }
             const bool first = (ack.flags & wire::ack::kFirst) != 0;
+            // 连上以后第一个 chunk 的 ACK 也带 FIRST，到的那一拍随机器变（13 到 57 拍都量到过）。按拍走的测量模式
+            // （--flight-fixed-step）里不拿它重新起飞，不然同一拍上两次运行的物理状态不一样
+            const bool initialFirst = first && !flightAnyFirstAck;
+            flightAnyFirstAck = flightAnyFirstAck || first;
             if (first && track.rollouts() - 1 != camera.rollout()) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
                 if (flightSim) {
-                    flightSim->reset();       // 引擎重开一轮，也就是新的一次起飞
-                    flightInput.reset(flightSim->drone().hoverThrottle());
-                    flightScriptStarted = false;
+                    if (!(args.flightFixedStep && initialFirst)) {
+                        flightSim->reset();       // 引擎重开一轮，也就是新的一次起飞
+                        flightInput.reset(flightSim->drone().hoverThrottle());
+                        flightScriptStarted = false;
+                    }
                 }
             }
         }

@@ -8,8 +8,8 @@
 # 两次都关的（noblur2）当噪声的参照。
 #   1. 截图，不带 HUD，1664x928，按拍停：
 #      起飞后悬停（第 45 拍，约 0.75 秒）开、关、再关一遍；转半圈的中途（第 936 拍，15.6 秒，C17 的 turn_15s 的位置）
-#      开、关、再关一遍、快门 360 度。另有按帧号停的两张（第 12 个神经帧，开和关）：相机不动、放的是同一张神经帧，
-#      背景在各次运行之间逐字节相同，拿来看背景。转半圈带 HUD 的一张（第 250 个神经帧，GPU 那一行有“模”）
+#      开、关、再关一遍、快门 360 度。转半圈带 HUD 的一张（按帧号停在第 250 个神经帧，GPU 那一行有“模”；机器不空时
+#      --until-frame 停在哪一张上不准，只拿来看 HUD）
 #   2. 留图（--dump-beats）：转半圈里第 900 到 930 拍，开、关、再关一遍；匀速巡航里第 540 到 551 拍，开、关、再关一遍。
 #      analyze.py 拿它们量拖影和暗条的边，和噪声比；images.py 裁 1:1 的图。PNG 不进 git（分析完删掉）
 #   3. 节拍：关和开交替各三遍，832x464，各 14 秒（按墙上的钟走，不加 --flight-fixed-step）
@@ -54,14 +54,6 @@ run() {
     sleep 2
 }
 
-# 按帧号停的截图（--duration-s 只是上限）
-shot() {
-    local name=$1
-    local frame=$2
-    shift 2
-    run "shots/$name" --window 1664x928 --duration-s 14 --until-frame "$frame" --screenshot "$OUT/images/$name.png" "$@"
-}
-
 # 按拍停的截图：物理按拍走，存下第 beat 拍，存到就退
 beatshot() {
     local name=$1
@@ -91,8 +83,6 @@ fi
 
 if has shots; then
     # 1. 截图
-    shot hover_blur_12 12
-    shot hover_noblur_12 12 --no-motion-blur
     beatshot hover_blur_45 45
     beatshot hover_noblur_45 45 --no-motion-blur
     beatshot hover_noblur2_45 45 --no-motion-blur

@@ -121,7 +121,7 @@ def main():
             if not all(os.path.exists(p) for p in paths) or any(beat >= len(f) for f in all_frames):
                 continue
             # 只比三遍放着同一张神经帧的拍：节拍器每拍放哪张两次运行可能差一张，差了就不是同一个画面
-            shown = {(f[beat]["chunk"], f[beat]["idx"], f[beat]["upload"]) for f in all_frames}
+            shown = {(f[beat]["chunk"], f[beat]["idx"], f[beat]["repeated"]) for f in all_frames}
             if len(shown) != 1:
                 skipped += 1
                 continue
