@@ -301,6 +301,8 @@ add_test(NAME beatdump COMMAND penelopeia_beatdump_test)
 add_test(NAME dump_beats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_dump_beats.py)
 # 飞行（C17）端到端：渲染器离屏对着假桥接按脚本飞，核 --fly 隐含 --poses、相机的包线、重新起飞和 CSV 的列。要显卡
 add_test(NAME flight_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_flight_play.py)
+# B1：暂停和按缓冲深度节流的端到端（对着假桥接，要显卡），约 45 秒
+add_test(NAME throttle_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_throttle_play.py)
 # 无人机的网格管线（C18）：轮廓对解析的投影、近挡远、棋盘格贴图、对 CPU 的 Cook-Torrance、背景的颜色不变、桨叶和桨盘。
 # 模型是测试自己拼的 GLB，不依赖外面的资产。走真的 Composer::draw，离屏，要显卡
 add_executable(penelopeia_drone_test

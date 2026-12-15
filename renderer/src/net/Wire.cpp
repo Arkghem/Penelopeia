@@ -205,7 +205,7 @@ Message decode(const uint8_t* payload, size_t size) {
             m.dy = c.take<float>();
             m.flags = c.take<uint8_t>();
             const uint8_t nPoses = c.take<uint8_t>();
-            c.take<uint16_t>();
+            m.bufferTarget = c.take<uint16_t>();
             m.poses.resize(static_cast<size_t>(nPoses) * 16);
             for (float& value : m.poses) {
                 value = c.take<float>();
@@ -256,7 +256,7 @@ std::vector<uint8_t> encode(const Control& control) {
     }
     push<uint8_t>(body, flags);
     push<uint8_t>(body, static_cast<uint8_t>(control.poses.size() / 16));
-    push<uint16_t>(body, 0);
+    push<uint16_t>(body, control.bufferTarget);
     for (float value : control.poses) {
         push<float>(body, value);
     }

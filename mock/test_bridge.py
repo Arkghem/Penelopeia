@@ -27,6 +27,7 @@ for _p in (_HERE.parent / "protocol", _HERE):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import backpressure  # noqa: E402
 import wire  # noqa: E402
 
 # by file: the directory `bridge/` would otherwise shadow the module of the same name
@@ -250,6 +251,46 @@ class BridgeCase(unittest.TestCase):
         self.assertEqual(len(texts), 2, texts)
         self.assertTrue(any("pause" in t for t in texts) and any("poses" in t for t in texts), texts)
         self.assertIsNone(srv.take_pose_control(4))      # the three CONTROLs were one waiting pose at a time
+
+    def test_throttle_follows_the_control(self):
+        """B1: with a backpressure installed, the CONTROLs that arrive over the socket move the rule
+        the generation thread waits on; without one nothing is held and the pause is only mentioned."""
+        srv = self.start(queue_frames=1000)
+        self.assertEqual(srv.throttle(), "")                   # v0: no backpressure, never held
+        bp = backpressure.Backpressure()
+        srv.backpressure = bp
+        c, _ = self.connect()
+        self.assertEqual(srv.throttle(), "")                   # a client that said nothing yet
+        # paused: throttle() blocks on another thread until a CONTROL without the flag arrives
+        c.send(wire.encode_control(1, flags=wire.CTRL_PAUSE, buffer_depth=30, buffer_target=12))
+        self.until(lambda: bp.hold(time.monotonic())[1] == "pause")
+        out = []
+        th = threading.Thread(target=lambda: out.append(srv.throttle()))
+        th.start()
+        th.join(0.1)
+        self.assertTrue(th.is_alive(), "held once the paused CONTROL has arrived")
+        snap = bp.snapshot()
+        self.assertEqual((snap["depth"], snap["target"]), (30, 12))
+        c.send(wire.encode_control(2, buffer_depth=30, buffer_target=12))
+        th.join(5)
+        self.assertEqual(out, ["pause"])
+        self.assertEqual(bp.stats["pause_waits"], 1)
+        # deeper than the target plus the margin: held; at the margin: go
+        c.send(wire.encode_control(3, buffer_depth=17, buffer_target=12))
+        self.until(lambda: bp.hold(time.monotonic())[1] == "depth")
+        c.send(wire.encode_control(4, buffer_depth=16, buffer_target=12))
+        self.until(lambda: bp.hold(time.monotonic()) == (0.0, ""))
+        # the client goes away while paused: nothing is held any more
+        c.send(wire.encode_control(5, flags=wire.CTRL_PAUSE))
+        self.until(lambda: bp.hold(time.monotonic())[1] == "pause")
+        c.close()
+        self.until(lambda: bp.hold(time.monotonic()) == (0.0, ""))
+        # and v0 again: no backpressure, a pause is mentioned once and nobody waits
+        srv.backpressure = None
+        c2, _ = self.connect()
+        c2.send(wire.encode_control(6, flags=wire.CTRL_PAUSE))
+        c2.until(lambda: any("pause" in m["text"] for m in c2.of(wire.T_LOG)))
+        self.assertEqual(srv.throttle(), "")
 
     def test_disconnect_and_reconnect(self):
         srv = self.start()
@@ -498,6 +539,105 @@ class StandInTests(unittest.TestCase):
 
 
 class DryRunTests(unittest.TestCase):
+    def _bridge_process(self, port, out, env, extra=()):
+        return subprocess.Popen(
+            [sys.executable, str(_ROOT / "bridge" / "bridge.py"), "--dry", "--port", str(port), "--out", out,
+             "--keys", "client", "--dry-chunk-seconds", "0.2", "--exit-on-quit", *extra], cwd=_ROOT, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def test_throttle_on_the_cpu_stand_in(self, extra=(), held=("pause", "depth")):
+        """The whole bridge as a process: the rule reaches the engine's real chunk gate (LiveSource.throttle
+        on the CPU stand-in). ACKs are written at each chunk's start, so 'no new ACK' means 'no chunk
+        started'. With held=() the bridge runs --no-throttle and the same CONTROLs must change nothing."""
+        if not (ENGINE / "lingbot" / "play" / "live.py").exists() or importlib.util.find_spec("torch") is None:
+            self.skipTest("needs the engine source and torch: the CPU stand-in of lingbot play")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ENGINE) + os.pathsep + env.get("PYTHONPATH", "")
+        port, out = free_port(), tempfile.TemporaryDirectory()
+        p = self._bridge_process(port, out.name, env, extra)
+        try:
+            deadline = time.monotonic() + 60
+            while True:
+                try:
+                    c = Client(port)
+                    break
+                except OSError:
+                    if time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.2)
+
+            def say(seconds, **ctl):
+                """CONTROLs every 20 ms for `seconds`, so they never go stale."""
+                end = time.monotonic() + seconds
+                while time.monotonic() < end:
+                    c.send(wire.encode_control(1, **ctl))
+                    time.sleep(0.02)
+
+            def settled():
+                """ACKs once the chunk in flight is through."""
+                n = len(c.of(wire.T_ACK))
+                time.sleep(0.6)
+                return n, len(c.of(wire.T_ACK))
+
+            def free(n, why, seconds=20):
+                """Nothing is held: n more chunks start (the stand-in's pace depends on how busy the Mac is)."""
+                end = time.monotonic() + seconds
+                while len(c.of(wire.T_ACK)) < n:
+                    self.assertLess(time.monotonic(), end, why)
+                    say(0.2)
+
+            c.until(lambda: len(c.of(wire.T_ACK)) >= 6, timeout=60)
+            n0 = len(c.of(wire.T_ACK))
+            free(n0 + 4, "chunks start when nothing is held")
+            # paused: at most the chunk in flight goes on, then nothing until the flag clears
+            # (--no-throttle: v0, the chunks go on through the pause)
+            say(0.6, flags=wire.CTRL_PAUSE, buffer_depth=12, buffer_target=12)
+            a, b = settled()
+            self.assertLessEqual(b - a, 1 if held else 99, "one chunk may be in flight when the pause arrives")
+            say(1.0, flags=wire.CTRL_PAUSE, buffer_depth=12, buffer_target=12)
+            if held:
+                self.assertEqual(len(c.of(wire.T_ACK)), b, "no chunk starts while the client is paused")
+            else:
+                free(b + 2, "v0: the engine goes on through a pause")
+            free(b + 4, "chunks start again once the flag clears")
+            if "depth" in held:
+                # deeper than the target plus the margin: held without a pause flag; drains: goes
+                say(0.6, buffer_depth=40, buffer_target=12)
+                a, b = settled()
+                self.assertLessEqual(b - a, 1)
+                say(0.6, buffer_depth=40, buffer_target=12)
+                self.assertEqual(len(c.of(wire.T_ACK)), b, "no chunk starts while the buffer is too deep")
+                free(b + 4, "chunks start again once the buffer drains")
+            c.send(wire.encode_control(0, flags=wire.CTRL_QUIT))
+            stdout, stderr = p.communicate(timeout=30)
+            c.close()
+            names = ["bridge_chunks.jsonl", "summary.json"] + (["throttle.jsonl"] if held else [])
+            files = {name: (Path(out.name) / name).read_text() for name in names}
+        except Exception:
+            p.kill()
+            p.communicate()
+            raise
+        finally:
+            out.cleanup()
+        self.assertEqual(p.returncode, 0, stderr[-3000:])
+        summary = json.loads(files["summary.json"])
+        self.assertIsNone(summary["error"])
+        if held:
+            events = [json.loads(line) for line in files["throttle.jsonl"].splitlines()]
+            self.assertEqual([e["reason"] for e in events], list(held), events)
+            self.assertTrue(all(0.5 <= e["seconds"] <= 3.5 for e in events), events)
+            t = summary["throttle"]
+            self.assertEqual((t["waits"], t["pause_waits"], t["depth_waits"]), (len(held), held.count("pause"), held.count("depth")))
+            self.assertIn(" THROTTLE waits ", stdout)
+        else:
+            self.assertIsNone(summary["throttle"])
+            self.assertNotIn("THROTTLE waits", stdout)
+            self.assertNotIn("HELD reason", stderr)
+
+    def test_no_throttle_on_the_cpu_stand_in(self):
+        """--no-throttle is v0: the engine goes on through a pause, nothing is written."""
+        self.test_throttle_on_the_cpu_stand_in(extra=("--no-throttle",), held=())
+
     def test_end_to_end_on_the_cpu_stand_in(self):
         """The whole bridge as a process: build_source, the hooks, ACKs from the real InputState,
         the output files, both key modes, client poses on top of the keys, and a clean stop."""

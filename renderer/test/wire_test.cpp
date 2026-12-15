@@ -161,7 +161,7 @@ void fields(const wire::Control& m, Line& line) {
         .field("seq", m.seq).field("t_client", m.tClient).field("keys", m.keys)
         .field("buffer_depth", m.bufferDepth).field("dx", m.dx).field("dy", m.dy)
         .field("flags", m.flags).field("n_poses", static_cast<unsigned long long>(m.poses.size() / 16))
-        .field("reserved", 0u)
+        .field("buffer_target", m.bufferTarget)
         .raw("poses", poses + "]");
 }
 
@@ -219,6 +219,7 @@ int emit(const char* path) {
     control.tClient = 123456789;
     control.keys = wire::keys::kW | wire::keys::kD | wire::keys::kShift;
     control.bufferDepth = 8;
+    control.bufferTarget = 12;
     control.dx = 1.5f;
     control.dy = -2.25f;
     control.flags = wire::ctrl::kReset;

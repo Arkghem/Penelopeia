@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 // --dump-beats 起:止:目录（G3 的第 6 步）：把第“起”到第“止”拍上屏的画面逐拍存成 PNG
 struct BeatDumpSpec {
@@ -53,6 +55,8 @@ struct Args {
     uint64_t untilFrame = 0;         // 上屏到这个神经帧（从 0 数）就退出；0 是不设
     double scriptResetSeconds = 0.0; // --script-reset：没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R
                                       // 走同一条路；0 是不设
+    std::vector<std::pair<double, double>> scriptPause;   // --script-pause 起:止[,起:止]：没有窗口时，第一个神经帧上屏以后
+                                                      // 的这几段时间里替玩家按着空格（秒；B1 量暂停用）。空是不设
     double scriptYawDeg = 0.0;       // 朝向，度：偏航正值向右，俯仰正值向下
     double scriptPitchDeg = 0.0;
     // 飞行（C17，flight/）。不开 --fly 就是步行的相机。

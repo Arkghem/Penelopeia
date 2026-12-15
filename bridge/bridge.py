@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bridge v0: the live engine as a frame source for the renderer (protocol/PROTOCOL.md).
+"""Bridge v1: the live engine as a frame source for the renderer (protocol/PROTOCOL.md).
 
 On the GPU pod, inside the engine's virtual environment:
 
@@ -29,7 +29,9 @@ through its hooks:
                  motion the chunk was made from
   chunk_gate     wrapped: torch.cuda.empty_cache() at chunk 0 of every rollout
                  (data/metrics/2026-12-08_G1b_vram: 25 to 32 ms, and the card stays under 21 GB)
-  throttle       not set in v0, as with the engine's default --surplus rate (B1)
+  throttle       set since v1 (B1, 12 月 15 日): before each chunk the bridge waits while the client's
+                 newest CONTROL says pause, or says its buffer is deeper than its target plus a margin
+                 (protocol/backpressure.py, one rule for this bridge and the mock). --no-throttle is v0
 
 With --depth-adapter, D1's depth-conditioned adapter (train/depth_adapter.py, docs/深度条件训练方案.md)
 replaces pipe.model before anything is traced, and pose_provider sets its condition at every chunk from
@@ -41,9 +43,10 @@ the labels of a recording (train/depth_source.py), until the client has a map to
 The fast preset compiles the whole DiT, so pipe.model is torch.compile's wrapper: the adapter goes
 around it (OuterDepthAdapter), exchanging the convolution inside before the first trace.
 
-v0 sends frames as the engine produces them: no pacing, no throttle by the client's buffer depth,
-pause is not handled. Frames from before the warm-up are dropped, as the engine's own play loop
-does.
+Frames are sent as the engine produces them; the pacing is the client's. v1 adds the backpressure
+above: a pause stops the engine within one chunk, and an engine faster than the player is held at
+the client's target depth. Without a client, or when the client's CONTROLs stop for 2 s, nothing
+is held. Frames from before the warm-up are dropped, as the engine's own play loop does.
 
 Written against kaarelkaarelson/lingbot-world-v2-realtime at commit 89e8b7f.
 """
@@ -68,10 +71,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "protocol"))
 try:
+    import backpressure  # noqa: E402
     import wire  # noqa: E402
 except ImportError:
-    sys.exit("bridge: protocol/wire.py was not found. Keep this file in the repository's bridge/ directory "
-             "(copy bridge/bridge.py and protocol/wire.py together).")
+    sys.exit("bridge: protocol/wire.py or protocol/backpressure.py was not found. Keep this file in the "
+             "repository's bridge/ directory (copy bridge/bridge.py, protocol/wire.py and "
+             "protocol/backpressure.py together).")
 
 log = logging.getLogger("bridge")
 
@@ -157,6 +162,8 @@ class BridgeServer:
         self.on_control = None       # callable(message): keys and mouse reach the engine's InputState here
         self.on_disconnect = None    # callable(): release the keys when a client goes away
         self.last_control = None     # the latest CONTROL, keys or not
+        self.last_control_at = 0.0   # time.monotonic() of the latest CONTROL
+        self.backpressure = None     # backpressure.Backpressure once installed (B1); None: v0, nothing is held
         self._pose_control = None    # the latest CONTROL that carries poses, for the chunk that starts next
         self.acks: dict[int, tuple] = {}   # chunk -> (rollout, summary) of the latest samples
         self.rollout = 0             # rollouts whose first chunk has been sampled so far
@@ -384,6 +391,8 @@ class BridgeServer:
             except OSError:
                 pass
             self._client_sock = None
+            if self.backpressure is not None:
+                self.backpressure.on_disconnect(time.monotonic())   # a pause ends with the client
             if self.on_disconnect is not None:
                 self.on_disconnect()
             log.info("client %s disconnected; %d frames and %.1f MB sent so far", addr[0], self.stats["frames"],
@@ -445,9 +454,12 @@ class BridgeServer:
                 return
             if self.on_control is not None:
                 self.on_control(m)
-            if flags & wire.CTRL_PAUSE and not self._pause_warned:
+            self.last_control_at = time.monotonic()
+            if self.backpressure is not None:
+                self.backpressure.on_control(m, self.last_control_at)
+            elif flags & wire.CTRL_PAUSE and not self._pause_warned:
                 self._pause_warned = True
-                self.log("pause is not handled by bridge v0: the picture freezes on your side only", LOG_WARN)
+                self.log("pause is not handled: the throttle is off (--no-throttle), the engine goes on", LOG_WARN)
             if flags & wire.CTRL_POSES:
                 # swapped out under the same lock by take_pose_control() on the engine's thread, so a
                 # CONTROL that arrives while that runs is kept for the next chunk, not lost
@@ -455,6 +467,13 @@ class BridgeServer:
                     self._pose_control = m
         elif t == wire.T_LOG:
             log.info("client says: %s", m["text"])
+
+    def throttle(self):
+        """For LiveSource.throttle: on the engine's generation thread, before each chunk. Returns as
+        soon as the bridge is stopping, so close() is not kept waiting by a pause."""
+        if self.backpressure is None:
+            return ""
+        return self.backpressure.block(self._stop)
 
     # --- the consumer: frames from the source ------------------------------
     def serve(self, src, vram_of=None, chunks_f=None):
@@ -817,6 +836,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry", action="store_true", help="CPU stand-in model: checks the wiring, no GPU")
     p.add_argument("--dry-chunk-seconds", type=float, default=1.0,
                    help="with --dry: how long the stand-in takes per chunk (1.0 is about real time)")
+    p.add_argument("--no-throttle", action="store_true",
+                   help="v0: never hold the engine, whatever the client's CONTROL says (pause, buffer depth)")
+    p.add_argument("--throttle-margin", type=int, default=backpressure.DEFAULT_MARGIN_FRAMES,
+                   help="hold the next chunk while the client's buffer is deeper than its target plus this many frames")
+    p.add_argument("--throttle-stale-s", type=float, default=backpressure.DEFAULT_STALE_S,
+                   help="no CONTROL for this long: nothing is held (no client, or the client stopped)")
     return p
 
 
@@ -868,6 +893,20 @@ def main(argv=None) -> int:
     rc = 0
     try:
         install_hooks(args, server, src, control, torch)
+        throttle_f = None
+        if not args.no_throttle:
+            server.backpressure = backpressure.Backpressure(args.throttle_margin, args.throttle_stale_s)
+            if out:
+                throttle_f = open(out / "throttle.jsonl", "w")
+
+                def on_event(e, f=throttle_f):      # the generation thread: write and go
+                    f.write(json.dumps(e) + "\n")
+                    f.flush()
+                    log.info("HELD reason=%s seconds=%.3f depth=%d target=%d", e["reason"], e["seconds"], e["depth"],
+                             e["target"])
+                    server.log(f"held {e['seconds']:.3f} s ({e['reason']}; buffer {e['depth']} of {e['target']} + margin)", LOG_WARN)
+            server.backpressure.on_event = on_event
+            src.throttle = server.throttle
         server.on_control = on_control
         server.on_disconnect = control.release_all
         threading.Thread(target=feed_input, args=(src, control, server, keys, stop_input),
@@ -883,6 +922,8 @@ def main(argv=None) -> int:
         stop_input.set()
         server.stop()
         src.close()
+        if throttle_f is not None:
+            throttle_f.close()
 
     s, enc = server.stats, server.encoder
     spc = [r["s_per_chunk"] for r in src.timing_rows[1:] if r["s_per_chunk"] == r["s_per_chunk"]]
@@ -893,6 +934,7 @@ def main(argv=None) -> int:
         dropped_engine=src.dropped_chunks, dropped_bridge_chunks=server.dropped_chunks,
         dropped_bridge_frames=server.frames_dropped, rollouts=server.rollout, build_s=round(build_s, 1),
         error=repr(src.error) if src.error else None,
+        throttle=None if server.backpressure is None else server.backpressure.summary(),
         config=vars(args))
     if out:
         (out / "summary.json").write_text(json.dumps(summary, indent=2))
@@ -901,7 +943,8 @@ def main(argv=None) -> int:
           f"s_per_chunk_median={summary['s_per_chunk_median']} "
           f"dropped_engine={summary['dropped_engine']} dropped_bridge={summary['dropped_bridge_chunks']} "
           f"rollouts={summary['rollouts']} warm_dropped={summary['warm_dropped_frames']} "
-          f"clients={summary['clients']} served={summary['served_s']}s error={summary['error']}")
+          f"clients={summary['clients']} served={summary['served_s']}s error={summary['error']}"
+          + ("" if summary["throttle"] is None else " THROTTLE " + backpressure.describe(summary["throttle"])))
     if src.error is not None:
         print(f"bridge: the source failed: {src.error}", file=sys.stderr)
     return rc

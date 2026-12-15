@@ -59,6 +59,9 @@ const char* kUsage =
     "                      chunk 没有位姿回显（它在客户端发出第一条 CONTROL 之前就开始生成了），要在那之后\n"
     "                      的 chunk 里转，就把它调大\n"
     "  --script-reset 秒   没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R 走同一条路。默认不设\n"
+    "  --script-pause 起:止[,起:止]\n"
+    "                      没有窗口时，第一个神经帧上屏以后，在这几段时间里替玩家按着空格（秒），和按空格\n"
+    "                      走同一条路：桥接让引擎停下，节拍器停表，解除后从停下的那一帧接着放（B1）。默认不设\n"
     "  --intrinsics fx,fy,cx,cy\n"
     "                      针孔相机的内参，按 832x464 的像素给；默认是引擎 lake 场景（examples/03）的\n"
     "  --fly                飞行：机体驱动、追尾相机，位姿由追尾相机算（隐含 --poses）。鼠标是横滚和俯仰的摇杆\n"
@@ -272,6 +275,26 @@ Args parseArgs(int argc, char** argv) {
             args.scriptLookDelaySeconds = real(*v, "script-look-delay", 0.0, 3600.0);
         } else if (const auto v = valueOf(arg, "script-reset", i, argc, argv)) {
             args.scriptResetSeconds = real(*v, "script-reset", 0.0, 3600.0);
+        } else if (const auto v = valueOf(arg, "script-pause", i, argc, argv)) {
+            size_t begin = 0;
+            for (;;) {
+                const size_t comma = v->find(',', begin);
+                const std::string_view item = v->substr(begin, comma == std::string_view::npos ? std::string_view::npos : comma - begin);
+                const size_t colon = item.find(':');
+                if (colon == std::string_view::npos) {
+                    bad("script-pause", "每一段写成 起:止，秒，用冒号隔开");
+                }
+                const double from = real(item.substr(0, colon), "script-pause", 0.0, 3600.0);
+                const double to = real(item.substr(colon + 1), "script-pause", 0.0, 3600.0);
+                if (!(from < to)) {
+                    bad("script-pause", "每一段的止要比起大");
+                }
+                args.scriptPause.emplace_back(from, to);
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                begin = comma + 1;
+            }
         } else if (const auto v = valueOf(arg, "intrinsics", i, argc, argv)) {
             const std::array<double, 4> k = quadruple(*v, "intrinsics");
             if (k[0] <= 0.0 || k[1] <= 0.0 || k[2] <= 0.0 || k[2] >= 832.0 || k[3] <= 0.0 || k[3] >= 464.0) {

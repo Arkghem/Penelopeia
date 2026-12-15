@@ -115,7 +115,8 @@ _STATS_F = ("chunk", "t_gen_start", "t_dit_end", "t_decode_end", "t_send", "s_pe
             "dropped_chunks", "queue_chunks", "vram_used_mb", "vram_total_mb")
 _ACK_F = ("chunk", "onset_seq", "flags", "onset_slot", "onset_slot_vis", "onset_idx", "onset_idx_vis",
           "t_sample", "slot_ms", *AXES, "time_scale")
-_CONTROL_F = ("seq", "t_client", "keys", "buffer_depth", "dx", "dy", "flags", "n_poses", "reserved")
+# 第 26 字节原先是 reserved；12 月 15 日（B1）改成 buffer_target，长度和布局不变
+_CONTROL_F = ("seq", "t_client", "keys", "buffer_depth", "dx", "dy", "flags", "n_poses", "buffer_target")
 _PING_F = ("t_send", "id")
 _PONG_F = ("t_echo", "t_recv", "id")
 
@@ -199,9 +200,11 @@ def encode_ack(chunk: int, onset_seq: int | None, flags: int, t_sample: int, slo
 
 
 def encode_control(seq: int, keys: int = 0, dx: float = 0.0, dy: float = 0.0, flags: int = 0,
-                   buffer_depth: int = 0, poses=None, t_client: int | None = None) -> bytes:
+                   buffer_depth: int = 0, poses=None, t_client: int | None = None,
+                   buffer_target: int = 0) -> bytes:
     """poses: per latent of the next chunk, 16 floats (a 4x4 matrix, row-major) or anything nested
-    that flattens to 16 numbers."""
+    that flattens to 16 numbers. buffer_depth is what the client's jitter buffer holds now and
+    buffer_target what it aims at, both in frames (B1: the bridge throttles on them)."""
     flat = []
     n = 0
     for pose in poses or ():
@@ -210,7 +213,7 @@ def encode_control(seq: int, keys: int = 0, dx: float = 0.0, dy: float = 0.0, fl
     if n:
         flags |= CTRL_POSES
     body = _CONTROL.pack(seq, now_ns() if t_client is None else t_client, keys, buffer_depth, dx, dy,
-                         flags, n, 0) + struct.pack("<%df" % (16 * n), *flat)
+                         flags, n, buffer_target) + struct.pack("<%df" % (16 * n), *flat)
     return _msg(T_CONTROL, body)
 
 

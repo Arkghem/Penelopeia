@@ -1206,6 +1206,21 @@ int run(const Args& args) {
         if (neuralShown > 0 && firstFrameNs == 0) {
             firstFrameNs = now;
         }
+        // --script-pause：没有窗口时按不了空格，到点替玩家按。和真按空格走同一条路（下面发 CONTROL 带上暂停的旗子，
+        // 节拍器停表），解除以后引擎接着出帧，画面从停下的那一帧接着放（B1）
+        if (!args.scriptPause.empty() && !window && firstFrameNs != 0) {
+            const double since = static_cast<double>(now - firstFrameNs) / static_cast<double>(kNsPerSecond);
+            bool wantPause = false;
+            for (const auto& w : args.scriptPause) {
+                wantPause = wantPause || (w.first <= since && since < w.second);
+            }
+            if (wantPause != paused) {
+                paused = wantPause;
+                pacer.setPaused(paused);
+                printf("脚本：%s（第一个神经帧上屏以后 %.3f 秒）\n", paused ? "暂停" : "解除暂停", since);
+                fflush(stdout);
+            }
+        }
         if (durationSeconds > 0.0 &&
             now - startNs >= static_cast<int64_t>(durationSeconds * static_cast<double>(kNsPerSecond))) {
             break;
@@ -1378,6 +1393,7 @@ int run(const Args& args) {
         control.tClient = now;
         control.keys = flightSim ? uint16_t{0} : heldKeys;     // 飞行时键鼠是摇杆，不发给云端
         control.bufferDepth = static_cast<uint16_t>(std::min<size_t>(view.count, 65535));
+        control.bufferTarget = static_cast<uint16_t>(targetFrames);     // B1：桥接按“目标加余量”挡下一个 chunk
         control.dx = flightSim ? 0.0f : mouseDx;
         control.dy = flightSim ? 0.0f : mouseDy;
         control.flags = (paused ? wire::ctrl::kPause : 0) |

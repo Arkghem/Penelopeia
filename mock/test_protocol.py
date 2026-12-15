@@ -119,14 +119,18 @@ class WireTests(unittest.TestCase):
     def test_control_roundtrip_with_poses(self):
         eye = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]
         m = wire.decode(body(wire.encode_control(3, wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"], 12.5,
-                                                 -3.0, buffer_depth=17, poses=[eye, eye], t_client=99)))
+                                                 -3.0, buffer_depth=17, poses=[eye, eye], t_client=99,
+                                                 buffer_target=12)))
         self.assertEqual((m["type"], m["seq"], m["t_client"], m["buffer_depth"]), (wire.T_CONTROL, 3, 99, 17))
+        self.assertEqual(m["buffer_target"], 12)
         self.assertEqual((m["keys"], m["dx"], m["dy"]),
                          (wire.KEY_BITS["KeyW"] | wire.KEY_BITS["ShiftLeft"], 12.5, -3.0))
         self.assertEqual((m["flags"], m["n_poses"]), (wire.CTRL_POSES, 2))
         self.assertEqual(m["poses"][0][:4], [1.0, 0.0, 0.0, 0.0])
         plain = wire.decode(body(wire.encode_control(4)))
         self.assertEqual((plain["keys"], plain["flags"], plain["n_poses"], plain["poses"]), (0, 0, 0, []))
+        self.assertEqual((plain["buffer_depth"], plain["buffer_target"]), (0, 0))   # B1: the last u16 is the target, 0 by default
+        self.assertNotIn("reserved", plain)
 
     def test_ping_pong_offset(self):
         ping = wire.decode(body(wire.encode_ping(7, t_send=1_000_000_000)))

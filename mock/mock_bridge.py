@@ -21,6 +21,11 @@ ACK, and the card scrolls by those poses instead of by the keys. A reset, or `--
 frames into a rollout, starts a new rollout: its first chunk has 13 frames, as the engine's has,
 and the stream's chunk number goes on.
 
+Backpressure (B1, 12 月 15 日) is the real bridge's rule, shared from protocol/backpressure.py:
+before each chunk the mock waits while the newest CONTROL says pause, or says the client's buffer is
+deeper than its target plus a margin; with no CONTROL for 2 s nothing is held. `--no-throttle` is the
+old behaviour (the pause only froze the client's picture).
+
 A recording replays with the ACKs the test card would send for rollouts: the first chunk sent, the
 chunk after a client's RESET, and every `--rollout-frames` frames, is flagged FIRST and echoes the
 anchor's identity poses; the other chunks echo the client's poses. The frames are the recording's
@@ -43,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "protocol"))
+import backpressure  # noqa: E402
 import wire  # noqa: E402
 
 log = logging.getLogger("mock")
@@ -91,6 +97,8 @@ class Config:
     rollout_frames: int = 0          # end a rollout after this many frames and start a new one, as the
                                      # engine does after --frame_num (361: about 22 s). 0: never
     seed: int = 1
+    throttle: bool = True            # B1: hold the next chunk on the client's pause flag and buffer depth
+    throttle_margin: int = backpressure.DEFAULT_MARGIN_FRAMES
 
     @property
     def period(self) -> float:
@@ -362,8 +370,9 @@ class MockServer:
             cfg.codec = "jpeg" if s.get("codec") == "jpeg" else "raw"
             cfg.scene, cfg.prompt = s.get("scene", "replay"), s.get("prompt", "")
         self.stats = dict(clients=0, controls=0, frames_sent=0, chunks_sent=0, chunks_dropped=0,
-                          stalls=0, pings=0, resets=0, pose_chunks=0)
+                          stalls=0, pings=0, resets=0, pose_chunks=0, held=0, held_s=0.0)
         self.last_control: dict | None = None
+        self.bp = backpressure.Backpressure(cfg.throttle_margin) if cfg.throttle else None
         self.acks = collections.deque(maxlen=256)
         self._server = None
         self._handlers: set[asyncio.Task] = set()
@@ -394,10 +403,11 @@ class MockServer:
         while True:
             await asyncio.sleep(1.0)
             now, n = time.monotonic(), self.stats["frames_sent"]
-            log.info("sent %5.1f fps | chunks %d dropped %d stalls %d | controls %d pings %d | clients %d",
+            log.info("sent %5.1f fps | chunks %d dropped %d stalls %d held %d (%.2f s) | controls %d pings %d "
+                     "| clients %d",
                      (n - last) / max(now - last_t, 1e-6), self.stats["chunks_sent"],
-                     self.stats["chunks_dropped"], self.stats["stalls"], self.stats["controls"],
-                     self.stats["pings"], self.stats["clients"])
+                     self.stats["chunks_dropped"], self.stats["stalls"], self.stats["held"],
+                     self.stats["held_s"], self.stats["controls"], self.stats["pings"], self.stats["clients"])
             last, last_t = n, now
 
     @property
@@ -457,8 +467,34 @@ class MockServer:
                 await writer.wait_closed()
             except (ConnectionResetError, BrokenPipeError):
                 pass
+            if self.bp is not None:
+                self.bp.on_disconnect(time.monotonic())     # a pause ends with the client
             self.stats["clients"] -= 1
             log.info("client %s disconnected", peer)
+
+    async def _hold(self, stop: asyncio.Event) -> float:
+        """B1: wait until the backpressure rule says go (the real bridge blocks on its generation
+        thread for the same reason). Returns how long it waited."""
+        if self.bp is None:
+            return 0.0
+        reason, t0 = "", 0.0
+        while not stop.is_set():
+            wait, why = self.bp.hold(time.monotonic())
+            if wait <= 0.0:
+                break
+            if not reason:
+                reason, t0 = why, time.monotonic()
+            await asyncio.sleep(wait)
+        if not reason:
+            return 0.0
+        held = time.monotonic() - t0
+        self.bp.note_wait(reason, held, time.monotonic())
+        self.stats["held"] += 1
+        self.stats["held_s"] += held
+        snap = self.bp.snapshot()
+        log.warning("held %.3f s before a chunk (%s; buffer %d of target %d + margin)", held, reason,
+                    snap["depth"], snap["target"])
+        return held
 
     async def _receive(self, reader, writer, inp: HistoryInput, stop: asyncio.Event):
         rd = wire.MessageReader()
@@ -472,6 +508,8 @@ class MockServer:
                     if t == wire.T_CONTROL:
                         self.stats["controls"] += 1
                         self.last_control = m
+                        if self.bp is not None:
+                            self.bp.on_control(m, time.monotonic())
                         inp.update(wire.bits_to_keys(m["keys"]), m["dx"], m["dy"], seq=m["seq"],
                                    reset=bool(m["flags"] & wire.CTRL_RESET))
                         if m["flags"] & wire.CTRL_POSES:
@@ -505,6 +543,9 @@ class MockServer:
         rollout_chunk = 0        # the chunk's place in its rollout; 0 is the first, with the 1+4+4+4 layout
         rollout_frames = 0
         while not stop.is_set() and (cfg.duration_s <= 0 or time.monotonic() - t_stream < cfg.duration_s):
+            await self._hold(stop)       # the engine's chunk gate: before the chunk starts, before its input is sampled
+            if stop.is_set():
+                break
             if cfg.rollout_frames and rollout_frames >= cfg.rollout_frames:
                 rollout_chunk = 0        # the engine starts a new rollout after --frame_num frames
             plan = plan_chunk(rng, cfg.gen, cfg.jitter_ms, chunk, cfg.drop_every, cfg.stall_every,
@@ -586,6 +627,9 @@ class MockServer:
             if stop.is_set():
                 return
             rel_start = (c["t_gen_start_ns"] - base) / 1e9 if cfg.replay_timing == "recorded" else None
+            t_stream += await self._hold(stop)   # a hold moves the recording's clock with it
+            if stop.is_set():
+                return
             if rel_start is not None:
                 await self._sleep(t_stream + rel_start - time.monotonic(), stop)
             t_start = time.monotonic()
@@ -700,6 +744,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="end a rollout after this many frames and start a new one, as the engine does "
                         "with its --frame_num (361 is about 22 s)")
     p.add_argument("--seed", type=int, default=Config.seed)
+    p.add_argument("--no-throttle", action="store_true",
+                   help="the old behaviour: never hold a chunk, whatever the client's CONTROL says")
+    p.add_argument("--throttle-margin", type=int, default=Config.throttle_margin,
+                   help="hold the next chunk while the client's buffer is deeper than its target plus this many frames")
     p.add_argument("-v", "--verbose", action="store_true", help="log a status line every second")
     return p
 
@@ -720,6 +768,9 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     verbose = args.verbose
     del args.verbose
+    throttle = not args.no_throttle      # B1: on by default; the flag names the off case
+    del args.no_throttle
+    args.throttle = throttle
     try:
         cfg = Config(**vars(args))
         if cfg.codec == "jpeg" and not cfg.replay:

@@ -144,6 +144,7 @@ struct Control {
     int64_t tClient = 0;      // Mac 的单调时钟
     uint16_t keys = 0;
     uint16_t bufferDepth = 0; // 抖动缓冲里排队的帧数
+    uint16_t bufferTarget = 0; // 抖动缓冲的目标深度（帧数）。B1：桥接按它和 bufferDepth 节流；老版本这里是保留的 0
     float dx = 0.0f;
     float dy = 0.0f;
     uint8_t flags = 0;

@@ -6,7 +6,9 @@
 //      继续时深度正好是目标
 //   3. 宽限期内迟到的帧照常显示，不算欠载
 //   4. 过载：一次涌进来很多帧，跳到正好剩目标深度，跳过的计为丢弃
-//   5. 暂停：不出帧，恢复后显示此刻该显示的那一帧，中间越过的计为丢弃
+//   5. 暂停（B1：两边都停）：不出帧，恢复后从停下的那一帧接着放，暂停里在途的一个 chunk 不算积压；
+//      积压放不下时照过载的规则跳
+//   8. 起步那一段暂停：恢复以后从第 0 帧放起，起点是恢复的时刻
 //   6. 起步：帧不够时最多等 startTimeout，然后用现有的起步；reset() 回到等待
 //   7. 缓冲里留着比已显示更旧的帧时，照样能判出欠载
 //
@@ -223,8 +225,8 @@ int main() {
     }
 
     // ---- 5. 暂停 ----
-    // 暂停停的是画面，不是播放时钟：流是实时的，恢复时不可能从停下的地方接着放。
-    // 所以恢复后的第一拍显示的就是此刻该显示的那一帧，中间越过去的帧计为丢弃。
+    // 暂停的是两边（B1：桥接让引擎也停下），播放的时钟也停。恢复以后从停下的那一帧接着放；暂停里在途的
+    // 那一个 chunk（16 帧）到了缓冲里，不算积压，一帧不丢。
     {
         FakeBuffer buffer;
         int64_t now = 0;
@@ -236,21 +238,69 @@ int main() {
             tick(pacer, buffer, now);
         }
         CHECK(pacer.shown() == 15, "暂停前上屏到第 15 帧");
+        const size_t before = buffer.frames.size();
         pacer.setPaused(true);
-        for (int i = 0; i < 60; ++i) {                 // 暂停 1 秒，帧照常进来
-            buffer.feed(pacer, now);
+        for (int i = 0; i < 60; ++i) {                 // 暂停 1 秒：只有开头在途的那一个 chunk 到了，其余不来
+            if (i == 0) {
+                buffer.add(*buffer.frames.rbegin() + 1, *buffer.frames.rbegin() + 16);   // 在途的那一个 chunk
+            }
             CHECK(!tick(pacer, buffer, now).has_value(), "暂停时不出帧");
         }
         CHECK(pacer.shown() == 15, "暂停期间停在同一帧上");
         CHECK(pacer.stats().underruns == 0, "暂停不算欠载");
         pacer.setPaused(false);
-        const uint64_t newest = *buffer.frames.rbegin();
         const uint64_t droppedBefore = pacer.stats().dropped;
+        const std::optional<uint64_t> first = tick(pacer, buffer, now);
+        CHECK(first.has_value() && *first == 16, "恢复后的第一拍换到停下的那一帧的下一张（第 16 帧），不跳");
+        for (int i = 1; i < 16; ++i) {                 // 再过 16 拍（0.27 秒）：按 16 fps 放了四帧上下
+            tick(pacer, buffer, now);
+        }
+        CHECK(pacer.shown() == 20, "恢复以后按原来的节拍接着放：16 拍放到第 20 帧（和没暂停过时一样是 62.5 毫秒一帧）");
+        CHECK(pacer.stats().dropped == droppedBefore, "缓冲里已有的 24 帧（比目标深 16 帧）一帧不丢");
+        CHECK(pacer.stats().underruns == 0, "恢复不算欠载");
+        CHECK(pacer.state() == Pacer::State::Running, "恢复以后照常在放");
+        CHECK(buffer.frames.size() == before + 16 - 5, "缓冲里少掉的正是放了的 5 帧");
+    }
+    {
+        // 暂停里涌进来得太多（老桥接不停引擎）：积压放不下，照过载的规则跳
+        FakeBuffer buffer;
+        int64_t now = 0;
+        Pacer pacer = started(buffer, now);
+        for (int i = 0; i < 60; ++i) {
+            if (i > 0) {
+                buffer.feed(pacer, now);
+            }
+            tick(pacer, buffer, now);
+        }
+        CHECK(pacer.shown() == 15, "暂停前上屏到第 15 帧");
+        pacer.setPaused(true);
+        buffer.add(16, 115);                           // 暂停里来了 100 帧
+        for (int i = 0; i < 60; ++i) {
+            CHECK(!tick(pacer, buffer, now).has_value(), "暂停时不出帧");
+        }
+        pacer.setPaused(false);
         const std::optional<uint64_t> id = tick(pacer, buffer, now);
-        CHECK(id.has_value() && *id == pacer.due(), "恢复后的第一拍显示此刻该显示的那一帧");
-        CHECK(*id >= 31, "此刻该显示的是第 31 帧以后");
-        CHECK(pacer.stats().dropped - droppedBefore == *id - 15 - 1, "中间越过去的帧计为丢弃");
-        CHECK(buffer.frames.size() == newest - *id, "缓冲里剩的正是还没到时候的帧");
+        CHECK(id.has_value() && *id == 107, "积压太多：跳到让缓冲正好剩目标深度 8 帧（最新 115）");
+        CHECK(pacer.stats().underruns == 0, "跳过积压不算欠载");
+    }
+
+    // ---- 8. 起步那一段暂停 ----
+    {
+        Pacer pacer;
+        pacer.configure(Pacer::Config{});
+        pacer.reset(kStartNs);
+        FakeBuffer buffer;
+        int64_t now = kStartNs;
+        pacer.setPaused(true);
+        buffer.add(0, 15);                             // 帧够了，可是玩家按着暂停
+        for (int i = 0; i < 30; ++i) {
+            CHECK(!tick(pacer, buffer, now).has_value(), "起步的时候暂停：不出帧");
+        }
+        pacer.setPaused(false);
+        const std::optional<uint64_t> first = tick(pacer, buffer, now);
+        CHECK(first.has_value() && *first == 8, "恢复以后从起步该放的那一帧（第 8 帧，后面留着目标深度 8 帧）放起：时钟从恢复的时刻算");
+        CHECK(pacer.stats().dropped == 0, "一帧不丢");
+        CHECK(pacer.stats().underruns == 0, "不算欠载");
     }
 
     // ---- 6. 起步和 reset ----

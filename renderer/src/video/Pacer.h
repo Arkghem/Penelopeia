@@ -33,7 +33,9 @@ public:
         double fps = 16.0;                        // HELLO 给的流帧率
         uint32_t targetFrames = 8;                // 目标深度，帧数
         int64_t graceNs = 50 * kNsPerMs;          // 该到的帧迟到多久算欠载
-        uint32_t overDepthMargin = 10;            // 容忍单 chunk 16 帧成簇峰值，真正积压超出此余量才硬跳丢帧
+        // 过载线在目标之上这么多帧。容忍一个 chunk 16 帧成簇到了（引擎比实时快时 0.3 秒里就到，桥接按“目标加
+        // 4 帧”挡，峰是目标加 20 帧：12 月 15 日 B1 量到的），真正积压超出它才硬跳丢帧。原先是 10
+        uint32_t overDepthMargin = 20;
         int64_t startTimeoutNs = 2 * kNsPerSecond;   // 起步最多等这么久
         bool adaptiveRate = true;                 // B3：按平滑缓冲深度做 ±10% 自适应速率微调（盖住 5090 16.95 fps 稳态流）
         double rateDeadbandFrames = 1.5;          // 离目标深度在此帧数内不调速，保持精确 1.0×
@@ -54,6 +56,7 @@ public:
 
     // 回到起步：刚连上，或者按了重开。统计不清零，它们是整次会话的。
     void reset(int64_t nowNs);
+    // 暂停的是两边（B1：桥接让引擎也停下）。播放的时钟跟着停：解除以后从停下的那一帧接着放。
     void setPaused(bool paused);
 
     // 每个显示刷新调一次。返回这一拍要显示的帧号，由调用方从缓冲里取走；不换帧时没有值。
@@ -79,5 +82,8 @@ private:
     uint64_t m_shown = kNoFrame;
     int64_t m_waitingSinceNs = 0;
     int64_t m_missingSinceNs = -1; // 第一次发现该到的帧没到的时刻；-1 表示没有缺帧
+    int64_t m_pauseSinceNs = -1;  // 暂停开始后的第一拍；-1 表示没有在暂停
+    bool m_freshResume = false;   // 解除暂停以后的第一拍还没过：那时记下缓冲里已有的帧
+    int64_t m_resumeDue = -1;     // 解除暂停时缓冲里已有的帧到这一号为止，不算积压；-1 表示没有
     Stats m_stats;
 };

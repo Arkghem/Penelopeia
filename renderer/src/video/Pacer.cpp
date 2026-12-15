@@ -15,12 +15,29 @@ void Pacer::reset(int64_t nowNs) {
     m_rateOffsetFrames = 0.0;
     m_emaDepth = static_cast<double>(m_config.targetFrames);
     m_missingSinceNs = -1;
+    m_pauseSinceNs = -1;
+    m_freshResume = false;
+    m_resumeDue = -1;
     m_shown = kNoFrame;
     m_due = kNoFrame;
 }
 
 void Pacer::setPaused(bool paused) {
+    if (paused == m_paused) {
+        return;
+    }
     m_paused = paused;
+    if (paused) {
+        m_pauseSinceNs = m_lastTickNs;      // 上一拍（准到一拍以内）；起步落在暂停里时 tick 另记
+        return;
+    }
+    // 解除：播放的时钟停了多久，起点就往后挪多久，名义帧号从停下的地方接着走
+    if (m_pauseSinceNs >= 0 && m_state == State::Running) {
+        m_t0 += m_lastTickNs - m_pauseSinceNs;
+    }
+    m_pauseSinceNs = -1;
+    m_freshResume = true;
+    m_missingSinceNs = -1;
 }
 
 std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
@@ -43,6 +60,9 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
         m_rateOffsetFrames = 0.0;
         m_emaDepth = static_cast<double>(std::min<size_t>(all.count, m_config.targetFrames));
         m_state = State::Running;
+        if (m_paused) {
+            m_pauseSinceNs = nowNs;        // 起步落在暂停里：从这一拍起算停了多久
+        }
     }
     if (m_paused) {
         return std::nullopt;
@@ -73,9 +93,18 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
     const double phase = std::max(0.0, nominal + m_rateOffsetFrames);
     m_due = m_k0 + static_cast<uint64_t>(phase);
 
+    // 解除暂停以后的第一拍（B1）：引擎在暂停里最多还送来在途的那一个 chunk。缓冲里已有的帧照顺序放完，不算积压；
+    // 多到“目标加桥接的余量（4 帧，--throttle-margin 的默认值）再加一个 chunk”还放不下（老桥接不停引擎、或者
+    // 停得太久）就不放行，照下面的过载规则跳：两秒的 v0 暂停会攒下 40 帧上下，跳掉。
+    if (m_freshResume) {
+        m_freshResume = false;
+        const uint64_t room = m_config.targetFrames + 4 + 16;
+        m_resumeDue = (!all.empty && all.newest - std::min(m_due, all.newest) <= room) ? static_cast<int64_t>(all.newest) : -1;
+    }
+
     // 过载：真实缓冲帧数和帧号跨度都比目标深出余量以上（排除 13 帧首块 stride 空洞造成的虚高），
     // 播放位置往前挪到正好剩目标深度。越过去的帧在下面换帧的时候一起记，这里不另记。
-    if (!all.empty && m_due <= all.newest &&
+    if (!all.empty && m_due <= all.newest && static_cast<int64_t>(m_due) > m_resumeDue &&
         all.count > m_config.targetFrames + m_config.overDepthMargin &&
         all.newest - m_due > m_config.targetFrames + m_config.overDepthMargin) {
         m_k0 = all.newest - m_config.targetFrames;

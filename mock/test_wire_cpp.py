@@ -132,7 +132,7 @@ class CppWireTests(unittest.TestCase):
             wire.encode_ack(10, 77, wire.ACK_FIRST, 42, 62.5, axes, applied_t_client=-98_765_432_109,
                             poses=[[i * 0.25 - 3.0 for i in range(16)], [float(i == j) for i in range(4) for j in range(4)]]),
             wire.encode_control(5, keys=keys, dx=1.5, dy=-2.25, flags=wire.CTRL_RESET, buffer_depth=8,
-                                t_client=123456789),
+                                t_client=123456789, buffer_target=12),
             wire.encode_control(6, poses=[list(range(16)), [i * 0.5 for i in range(16)]], t_client=1),
             wire.encode_ping(11, t_send=99),
             wire.encode_pong({"t_send": 99, "id": 11}, t_recv=100),
@@ -157,9 +157,9 @@ class CppWireTests(unittest.TestCase):
         poses = [float(i) * 0.5 for i in range(32)]        # two matrices, filled straight through
         want = [
             {"type": wire.T_CONTROL, "seq": 5, "t_client": 123456789, "keys": keys, "buffer_depth": 8,
-             "dx": 1.5, "dy": -2.25, "flags": wire.CTRL_RESET, "n_poses": 0, "reserved": 0, "poses": []},
+             "dx": 1.5, "dy": -2.25, "flags": wire.CTRL_RESET, "n_poses": 0, "buffer_target": 12, "poses": []},
             {"type": wire.T_CONTROL, "seq": 6, "t_client": 123456789, "keys": keys, "buffer_depth": 8,
-             "dx": 1.5, "dy": -2.25, "flags": wire.CTRL_POSES, "n_poses": 2, "reserved": 0,
+             "dx": 1.5, "dy": -2.25, "flags": wire.CTRL_POSES, "n_poses": 2, "buffer_target": 12,
              "poses": [poses[:16], poses[16:]]},
             {"type": wire.T_PING, "t_send": 99, "id": 7},
             {"type": wire.T_LOG, "level": 3, "text": '渲染器 启动 "ok"\n第二行'},
