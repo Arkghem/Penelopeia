@@ -561,7 +561,8 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                 on, off = out / f"beat_{beat:06d}.png", out / f"beat_{beat:06d}_off.png"
                 self.assertTrue(on.exists() and off.exists(), (log, sorted(p.name for p in out.iterdir())))
                 self.assertEqual(on.read_bytes(), off.read_bytes(), "相机不动的一拍：开着动态模糊和不做它的两张逐字节相同")
-            rows = list(csv.DictReader((out / "beats.csv").open(newline="")))
+            with (out / "beats.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
             self.assertEqual([(r["beat"], r["file"]) for r in rows],
                              [(str(b), f) for b in (12, 13, 14) for f in (f"beat_{b:06d}.png", f"beat_{b:06d}_off.png")])
 
