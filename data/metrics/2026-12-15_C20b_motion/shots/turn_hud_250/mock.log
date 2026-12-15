@@ -1,0 +1,4 @@
+09:11:31 mock bridge listening on 127.0.0.1:9021  (832x464 @ 16 fps, 16 frames/chunk, raw, gen 1000 ms, jitter 0 ms)
+09:11:31 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
+09:11:33 client ('127.0.0.1', 61809) connected (1 connected)
+09:11:48 client ('127.0.0.1', 61809) disconnected

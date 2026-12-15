@@ -1,0 +1,4 @@
+09:14:51 mock bridge listening on 127.0.0.1:9021  (832x464 @ 16 fps, 16 frames/chunk, jpeg, gen 1000 ms, jitter 0 ms, replay /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/data/recordings/g1_lake (recorded))
+09:14:51 renderer: connect a TCP socket, the first message is HELLO; Ctrl-C to stop
+09:14:53 client ('127.0.0.1', 61856) connected (1 connected)
+09:15:07 client ('127.0.0.1', 61856) disconnected

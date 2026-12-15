@@ -1,5 +1,5 @@
-# 老路不变：penelopeia_warp_test、penelopeia_gpu_timer_test、penelopeia_drone_test、penelopeia_post_test 在 Composer 里多了模糊的通道以后，2026-12-15 06:29
-# 构建：b0794e9；MoltenVK，开验证层
+# 老路不变：penelopeia_warp_test、penelopeia_gpu_timer_test、penelopeia_drone_test、penelopeia_post_test 在 Composer 里多了模糊的通道以后，2026-12-15 09:19
+# 构建：c3b6a71-dirty；MoltenVK，开验证层
 penelopeia_warp_test：[PASS] warp: 42 checks；验证层的消息 0 条
 penelopeia_gpu_timer_test：383 项检查，0 项失败；验证层的消息 0 条
 penelopeia_drone_test：[PASS] drone: 71 checks；验证层的消息 0 条

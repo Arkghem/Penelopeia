@@ -89,7 +89,8 @@ def main():
         save(load(os.path.join(img, "turn_hud_250.png")), "turn_hud_250.jpg")
     save(side_by_side([shots[n] for n in names], (0, 264, 640, 664), 1), "turn_edge.jpg")               # 左边：转出画面的那一侧
     save(side_by_side([shots[n] for n in names], (512, 264, 1152, 664), 1), "turn_centre.jpg")          # 中间
-    save(side_by_side([shots[n] for n in names], (640, 540, 1056, 856), 2), "turn_drone.jpg")           # 机体
+    # 机体：按背景此刻对应的相机画，重投影钳在 10 度、玩家相机多转的那几十度没跟上，所以它不在画面正中而在左边
+    save(side_by_side([shots[n] for n in names], (180, 560, 660, 820), 2), "turn_drone.jpg")
     text.append("转半圈的中途（turn_edge.jpg、turn_centre.jpg、turn_drone.jpg）：三张并排是 关 | 开（快门 180 度）| 开（快门 360 度），"
                 "前两张 1:1，机体那张放大两倍")
 
