@@ -1,0 +1,18 @@
+Tue Dec 15 17:51:13 CST 2026
+Now drawing from 'AC Power'
+ -InternalBattery-0 (id=7143523)	100%; charged; 0:00 remaining present: true
+17:51  up 54 days, 21:10, 3 users, load averages: 7.02 7.00 6.03
+最近的睡眠：
+2026-12-15 06:41:44 +0800 Sleep               	Entering Sleep state due to 'Clamshell Sleep':TCPKeepAlive=active Using Batt (Charge:10%) 968 secs  
+2026-12-15 06:57:52 +0800 DarkWake            	DarkWake from Deep Idle [CDNP] : due to NUB.SPMI0.SW3 nub-spmi0.0x02 rtc/SleepService Using BATT (Charge:10%) 2 secs    
+2026-12-15 06:57:54 +0800 Sleep               	Entering Sleep state due to 'Sleep Service Back to Sleep':TCPKeepAlive=active Using Batt (Charge:9%) 204 secs  
+最占 CPU 的八个进程（两次采样，取第二次）：
+PID    %CPU COMMAND         
+167    80.2 WindowServer    
+18473  28.9 ZCode Helper (Re
+29862  25.8 Browser Helper (
+1109   25.3 BaiduIM         
+42064  19.7 Google Chrome He
+18361  18.3 ZCode Helper    
+0      18.3 kernel_task     
+42057  16.4 Google Chrome He

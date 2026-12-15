@@ -1,0 +1,18 @@
+# 老路不变：warp、gpu_timer、drone、post、motion 的测试在无人机的着色器多了溶解噪声的那一份、UBO 和 push constant 变长以后，2026-12-15 17:43
+# 构建：1a9dfdb；MoltenVK，开验证层
+penelopeia_warp_test：[PASS] warp: 42 checks；验证层的消息 0 条
+penelopeia_gpu_timer_test：383 项检查，0 项失败；验证层的消息 0 条
+penelopeia_drone_test：[PASS] drone: 71 checks；验证层的消息 0 条
+penelopeia_post_test：[PASS] post: 53 checks；验证层的消息 0 条
+penelopeia_motion_test：[PASS] motion: 27 checks；验证层的消息 0 条
+
+# 不用 GPU 的：相机、飞行、光照
+[PASS] camera: 1237 checks
+[PASS] flight: 104 checks
+[PASS] lighting: 82 checks
+
+# KosmicKrisp 上的老路
+penelopeia_warp_test：[PASS] warp: 37 checks；验证层的消息 0 条
+penelopeia_drone_test：[PASS] drone: 69 checks；验证层的消息 0 条
+penelopeia_post_test：[PASS] post: 48 checks；验证层的消息 0 条
+penelopeia_motion_test：[PASS] motion: 25 checks；验证层的消息 0 条

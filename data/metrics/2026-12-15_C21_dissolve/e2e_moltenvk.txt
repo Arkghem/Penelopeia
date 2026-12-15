@@ -1,0 +1,10 @@
+.Executing <Task finished name='Task-75' coro=<FlyTests.test_drone() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:693> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.289 seconds
+.Executing <Task finished name='Task-89' coro=<FlyTests.test_drone_after_reset() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:802> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 1.169 seconds
+.Executing <Task finished name='Task-103' coro=<FlyTests.test_drone_big_stream() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:776> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 0.301 seconds
+...Executing <Task finished name='Task-144' coro=<FlyTests.test_dump_ab_bg() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:660> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 1.533 seconds
+.Executing <Task finished name='Task-158' coro=<FlyTests.test_dump_ab_dissolve() done, defined at /Users/cuishiyue/Developer/Penelopeia/.worktrees/foreground/mock/test_flight_play.py:625> result=None created at /Users/cuishiyue/.pyenv/versions/3.12.13/lib/python3.12/asyncio/runners.py:100> took 2.079 seconds
+.........
+----------------------------------------------------------------------
+Ran 16 tests in 79.617s
+
+OK

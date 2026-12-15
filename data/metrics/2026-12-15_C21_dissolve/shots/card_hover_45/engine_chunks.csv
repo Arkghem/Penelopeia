@@ -1,0 +1,3 @@
+session,chunk,frames,t_gen_start_ns,t_dit_end_ns,t_decode_end_ns,s_per_chunk,dit_s,decode_s,dropped_chunks,queue_chunks,vram_used_mb,vram_total_mb,preset,sink_size,local_attn_size,resolution
+A4,0,13,1509337211140916,1509337861140916,1509338212256708,,0.650000,0.351116,0,0,,,,,,832x464
+A4,1,16,1509338217087833,1509338867087833,1509339217826500,1.005947,0.650000,0.350739,0,0,,,,,,832x464

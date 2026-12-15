@@ -1,0 +1,4 @@
+beat,t_submit_ns,chunk,idx,upload,pose_delta_deg,warp_applied_deg,file
+936,4742357730127583,26,10,0,40.7698,10,beat_000936.png
+936,4742357730127583,26,10,0,40.7698,10,beat_000936_off.png
+936,4742357730127583,26,10,0,40.7698,10,beat_000936_bg.png
