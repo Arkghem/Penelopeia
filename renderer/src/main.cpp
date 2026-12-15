@@ -1352,10 +1352,19 @@ int run(const Args& args) {
             if (lookStarted &&
                 now - lookStartNs >= static_cast<int64_t>(args.scriptLookDelaySeconds * static_cast<double>(kNsPerSecond))) {
                 const cam::Look look = camera.look();
-                // 周期的走法先扣掉上一拍实际转过去的（偏航会绕回 ±180 度，差值也绕一次）
+                // 周期的走法先扣掉上一拍实际转过去的（偏航会绕回 ±180 度，差值也绕一次）。一拍最多转 1.5 度（45 度每秒乘
+                // 一个拖长的拍），差得更多是相机被重置了（引擎重开一轮、按 R 时 camera.reset 把朝向归零），不算转过的。
+                // 12 月 16 日在真模型上踩到：每 22 秒重开一轮，朝向从 80 度回到 0，差值当成倒退 80 度，接着多转了 80 度
+                constexpr double kMaxTurnedDeg = 1.5;
                 if (args.scriptLookEverySeconds > 0.0) {
-                    lookLeftYawDeg -= std::remainder(look.yawDeg - prevLookYawDeg, 360.0);
-                    lookLeftPitchDeg -= look.pitchDeg - prevLookPitchDeg;
+                    const double turnedYaw = std::remainder(look.yawDeg - prevLookYawDeg, 360.0);
+                    const double turnedPitch = look.pitchDeg - prevLookPitchDeg;
+                    if (std::fabs(turnedYaw) < kMaxTurnedDeg) {
+                        lookLeftYawDeg -= turnedYaw;
+                    }
+                    if (std::fabs(turnedPitch) < kMaxTurnedDeg) {
+                        lookLeftPitchDeg -= turnedPitch;
+                    }
                 }
                 prevLookYawDeg = look.yawDeg;
                 prevLookPitchDeg = look.pitchDeg;

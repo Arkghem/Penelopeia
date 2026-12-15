@@ -93,6 +93,7 @@ collect() {
     mkdir -p "$OUT/runs/$name/bridge"
     scp -q "$POD:b5/$name/bridge.log" "$POD:b5/$name/bridge_chunks.jsonl" "$POD:b5/$name/summary.json" \
         "$POD:b5/$name/timing.tsv" "$OUT/runs/$name/bridge/"
+    scp -q "$POD:b5/$name/throttle.jsonl" "$OUT/runs/$name/bridge/" 2>/dev/null || true     # 每一段等待一行
     grep -a '^BRIDGE ' "$OUT/runs/$name/bridge/bridge.log" | cut -c1-400 || true
     pod_ssh "rm -rf \$HOME/b5/$name"
 }

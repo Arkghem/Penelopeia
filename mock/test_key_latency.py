@@ -252,6 +252,37 @@ class KeyLatencyTests(unittest.IsolatedAsyncioTestCase):
                             for c in controls), "没有输入")
         self.assertEqual({c["n_poses"] for c in controls}, {"4"})
 
+    async def test_turns_stay_eight_degrees_across_a_rollout_restart(self):
+        """The engine ends a rollout every 48 frames (3 s) and the renderer resets its camera's heading to 0.
+        The periodic scripted look must go on turning 8 degrees each time, not take the reset for a turn backwards
+        (on the real model it then turned 80 and 160 degrees: the camera was back at 0, the script read that as
+        minus 80 and turned it back)."""
+        code, out, files = await self.run_renderer(
+            mock.Config(width=SMALL[0], height=SMALL[1], rollout_frames=48), "--poses", "--script-look", "8",
+            "--script-look-every", "2.5", "--script-look-delay", "0.4", "--duration-s", "12")
+        self.assertEqual(code, 0, out)
+        frames = files["client_frames.csv"][1]
+        yaw = [(int(f["t_submit_ns"]), float(f["cam_yaw_deg"])) for f in frames]
+        turns = []          # 每一段转了多少度：相邻两拍的变化不到 1 度的加起来，更大的跳变是重置；
+        last = None        # 离上一次转动超过半秒就是新的一段
+        total = 0.0
+        for k in range(1, len(yaw)):
+            t1, y1 = yaw[k]
+            step = y1 - yaw[k - 1][1]
+            if abs(step) >= 1.0:
+                continue
+            if step != 0.0 and last is not None and t1 - last > 500_000_000:
+                turns.append(total)
+                total = 0.0
+            total += step
+            if step != 0.0:
+                last = t1
+        if total != 0.0:
+            turns.append(total)
+        self.assertGreaterEqual(len(turns), 3, f"12 秒里该转三四次，转了 {len(turns)} 段: {turns}")
+        for degrees in turns:
+            self.assertTrue(7.9 <= degrees <= 8.1, f"一次转向转了 {degrees:.3f} 度（重开一轮以后多转了）: {turns}")
+
     async def test_script_look_every_args(self):
         for bad in ("abc", "-1"):
             with self.subTest(bad=bad):
