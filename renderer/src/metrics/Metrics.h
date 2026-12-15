@@ -1,12 +1,15 @@
 #pragma once
 
-// 按 data/metrics/SCHEMA.md 采集并写出三份 CSV：
-//   client_frames.csv   每个有画面的显示刷新一行
-//   client_session.csv  预热 2 秒之后的会话总结，一行
-//   engine_chunks.csv   每条 STATS 一行
+// 按 data/metrics/SCHEMA.md 采集并写出五份 CSV：
+//   client_frames.csv    每个有画面的显示刷新一行
+//   client_session.csv   预热 2 秒之后的会话总结，一行
+//   engine_chunks.csv    每条 STATS 一行
+//   client_controls.csv  发出去的每一条 CONTROL 一行（B5）
+//   client_acks.csv      收到的每一条 ACK 一行（B5）
 //
 // 播放期间只在内存里攒结构化记录，退出时一次性落盘，不让磁盘 I/O 干扰 60 Hz 渲染循环。
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -152,6 +155,24 @@ public:
     void recordStats(const wire::Stats& stats);
     void recordRttNs(int64_t rttNs);
 
+    // B5（按键到像素）：记下发出去的 CONTROL 和收到的 ACK，退出时写 client_controls.csv、client_acks.csv，并按序号
+    // 回推“按键到神经帧上屏”“按键到重投影帧上屏”（client_session.csv 的四列，定义见 SCHEMA.md）。
+    // appliedStartNs 是这条 CONTROL 的窗口从哪儿起（0：还没有窗口被消费过）；heldKeys、mouseDx、mouseDy 是玩家
+    // 这一拍的原始输入（飞行时 CONTROL 里的 keys、dx、dy 是 0）；四根杆只在飞行时有（hasSticks）。
+    void recordControl(const wire::Control& control, int64_t appliedStartNs, uint16_t heldKeys, float mouseDx, float mouseDy,
+                       bool hasSticks, double stickRoll, double stickPitch, double stickYaw, double stickThrottle);
+    // rollout 是这个 chunk 属于第几轮（从 0 数）；tRecvNs 是渲染器处理这条 ACK 的那一拍的钟
+    void recordAck(const wire::Ack& ack, uint32_t rollout, int64_t tRecvNs);
+
+    // B5 的回推：预热以后的事件（输入从无到有的那条 CONTROL，见 SCHEMA.md）和每个事件量到的两个延迟，毫秒。
+    // neural 里是量到了“第一个反映它的 chunk 的那一帧”上屏的事件；warp 里是窗口里有转动、又量到了重投影的拍的事件。
+    struct KeyLatency {
+        size_t events = 0;
+        std::vector<double> neuralMs;
+        std::vector<double> warpMs;
+    };
+    KeyLatency keyLatency(void) const;
+
     // 结束会话并写出三份 CSV（如果 outputDir 非空）。返回目录路径；没写返回空。
     std::string finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                        size_t finalBufferOverflowed,
@@ -217,6 +238,50 @@ private:
         std::optional<Light> light;
     };
 
+    // B5：一条发出去的 CONTROL
+    struct ControlRow {
+        uint32_t seq = 0;
+        int64_t tClientNs = 0;
+        uint16_t keys = 0;
+        uint16_t bufferDepth = 0;
+        uint16_t bufferTarget = 0;
+        float dx = 0.0f;
+        float dy = 0.0f;
+        uint8_t flags = 0;
+        uint8_t nPoses = 0;
+        bool hasAppliedStart = false;
+        int64_t appliedStartNs = 0;
+        double windowTurnDeg = 0.0;    // 窗口的 4 个相对位姿各自的角度的和，度
+        double windowMoveU = 0.0;      // 各自的平移的长度的和，u
+        uint16_t heldKeys = 0;
+        float mouseDx = 0.0f;
+        float mouseDy = 0.0f;
+        bool hasInput = false;         // 玩家这一拍有输入：按着键，或者鼠标动了
+        bool hasSticks = false;
+        double stickRoll = 0.0;
+        double stickPitch = 0.0;
+        double stickYaw = 0.0;
+        double stickThrottle = 0.0;
+    };
+
+    // B5：一条收到的 ACK
+    struct AckRow {
+        uint32_t chunk = 0;
+        uint32_t rollout = 0;
+        bool hasOnset = false;
+        uint32_t onsetSeq = 0;
+        int onsetSlot = -1;      // 引擎没给时是 -1
+        int onsetIdx = -1;
+        uint8_t flags = 0;
+        int64_t tSampleSrvNs = 0;     // 云端的钟
+        double slotMs = 0.0;
+        std::array<float, 6> axes{};
+        float timeScale = 1.0f;
+        bool hasApplied = false;
+        int64_t appliedTClientNs = 0;
+        int64_t tRecvNs = 0;
+    };
+
 
     Config m_config;
     int64_t m_warmupEndNs = 0;
@@ -259,6 +324,8 @@ private:
 
     std::vector<FrameRow> m_frameRows;
     std::vector<wire::Stats> m_statsRows;
+    std::vector<ControlRow> m_controlRows;
+    std::vector<AckRow> m_ackRows;
     FlightSummary m_flight;
     bool m_flightHasPrev = false;
     Flight m_flightPrev;

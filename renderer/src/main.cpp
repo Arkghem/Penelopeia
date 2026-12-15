@@ -856,10 +856,16 @@ int run(const Args& args) {
     bool sendReset = args.poses;     // --poses：连上后先发一次重开，让引擎相机回到起点
     bool scriptStarted = false;
     int64_t scriptStartNs = 0;
-    // --script-look：转过一次（到了给定的朝向）以后就不再动。
+    // --script-look：转过一次（到了给定的朝向）以后就不再动；--script-look-every 秒以后落点再挪同样多、再转一次。
+    // 周期的走法按“还差多少”算（lookLeftYawDeg、lookLeftPitchDeg），偏航绕过 180 度也不会错
     bool lookStarted = false;
     int64_t lookStartNs = 0;
     bool lookDone = false;
+    int64_t lookDoneNs = 0;
+    double lookLeftYawDeg = 0.0;
+    double lookLeftPitchDeg = 0.0;
+    double prevLookYawDeg = 0.0;
+    double prevLookPitchDeg = 0.0;
     int64_t firstFrameNs = 0;        // 第一个神经帧上屏以后的第一拍
     bool scriptResetDone = false;    // --script-reset 只重开一次
 
@@ -1285,6 +1291,7 @@ int run(const Args& args) {
         // ACK：引擎每个 chunk 实际用的位姿，和它消费的是哪一条 CONTROL
         for (const wire::Ack& ack : bridge.takePendingAcks()) {
             track.applyAck(ack);
+            metrics.recordAck(ack, static_cast<uint32_t>(track.rollouts() - 1), now);     // B5：按序号回推用
             if (ack.appliedTClient.has_value()) {
                 appliedStartNs = *ack.appliedTClient;
             }
@@ -1321,7 +1328,7 @@ int run(const Args& args) {
                 heldKeys |= wire::keys::kW;
             }
         }
-        if (args.scriptLook && !window && !lookDone && !flightSim) {
+        if (args.scriptLook && !window && !flightSim && !(lookDone && args.scriptLookEverySeconds <= 0.0)) {
             // --script-look：第一个神经帧上屏 args.scriptLookDelaySeconds 秒以后（默认 0.1），把相机转到给定的
             // 朝向，到了就不再动。每拍最多转
             // 0.75 度，就是方向键（每秒 45 度）在 60 Hz 下一拍的量，所以看起来和按住方向键一样。给法用鼠标
@@ -1330,13 +1337,36 @@ int run(const Args& args) {
             if (neuralShown > 0 && !lookStarted) {
                 lookStarted = true;
                 lookStartNs = now;
+                lookLeftYawDeg = args.scriptYawDeg;                             // 周期的走法：一开始还差整个落点
+                lookLeftPitchDeg = args.scriptPitchDeg;
+                prevLookYawDeg = camera.look().yawDeg;
+                prevLookPitchDeg = camera.look().pitchDeg;
+            }
+            // --script-look-every：到了以后隔这么久，落点再挪同样多，再转一次
+            if (lookDone && args.scriptLookEverySeconds > 0.0 &&
+                now - lookDoneNs >= static_cast<int64_t>(args.scriptLookEverySeconds * static_cast<double>(kNsPerSecond))) {
+                lookLeftYawDeg += args.scriptYawDeg;
+                lookLeftPitchDeg += args.scriptPitchDeg;
+                lookDone = false;
             }
             if (lookStarted &&
                 now - lookStartNs >= static_cast<int64_t>(args.scriptLookDelaySeconds * static_cast<double>(kNsPerSecond))) {
                 const cam::Look look = camera.look();
-                const double yawLeft = args.scriptYawDeg - look.yawDeg;           // 还差多少度
-                const double pitchLeft = args.scriptPitchDeg - look.pitchDeg;
+                // 周期的走法先扣掉上一拍实际转过去的（偏航会绕回 ±180 度，差值也绕一次）
+                if (args.scriptLookEverySeconds > 0.0) {
+                    lookLeftYawDeg -= std::remainder(look.yawDeg - prevLookYawDeg, 360.0);
+                    lookLeftPitchDeg -= look.pitchDeg - prevLookPitchDeg;
+                }
+                prevLookYawDeg = look.yawDeg;
+                prevLookPitchDeg = look.pitchDeg;
+                const double yawLeft = args.scriptLookEverySeconds > 0.0 ? lookLeftYawDeg : args.scriptYawDeg - look.yawDeg;
+                const double pitchLeft = args.scriptLookEverySeconds > 0.0
+                    ? lookLeftPitchDeg : args.scriptPitchDeg - look.pitchDeg;    // 还差多少度
+                const bool wasDone = lookDone;
                 lookDone = std::fabs(yawLeft) < 1e-6 && std::fabs(pitchLeft) < 1e-6;
+                if (lookDone && !wasDone) {
+                    lookDoneNs = now;
+                }
                 // 差多少就给多少，最多一拍的量。相机有转速上限（45 度/秒乘这一拍的长短），很短的一拍转不满
                 // 一拍的量：那就下一拍接着补，补到不差为止，所以不看“这一拍转了多少”，只看还差多少。
                 constexpr double kStepDeg = cam::kDegPerSecond * static_cast<double>(kTickNs) / kNsPerSecond;   // 0.75
@@ -1352,10 +1382,10 @@ int run(const Args& args) {
         // 客户端相机走一拍。--fly（C17）：先把飞行推到现在，追尾相机的位姿交给 camera.drive()，键鼠是飞机的摇杆，
         // 不发给云端。不开 --fly：按键和这一拍攒下的鼠标位移。--poses 时都把窗口里的 4 个相对位姿发出去
         telemetry.flight.reset();
+        flight::Sticks sticks;      // 飞行时这一拍的杆量，记进 CONTROL 那一行（B）；不飞时是 0
         if (flightSim) {
             const double dt = std::min(static_cast<double>(now - flightInputNs) / static_cast<double>(kNsPerSecond), 0.1);
             flightInputNs = now;
-            flight::Sticks sticks;
             if (args.scriptFlight && !window) {
                 // --script-flight：和 --script-look 一样从第一个神经帧上屏起算
                 if (neuralShown > 0 && !flightScriptStarted) {
@@ -1412,6 +1442,10 @@ int run(const Args& args) {
             }
             control.flags |= wire::ctrl::kPoses;
         }
+        // B5：发出去的每一条 CONTROL 记一行（线上的是什么、窗口动了多少、玩家这一拍的原始输入）。要在下面把
+        // 鼠标的位移清掉以前记：飞行时 CONTROL 里的 dx、dy 是 0，原始的位移只在这里留得下
+        metrics.recordControl(control, appliedStartNs, heldKeys, mouseDx, mouseDy, flightSim.has_value(),
+                              sticks.roll, sticks.pitch, sticks.yaw, sticks.throttle);
         // 输入叠层的鼠标小点带一点阻尼，不然单帧瞬移看不清
         overlayMouseDx = overlayMouseDx * 0.7f + mouseDx;
         overlayMouseDy = overlayMouseDy * 0.7f + mouseDy;
@@ -1834,6 +1868,27 @@ int run(const Args& args) {
             printf("；GPU 重投影 p50 %.3f 毫秒\n", gs.warpMsP50);
         } else {
             printf("；GPU 重投影没有取到时间戳\n");
+        }
+    }
+    {
+        // B5：按键到神经帧上屏、按键到重投影帧上屏（client_session.csv 的四列，按序号从两份 CSV 回推）
+        const Metrics::KeyLatency keys = metrics.keyLatency();
+        std::vector<double> neural = keys.neuralMs, warp = keys.warpMs;
+        std::sort(neural.begin(), neural.end());
+        std::sort(warp.begin(), warp.end());
+        printf("按键到像素：%zu 个事件（输入从无到有的那一拍，预热以后）", keys.events);
+        if (neural.empty() && warp.empty()) {
+            printf("，没有量到延迟\n");
+        } else {
+            if (!neural.empty()) {
+                printf("；到神经帧上屏 p50 %.1f 毫秒、p95 %.1f 毫秒、最大 %.1f 毫秒（%zu 个）",
+                       percentile(neural, 50), percentile(neural, 95), neural.back(), neural.size());
+            }
+            if (!warp.empty()) {
+                printf("；到重投影的拍 p50 %.2f 毫秒、p95 %.2f 毫秒、最大 %.2f 毫秒（%zu 个转向的事件）",
+                       percentile(warp, 50), percentile(warp, 95), warp.back(), warp.size());
+            }
+            printf("\n");
         }
     }
     if (snap.bestRttNs.has_value()) {

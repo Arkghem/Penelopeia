@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -50,6 +52,28 @@ std::string formatFixed(double value, int precision) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(precision) << value;
     return oss.str();
+}
+
+// B5：事件是“输入从无到有”的那条 CONTROL（按着键，或者鼠标动了），前面的 kQuietNs 里没有输入。
+// 只对鼠标动了的事件量按键到重投影帧（重投影只做旋转）。起先按“相机从静止开始动”找事件，
+// 可闭环的窗口从上一个被采用的 CONTROL 起算，引擎确认以前每一条 CONTROL 都把同一段运动再发一遍，
+// 相邻两次输入不到一秒时就并成了一个事件，12 月 16 日改成按输入找。回推时帧的 t_gen_start 要晚于采样前
+// 0.25 秒：引擎先记生成的起点再采样（隔几毫秒），上一个 chunk 的起点至少早半个 chunk。
+constexpr int64_t kQuietNs = kNsPerSecond / 4;
+constexpr int64_t kLatencyLimitNs = 10 * kNsPerSecond;   // 一个事件等它的帧最多等这么久，再久就不算了
+
+// 一条 CONTROL 的窗口里转了多少度、挪了多少 u：每个相对位姿（先行后列的 4x4）的角度和平移的长度的和
+void windowMotion(const std::vector<float>& poses, double& turnDeg, double& moveU) {
+    turnDeg = 0.0;
+    moveU = 0.0;
+    constexpr double kRadToDeg = 180.0 / std::numbers::pi;
+    for (size_t off = 0; off + 16 <= poses.size(); off += 16) {
+        const float* m = poses.data() + off;
+        const double trace = static_cast<double>(m[0]) + m[5] + m[10];
+        turnDeg += std::acos(std::clamp((trace - 1.0) * 0.5, -1.0, 1.0)) * kRadToDeg;
+        moveU += std::sqrt(static_cast<double>(m[3]) * m[3] + static_cast<double>(m[7]) * m[7] +
+                           static_cast<double>(m[11]) * m[11]);
+    }
 }
 
 std::string localDateIso(void) {
@@ -341,6 +365,117 @@ void Metrics::recordRttNs(int64_t rttNs) {
     }
 }
 
+void Metrics::recordControl(const wire::Control& control, int64_t appliedStartNs, uint16_t heldKeys, float mouseDx,
+                            float mouseDy, bool hasSticks, double stickRoll, double stickPitch, double stickYaw,
+                            double stickThrottle) {
+    ControlRow r;
+    r.seq = control.seq;
+    r.tClientNs = control.tClient;
+    r.keys = control.keys;
+    r.bufferDepth = control.bufferDepth;
+    r.bufferTarget = control.bufferTarget;
+    r.dx = control.dx;
+    r.dy = control.dy;
+    r.flags = control.flags;
+    r.nPoses = static_cast<uint8_t>(control.poses.size() / 16);
+    r.hasAppliedStart = appliedStartNs != 0;
+    r.appliedStartNs = appliedStartNs;
+    windowMotion(control.poses, r.windowTurnDeg, r.windowMoveU);
+    r.heldKeys = heldKeys;
+    r.mouseDx = mouseDx;
+    r.mouseDy = mouseDy;
+    r.hasInput = heldKeys != 0 || mouseDx != 0.0f || mouseDy != 0.0f;
+    r.hasSticks = hasSticks;
+    r.stickRoll = stickRoll;
+    r.stickPitch = stickPitch;
+    r.stickYaw = stickYaw;
+    r.stickThrottle = stickThrottle;
+    m_controlRows.push_back(r);
+}
+
+void Metrics::recordAck(const wire::Ack& ack, uint32_t rollout, int64_t tRecvNs) {
+    AckRow r;
+    r.chunk = ack.chunk;
+    r.rollout = rollout;
+    r.hasOnset = ack.onsetSeq != wire::kNoneU32;
+    r.onsetSeq = ack.onsetSeq;
+    r.onsetSlot = ack.onsetSlot.has_value() ? static_cast<int>(*ack.onsetSlot) : -1;
+    r.onsetIdx = ack.onsetIdx.has_value() ? static_cast<int>(*ack.onsetIdx) : -1;
+    r.flags = ack.flags;
+    r.tSampleSrvNs = ack.tSample;
+    r.slotMs = ack.slotMs;
+    r.axes = ack.axes;
+    r.timeScale = ack.timeScale;
+    r.hasApplied = ack.appliedTClient.has_value();
+    r.appliedTClientNs = ack.appliedTClient.value_or(0);
+    r.tRecvNs = tRecvNs;
+    m_ackRows.push_back(r);
+}
+
+Metrics::KeyLatency Metrics::keyLatency(void) const {
+    KeyLatency k;
+    if (!m_warmedUp) {
+        return k;
+    }
+    std::optional<int64_t> lastInputNs;
+    for (const ControlRow& c : m_controlRows) {
+        if (!c.hasInput) {
+            continue;
+        }
+        const bool quiet = !lastInputNs.has_value() || c.tClientNs - *lastInputNs >= kQuietNs;
+        lastInputNs = c.tClientNs;
+        if (!quiet || c.tClientNs < m_measuredStartNs) {
+            continue;
+        }
+        ++k.events;
+        // 第一个采到这条 CONTROL（或者它以后的一条）的 chunk：带回显的 ACK 看回显的 t_client，只发按键的老路看
+        // onset_seq。按时间顺序找，第一条满足的就是
+        const AckRow* ack = nullptr;
+        for (const AckRow& a : m_ackRows) {
+            if (a.hasApplied ? a.appliedTClientNs >= c.tClientNs : (a.hasOnset && a.onsetSeq >= c.seq)) {
+                ack = &a;
+                break;
+            }
+        }
+        if (ack != nullptr) {
+            const int onsetIdx = ack->onsetIdx < 0 ? 0 : ack->onsetIdx;
+            const int64_t genAfterNs = ack->tSampleSrvNs - kQuietNs;
+            for (const FrameRow& f : m_frameRows) {
+                if (f.tSubmitNs < c.tClientNs || f.tGenStartSrvNs <= genAfterNs) {
+                    continue;      // 按键以前的拍，和采样以前生成的帧（上一轮剩下的、上一个 chunk 的）
+                }
+                if (f.tSubmitNs - c.tClientNs > kLatencyLimitNs) {
+                    break;
+                }
+                if (f.chunk < ack->chunk) {
+                    break;          // 中间重开了一轮：这个 chunk 的帧没有上屏过
+                }
+                if (f.chunk == ack->chunk && f.idx < onsetIdx) {
+                    continue;      // 同一个 chunk 里比 onset 更早的帧
+                }
+                k.neuralMs.push_back(static_cast<double>(f.tSubmitNs - c.tClientNs) / kNsPerMs);
+                break;
+            }
+        }
+        // 按键到重投影帧：只对鼠标动了的事件（转向），它以后第一个重投影的拍（步行时就是这一拍，最多晚一两拍）
+        if (c.mouseDx != 0.0f || c.mouseDy != 0.0f) {
+            for (const FrameRow& f : m_frameRows) {
+                if (f.tSubmitNs < c.tClientNs) {
+                    continue;
+                }
+                if (f.tSubmitNs - c.tClientNs > kQuietNs) {
+                    break;
+                }
+                if (f.pose.warped) {
+                    k.warpMs.push_back(static_cast<double>(f.tSubmitNs - c.tClientNs) / kNsPerMs);
+                    break;
+                }
+            }
+        }
+    }
+    return k;
+}
+
 std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                             size_t finalBufferOverflowed,
                             bool hasOffset, int64_t finalOffsetNs,
@@ -518,6 +653,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             serverDropped = *finalServerDroppedChunks >= base ? (*finalServerDroppedChunks - base) : *finalServerDroppedChunks;
         }
         const std::vector<double>& rttSource = !m_measuredRttMs.empty() ? m_measuredRttMs : m_allRttMs;
+        // B5：按键到神经帧、按键到重投影帧（预热以后的事件），没有事件时四列留空
+        const KeyLatency keys = keyLatency();
 
         out << csvEscape(m_config.session) << ','
             << localDateIso() << ','
@@ -535,7 +672,10 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             << clientDropped << ','
             << m_config.bufferDepthTarget << ','
             << (m_measuredFrames > 0 ? formatFixed(m_depthSum / static_cast<double>(m_measuredFrames), 2) : "") << ','
-            << ',' << ',' << ',' << ','   // key_to_neural / key_to_warp 留空（B5）
+            << (keys.neuralMs.empty() ? "" : formatFixed(percentileCopy(keys.neuralMs, 50.0), 3)) << ','
+            << (keys.neuralMs.empty() ? "" : formatFixed(percentileCopy(keys.neuralMs, 95.0), 3)) << ','
+            << (keys.warpMs.empty() ? "" : formatFixed(percentileCopy(keys.warpMs, 50.0), 3)) << ','
+            << (keys.warpMs.empty() ? "" : formatFixed(percentileCopy(keys.warpMs, 95.0), 3)) << ','
             << (rttSource.empty() ? "" : formatFixed(percentileCopy(rttSource, 50.0), 3)) << ','
             << (rttSource.empty() ? "" : formatFixed(*std::min_element(rttSource.begin(), rttSource.end()), 3)) << ',';
         if (hasOffset) {
@@ -623,6 +763,61 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                 out << ',';
             }
             out << ",,,," << resolution << '\n';
+        }
+    }
+
+    // 4. client_controls.csv（B5）：发出去的每一条 CONTROL
+    {
+        std::ofstream out(dir / "client_controls.csv", std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("写不出 " + (dir / "client_controls.csv").string());
+        }
+        out << "seq,t_client_ns,keys,dx,dy,buffer_depth,buffer_target,flags,n_poses,applied_start_ns,"
+               "window_turn_deg,window_move_u,held_keys,mouse_dx,mouse_dy,"
+               "stick_roll,stick_pitch,stick_yaw,stick_throttle\n";
+        for (const ControlRow& r : m_controlRows) {
+            out << r.seq << ',' << r.tClientNs << ',' << r.keys << ',' << r.dx << ',' << r.dy << ','
+                << r.bufferDepth << ',' << r.bufferTarget << ',' << static_cast<int>(r.flags) << ','
+                << static_cast<int>(r.nPoses) << ',';
+            if (r.hasAppliedStart) {
+                out << r.appliedStartNs;
+            }
+            out << ',' << formatFixed(r.windowTurnDeg, 9) << ',' << formatFixed(r.windowMoveU, 9)
+                << ',' << r.heldKeys << ',' << r.mouseDx << ',' << r.mouseDy;
+            // 飞行时的四根杆：步行时留空
+            if (r.hasSticks) {
+                out << ',' << r.stickRoll << ',' << r.stickPitch << ',' << r.stickYaw << ',' << r.stickThrottle;
+            } else {
+                out << ",,,,";
+            }
+            out << '\n';
+        }
+    }
+
+    // 5. client_acks.csv（B5）：收到的每一条 ACK
+    {
+        std::ofstream out(dir / "client_acks.csv", std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("写不出 " + (dir / "client_acks.csv").string());
+        }
+        out << "chunk,rollout,onset_seq,onset_slot,onset_idx,flags,t_sample_srv_ns,slot_ms,"
+               "forward,strafe,vertical,pitch,yaw,roll,time_scale,applied_t_client_ns,t_recv_ns\n";
+        for (const AckRow& r : m_ackRows) {
+            out << r.chunk << ',' << r.rollout << ',';
+            if (r.hasOnset) {
+                out << r.onsetSeq;
+            }
+            out << ',' << (r.onsetSlot < 0 ? "" : std::to_string(r.onsetSlot))
+                << ',' << (r.onsetIdx < 0 ? "" : std::to_string(r.onsetIdx))
+                << ',' << static_cast<int>(r.flags) << ',' << r.tSampleSrvNs << ',' << r.slotMs;
+            for (float a : r.axes) {
+                out << ',' << a;
+            }
+            out << ',' << r.timeScale << ',';
+            if (r.hasApplied) {
+                out << r.appliedTClientNs;
+            }
+            out << ',' << r.tRecvNs << '\n';
         }
     }
 

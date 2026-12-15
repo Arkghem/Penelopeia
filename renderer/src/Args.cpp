@@ -59,6 +59,10 @@ const char* kUsage =
     "                      chunk 没有位姿回显（它在客户端发出第一条 CONTROL 之前就开始生成了），要在那之后\n"
     "                      的 chunk 里转，就把它调大\n"
     "  --script-reset 秒   没有窗口时，第一个神经帧上屏这么多秒以后重开一次，和按 R 走同一条路。默认不设\n"
+    "  --script-look-every 秒\n"
+    "                      --script-look 到了以后隔这么多秒落点再挪同样多、再转一次，一直到运行结束（量按键到\n"
+    "                      重投影帧的延迟用，B5）。按“还差多少”走，偏航可以一直累加；只给偏航用，俯仰累加会\n"
+    "                      顶到相机的上限。默认 0，只转一次\n"
     "  --script-pause 起:止[,起:止]\n"
     "                      没有窗口时，第一个神经帧上屏以后，在这几段时间里替玩家按着空格（秒），和按空格\n"
     "                      走同一条路：桥接让引擎停下，节拍器停表，解除后从停下的那一帧接着放（B1）。默认不设\n"
@@ -273,6 +277,8 @@ Args parseArgs(int argc, char** argv) {
             args.scriptLook = true;
         } else if (const auto v = valueOf(arg, "script-look-delay", i, argc, argv)) {
             args.scriptLookDelaySeconds = real(*v, "script-look-delay", 0.0, 3600.0);
+        } else if (const auto v = valueOf(arg, "script-look-every", i, argc, argv)) {
+            args.scriptLookEverySeconds = real(*v, "script-look-every", 0.0, 3600.0);
         } else if (const auto v = valueOf(arg, "script-reset", i, argc, argv)) {
             args.scriptResetSeconds = real(*v, "script-reset", 0.0, 3600.0);
         } else if (const auto v = valueOf(arg, "script-pause", i, argc, argv)) {

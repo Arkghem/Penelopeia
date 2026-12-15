@@ -2,7 +2,7 @@
 
 `data/metrics/` 里存的是实测数据，要进 git。报告里的每个性能数字都要能在这里找到出处，推算值要在报告里标明“估计”。
 
-一次会话一个目录，名字是 `日期_会话名`，例如 `data/metrics/2026-12-07_G1/`。目录里放下面三份 CSV，外加当时的原始输出（命令、日志、`nvidia-smi` 的记录）。
+一次会话一个目录，名字是 `日期_会话名`，例如 `data/metrics/2026-12-07_G1/`。目录里放下面这几份 CSV（第 1 到 3 节的三份 A4 起就有，第 6、7 节的两份 B5 起有），外加当时的原始输出（命令、日志、`nvidia-smi` 的记录）。
 
 ## 1. `client_frames.csv`：客户端逐帧
 
@@ -84,8 +84,8 @@ C17（12 月 14 日）末尾再多 22 列，是飞行（`--fly`）的读数；�
 | `dropped_chunks_srv` | 云端报告的累计丢弃数 |
 | `dropped_frames_client` | 客户端因为过时而主动丢弃的帧数 |
 | `buffer_depth_target`、`buffer_depth_mean` | |
-| `key_to_neural_ms_p50`、`key_to_neural_ms_p95` | 按键到反映它的神经帧上屏 |
-| `key_to_warp_ms_p50`、`key_to_warp_ms_p95` | 按键到第一个重投影帧上屏 |
+| `key_to_neural_ms_p50`、`key_to_neural_ms_p95` | 按键到反映它的神经帧上屏（B5，2026-12-16 起有数，以前留空）。事件、回推的规则见第 6 节：从事件那条 CONTROL 的 `t_client` 到第一个采到它的 chunk 里第一帧上屏的 `t_submit`，预热以后的事件，最近秩法。一个事件都没有时留空 |
+| `key_to_warp_ms_p50`、`key_to_warp_ms_p95` | 按键到第一个重投影帧上屏（B5，同上）。只对鼠标动了的事件（转向；重投影只做旋转）：从事件那条 CONTROL 的 `t_client` 到它以后 0.25 秒里第一个 `warped` 的拍的 `t_submit`，没有就不算。没有这样的事件时留空。两个数都从渲染器读到按键的那一拍算起，物理按下到被读到最多再晚一拍，显示器的延迟不在数里 |
 | `rtt_ms_p50`、`rtt_ms_min`、`clock_offset_ns` | 网络往返和采用的时钟偏移 |
 | `gen_ms_p50`、`encode_ms_p50`、`net_ms_p50`、`buffer_ms_p50`、`display_ms_p50` | 五段延迟的中位数 |
 | `gpu_upload_ms_p50`、`gpu_composite_ms_p50`、`gpu_frame_ms_p50`、`gpu_frame_ms_p95`、`gpu_frame_ms_p99` | GPU 时间的分位数，只统计预热之后提交、而且取到了结果的拍。上传的中位数只在换了神经帧的那些拍上算 |
@@ -149,3 +149,41 @@ C17（12 月 14 日）末尾再多 22 列，是飞行（`--fly`）的读数；�
 - 来自云端的时间戳带 `_srv`，来自 Mac 的不带。
 - 缺失值留空，不写 0。
 - 分位数用最近秩法。
+
+## 6. `client_controls.csv`：发出去的每一条 CONTROL（B5）
+
+渲染器每个显示帧发一条 CONTROL，这里每条一行，按发送的顺序（`renderer/src/metrics/Metrics.h` 的 `ControlRow`）。2026-12-16 起有。退出时的那一条 BYE 不记。
+
+| 列 | 说明 |
+|---|---|
+| `seq` | CONTROL 的序号。渲染器每个显示帧加 1（协议约定的是按键边沿计数，这里没有改，见 `PROTOCOL.md` 的 CONTROL） |
+| `t_client_ns` | 这条 CONTROL 的 `t_client`：渲染器这一拍开头的钟，也就是它读到按键的时刻 |
+| `keys`、`dx`、`dy` | 线上的按键位掩码和鼠标位移。飞行（`--fly`）时三个都是 0：键鼠是飞机的摇杆，不发给云端 |
+| `buffer_depth`、`buffer_target`、`flags` | 线上的缓冲深度、目标深度和旗子（`PROTOCOL.md` 的 CONTROL） |
+| `n_poses` | 带了几个位姿：`--poses` 时是 4，否则 0 |
+| `applied_start_ns` | 这条 CONTROL 的窗口从哪儿起：上一个被引擎采用的 CONTROL 的 `t_client`（ACK 回显的）；还没有被采用过时留空，窗口从相机历史的最开头算 |
+| `window_turn_deg` | 窗口的 4 个相对位姿各自的角度（度）的和 |
+| `window_move_u` | 4 个相对位姿各自的平移的长度的和，u |
+| `held_keys` | 玩家这一拍按着的键，位掩码同 `keys`。飞行时这里照记，`keys` 是 0 |
+| `mouse_dx`、`mouse_dy` | 玩家这一拍的鼠标位移，像素。飞行时这里是原始的位移，`dx`、`dy` 是 0 |
+| `stick_roll`、`stick_pitch`、`stick_yaw`、`stick_throttle` | 飞行时这一拍的四根杆（`flight::Sticks`）；步行时留空 |
+
+**事件**（`key_to_*` 四列和 `analyze.py` 都按这个算）：输入从无到有的那一条 CONTROL：`held_keys` 不是 0，或者 `mouse_dx`、`mouse_dy` 不是 0；它前面至少 0.25 秒没有输入。步行时它就是按下按键或者开始动鼠标的那一拍；飞行时是开始推杆的那一拍（机体要过几拍才动，这段算在延迟里）。运行末了的事件它的帧还没上屏运行就结束了，不算。**12 月 16 日看过假桥接的数据以后改的**：起先是“相机从静止开始动的哪一条 CONTROL”，可是闭环的窗口从上一个被引擎采用的 CONTROL 起算，引擎确认以前每一条 CONTROL 都把同一段运动再发一遍，一次点按以后窗口要动一秒上下，相邻两次输入不到一秒就并成了一个事件（14 秒里本该 9 个只剩下 3 个）。
+
+**回推**：第一个反映这个事件的 chunk 是第一条满足下面条件的 ACK（按收到的顺序）：带回显的（`applied_t_client_ns` 非空）看 `applied_t_client_ns ≥ t_client_ns`，也就是引擎采的是这条 CONTROL 或者它以后的一条；没有回显的（只发按键的老路）看 `onset_seq ≥ seq`。那一帧是 `client_frames.csv` 里按时间第一条 `t_submit_ns ≥ t_client_ns`、`t_gen_start_srv_ns > 那条 ACK 的 t_sample_srv_ns − 250 毫秒`（上一轮剩下的帧和上一个 chunk 的帧都在这以前生成；引擎先记生成的起点、隔几毫秒才采样，所以留 0.25 秒的余量）、`(chunk, idx) ≥ (那个 chunk, onset_idx；没有就是 0)` 的行；中间重开了一轮（出现了 chunk 号更小的帧）或者等了 10 秒还没有，这个事件不算。引擎的采样器只对按键记边沿，`onset_idx` 说的也是按键；位姿模式下画面是按位姿出的，所以另给“chunk 的第 0 帧”到第 `onset_idx` 帧之间的差留了数（`analyze.py` 的 `events.csv`）。
+
+## 7. `client_acks.csv`：收到的每一条 ACK（B5）
+
+每个 chunk 一条，按收到的顺序（`Metrics.h` 的 `AckRow`）。2026-12-16 起有。
+
+| 列 | 说明 |
+|---|---|
+| `chunk` | |
+| `rollout` | 这个 chunk 属于第几轮（从 0 数），渲染器按带 FIRST 旗子的 ACK 数出来的，和 `camera.rollout()` 同一个 |
+| `onset_seq` | 这个 chunk 消费的按键所在那条 CONTROL 的序号；引擎没给时留空 |
+| `onset_slot`、`onset_idx` | 按键落在第几个隐帧槽、它影响的 chunk 内第一帧；引擎没给时留空 |
+| `flags` | bit 0：消费了一次重开；bit 1：一轮的第一个 chunk |
+| `t_sample_srv_ns` | 引擎采样的时刻，云端的钟 |
+| `slot_ms`、`forward`、`strafe`、`vertical`、`pitch`、`yaw`、`roll`、`time_scale` | 照 ACK |
+| `applied_t_client_ns` | 回显：这个 chunk 用的位姿所在那条 CONTROL 的 `t_client`，Mac 的钟；只发按键的老路上留空 |
+| `t_recv_ns` | 渲染器处理这条 ACK 的那一拍的钟（ACK 到达以后一拍以内） |
