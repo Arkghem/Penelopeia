@@ -149,6 +149,9 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
 | 跑着的时候改了数据脚本，最后两遍没跑 | `run_c20b.sh` 的日志里出现 `r: command not found` | AI 助手 | bash 边读边执行，文件挪了位；重量，脚本头上写明跑的时候不要改它 |
 | 机器刚从合盖睡眠里醒来时量的几遍帧率不到 60 | `client_session.csv` 里的帧率、`pmset -g log` 里的睡眠记录 | AI 助手 | 按操作规则“机器在睡眠循环里不算测量”作废，接着电源以后重量；负载太高时的几遍也作废，正文不引用它们的数 |
 | `check_numbers.py` 第一次跑报 34 处缺 | 第一次跑 | AI 助手，一半是脚本的错 | 正文还没有换成定稿；时间戳那一行每跑一次数都变，改成不抄；脚本里偏航率取了绝对值又拿去比符号、`hover.txt` 的行数数错、留图的 txt 里偏航率只有两位小数、四舍五入以后和 summary 差 0.1（改成从 `client_frames.csv` 算全精度的），逐个改到 MISSING: 0；自检里正文改坏 12 处、原始记录改坏 5 处都报得出来 |
+| C21 的原始记录被重跑冲掉（`coverage.txt`、`seq.txt` 只剩表头） | 重新生成 `summary.md` 时发现没有那几行 | AI 助手 | 按拍停的截图不是计时，重跑一遍补回来，和第一遍对得上；`analyze.py` 改成 PNG 不在时从 txt 重拼、数不动；经过记进 `RESULTS.md` 和清单 |
+| C21 的“相邻的两拍”分不出图案是不是只在换神经帧时变 | 整幅画面的像素差：同一张神经帧的两拍里不做溶解的也差三到六千个像素 | AI 助手 | 原因是桨每一拍都在转、换了神经帧时背景整个都变；改成只在机身不动的像素上比两拍丢掉的集合和差 2 个灰阶以上的像素（差 1 个灰阶的是光照平滑和舍入，不算） |
+| C21 试跑时溶解没有集中在轮廓上（剪影里丢 27.4%，轮廓带和里面一样多） | 试跑的覆盖率 | AI 助手 | 桨盘整片都溶、顶面从追尾相机看是掠射的；朝上的面轮廓的份额乘 0.3、桨盘 0.3、轮廓从入射角 50 度开始，改完只看机体时轮廓带 9.6%、里面 0.6% |
 
 “本人手动解决”的条目里，AI 助手看得到的只有关 VPN 这一条，以及 pod 的开通、扩容和保持开机。其余待补。
 
@@ -399,3 +402,10 @@ o-5m 是本人在这个项目之外单独写的代码，报告里要和本项目
   - AI 助手在这一段里自己出的错和纠正：见上面“手动解决的工程问题”里这一天的后十一行。头两条（拖影的方向、机身后的背景）是逐像素的测试抓出来的，都改了。
   - 本人在这一段里做的：没有新的输入。等本人的：动态模糊的快门要不要加长（带窗口看）、后处理要不要默认开、带窗口飞一飞、C19 的两处改法、模型文件进不进公开仓库、开 Docker Desktop、定从 Mac 怎么连目标机器。
   - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-15_C20b_motion/`；`docs/sessions/C20-后处理链.md`；`docs/游戏提案.md`；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
+- 第二十二段（C21：溶解噪声；17:00 到 18:40，在 `foreground` 上）：按本人批准的计划做，比排期早四天。本人说“继续”，没有新的输入。机器不空（`WindowServer` 80% 到 114%、Steam 的客户端 `steam_osx` 到 67%、输入法 25% 到 39%，没有游戏在跑），节拍的两遍都没有到 60，照量、如实写成判据不过。
+  - AI 助手做的：`renderer/src/render/Drone.{h,cpp}` 里溶解的那一份片元着色器（按像素和上屏的神经帧的序号做哈希丢弃，轮廓附近和细的部分多溶，表面乘一层颗粒；CPU 版的 `drone::dissolveCoverage`、`dissolveGrain`），`renderer/src/Args`、`metrics/Metrics`、`main.cpp` 的开关和会话的 `dissolve` 列，`render/BeatDump` 的第二遍和第三遍（`--dump-ab-no-dissolve`、`--dump-ab-no-drone`），`renderer/test/dissolve_test.cpp`，清单 `docs/sessions/C21-溶解噪声.md`（判据先定，看过数据以后改的列在后面），数据目录里的 `run_tests.sh`、`run_c21.sh`、`analyze.py`、`images.py`、`check_numbers.py`。提交 `df52ba2`、`1a9dfdb`、`8b99ff8`。
+  - AI 助手做的核对：`penelopeia_dissolve_test` 29 项（两个运行时相同，验证层 0 条）；老路的 GPU 测试和不用 GPU 的三个照旧；端到端 `mock/test_flight_play.py` 加三条（`test_dissolve_columns`、`test_dump_ab_dissolve`、`test_dump_ab_bg`），现在 16 条；ctest 18 个、Python 共 86 条；数据在 `data/metrics/2026-12-15_C21_dissolve/`（`RESULTS.md`、`check_numbers.py` MISSING: 0，自检里正文改坏 17 处、原始记录改坏 6 处都报得出来）。
+  - AI 助手替本人做的判断（等本人确认）：强度默认 0.5；朝上的面不算轮廓（轮廓的份额乘 0.3）、桨盘“细”的份额 0.3、轮廓从入射角 50 度开始；噪声按屏幕上的像素做。
+  - AI 助手在这一段里自己出的错和纠正：见上面“手动解决的工程问题”里这一天的最后三行（原始记录被重跑冲掉、相邻两拍的量法、试跑时溶解没有集中在轮廓上），另有测试里的板摆错、`check_numbers.py` 的草稿按旧格式解析两处，都记在 `JOURNAL.md`。
+  - 本人在这一段里做的：说“继续”。等本人的：溶解噪声的强度、噪声要不要改成机体坐标；带窗口飞一飞（连同前面的几件）；开 Docker Desktop；定从 Mac 怎么连目标机器；模型文件进不进仓库。
+  - 文档：`AGENTS.md`；`data/metrics/SCHEMA.md`；`data/metrics/2026-12-15_C21_dissolve/`；`docs/sessions/C21-溶解噪声.md`；`docs/游戏提案.md`；`docs/讨论纪要与路线图.md`；`README.md`；`JOURNAL.md`；本记录。
