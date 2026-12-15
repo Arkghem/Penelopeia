@@ -252,7 +252,7 @@ python3 data/metrics/2026-12-15_C21_dissolve/check_numbers.py     # 把 RESULTS.
 
 `--script-look` 只在没有窗口时起作用，每拍转 0.75 度（方向键在 60 Hz 下一拍的量），用鼠标位移给，落点不随这一拍的长短变；`--script-look-delay 秒` 是从第一个神经帧上屏多少秒以后开始转，默认 0.1。`--until-frame N` 是上屏到第 N 个神经帧就退出，截图要停在指定的帧上用它，不用 `--duration-s`：按时钟停在哪一帧上随机器状态变。`--intrinsics fx,fy,cx,cy` 换内参（按 832x464 给）。
 
-训练这一侧（D1，`docs/深度条件训练方案.md`）。测试和汇总在 Mac 上；录制、标签、定标、训练在 pod 上用 `pod_job.sh` 挂着跑，下面每条 `pod_job.sh` 前面都加上“云端 pod 连接”里那两个变量（`POD=root@cpod-… POD_PORT=28374`），pod 上的仓库是 `~/Penelopeia`：
+训练这一侧（D1，`docs/深度条件训练方案.md`）。测试和汇总在 Mac 上；录制、标签、定标、训练在 pod 上用 `pod_job.sh` 挂着跑，下面每条 `pod_job.sh` 前面加的那两个变量（`POD=root@cpod-… POD_PORT=28374`）指向 4 卡 pod，**12 月 15 日起不能用它，这一段只作记录**；要用单卡的 pod 就去掉这两个变量（别名 `penelopeia-pod`），它的仓库 `~/Penelopeia` 是按文件拷过去的、没有 `.git`，改了 `train/`、`bridge/`、`protocol/` 要 scp 过去。单卡的 pod 上有没有 D1 的数据集和两个深度估计器没有查过：
 
 ```bash
 python3 -m unittest discover -s train            # 适配器、定标（合成画面）、伪标签、数据集读取器、训练回路（含隐码地图和上下文衰减）、多进程（gloo）、回访的图、G2、G3 和 G4 的纯计算部分、桥接接适配器、错上下文的样本、相机入口，149 条，约 23 秒，不用 GPU
@@ -371,6 +371,7 @@ python3 data/metrics/2026-12-13_D1d_cam/show.py /tmp/d1d_show_stage
 
 ## 云端 pod 连接
 
+- **12 月 15 日本人定：4 卡的 pod 不能动，只用单卡的 pod（别名 `penelopeia-pod`）。** 原话：“你只可以使用单卡的Pod 4卡pod你不能动”。4 卡 pod 上有本人自己起的深度条件实验（`~/dc/`；12 月 15 日 18:18 看到它的 0 号和 3 号卡上各有一个 `train/eval_adapter.py`），不要在上面起任何进程、停任何进程或改任何文件，空着的卡也不用。单卡的 pod 12 月 15 日 18:21 查过在线（RTX 5090，显存占着 2 MiB，负载 0.00，没有桥接在跑）。下面和“训练这一侧”里写到 4 卡 pod 的命令（`POD=root@cpod-… POD_PORT=28374`、D1 的录制、定标和训练）是 12 月 12 到 13 日的记录，**不再执行**。
 - 上一台用免密 SSH 的别名 `penelopeia-pod`（写在本机 `~/.ssh/config`，密钥是用户的 `id_ed25519`），不要用密码，也不要改动 `~/.ssh/config` 里的这一条。**12 月 12 日起用的是一台新的 4 卡 pod，别名还指着旧的。** 连它直接写 `ssh -p 28374 root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn`：用户的公钥当天已经装上去，走密钥。用户给过一次密码，只用来装公钥，密码不写进仓库和数据文件。`bridge/pod_job.sh` 在前面加 `POD=root@cpod-1ysmucvnqj2k-s1.podtcp.compshare.cn POD_PORT=28374` 换到这台。
 - **当前这台（12 月 12 日 03:10 开通，pod 上的时钟）**：UCloud compshare，4 张 RTX 5090（每张 32607 MiB），驱动 610.57.04，56 核，192 GB 内存，系统盘 100 GB、开通时可用 98 GB，Ubuntu 22.04.5，系统 Python 3.10（没有 pip 和 uv），镜像里没有 git、tmux、rsync。开通时引擎、仓库、venv 都没有。
 - **上一台（12 月 7 日开通，单卡）的情况留作参照**：RTX 5090（32 GB），14 核，64 GB 内存，另有只读的 `/model` 平台盘；镜像里没有 git、tmux、libGL.so.1 和 g++，`bridge/setup_pod.sh` 会补装 git、libgl1 和 g++。实例关机后容器盘不清空（12 月 11 日实测：关了三天重开，引擎、venv、权重都在，只传了桥接和协议两个文件），释放才清空。12 月 8 日的显存测试之后用户把它关了，12 月 11 日重开做了 G2，12 月 12 日做了 R1，当时还在线。实例可能被回收，连不上时先向用户确认实例是否还在。
