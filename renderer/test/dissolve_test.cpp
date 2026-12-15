@@ -2,7 +2,7 @@
 // 目标图 832x464，和测试图一样大，所以绘制矩形就是整张图，内参是湖的那一组（camera/Reproject.h）。不开泛光和色调映射，
 // 合成通道只做固定功能的 sRGB 编码。开验证层：PENELOPEIA_GPU_TEST_VALIDATE=1。
 //   1. CPU 版的数学：哈希在 [0, 1) 里、均值 0.5、同一个地方两次一样、种子换了就不同；噪声在 [0, 1) 里、均值 0.5 上下；
-//      轮廓的份额在入射角 41 度以内是 0、84 度以外是 1、中间单调；机体内部的覆盖率是 1
+//      轮廓的份额在入射角 50 度以内是 0、87 度以外是 1、中间单调；朝上的面份额乘 0.3；正对着相机的面的覆盖率是 1
 //   2. 关着：强度是 0 的无人机（走原来的片元着色器）和强度 0.5 的无人机不画溶解时逐字节相同；强度 0.5、画溶解、
 //      正对着相机、颗粒是 0 的立方体也和它们逐字节相同（一个片元也不丢）
 //   3. 斜 60 度的方板：留下来的比例对解析的差不到 2 个百分点；逐像素对
@@ -253,16 +253,19 @@ int main() {
             const double noiseMean = noiseSum / noiseCount;
             CHECK(noiseInRange, "噪声在 [0, 1) 里");
             CHECK(std::abs(noiseMean - 0.5) < 0.02, "噪声的均值是 0.5");
-            const auto edgeAt = [](double deg) { return drone::dissolveEdge(static_cast<float>(std::cos(glm::radians(deg)))); };
-            CHECK(edgeAt(0.0) == 0.0f && edgeAt(41.0) == 0.0f, "入射角 41 度以内轮廓的份额是 0");
-            CHECK(edgeAt(85.0) == 1.0f && edgeAt(90.0) == 1.0f, "入射角 85 度以外轮廓的份额是 1");
+            const auto edgeAt = [](double deg, float topness = 0.0f) {
+                return drone::dissolveEdge(static_cast<float>(std::cos(glm::radians(deg))), topness);
+            };
+            CHECK(edgeAt(0.0) == 0.0f && edgeAt(49.0) == 0.0f, "入射角 50 度以内轮廓的份额是 0");
+            CHECK(edgeAt(88.0) == 1.0f && edgeAt(90.0) == 1.0f, "入射角 87 度以外轮廓的份额是 1");
             bool monotone = true;
-            for (double deg = 41.0; deg < 85.0; deg += 0.5) {
+            for (double deg = 49.0; deg < 88.0; deg += 0.5) {
                 monotone = monotone && edgeAt(deg) <= edgeAt(deg + 0.5);
             }
             CHECK(monotone, "轮廓的份额随入射角单调");
-            CHECK(drone::dissolveCoverage(0.5f, 1.0f, 0.0f, 1.0f) == 1.0f, "机体内部的覆盖率是 1");
-            CHECK(std::abs(drone::dissolveCoverage(0.5f, 0.5f, 0.0f, 1.0f) - (1.0 - 0.5f * edgeAt(60.0))) < 1e-6f,
+            CHECK(std::abs(edgeAt(75.0, 1.0f) - 0.3f * edgeAt(75.0)) < 1e-6f, "朝上的面轮廓的份额乘 0.3");
+            CHECK(drone::dissolveCoverage(0.5f, 1.0f, 0.0f, 1.0f, 1.0f) == 1.0f, "正对着相机、朝上的面覆盖率是 1");
+            CHECK(std::abs(drone::dissolveCoverage(0.5f, 0.5f, 0.0f, 1.0f, 0.0f) - (1.0 - 0.5f * edgeAt(60.0))) < 1e-6f,
                   "斜 60 度、噪声是 1 的地方覆盖率是 1 − 强度 × 份额");
             std::cout << "CPU：哈希的均值 " << mean << "，噪声的均值 " << noiseMean << "；入射角 60 度时轮廓的份额 "
                       << edgeAt(60.0) << '\n';
@@ -434,7 +437,7 @@ int main() {
                     ++total;
                     const float noise = drone::dissolveNoise(glm::vec2(x + 0.5f, y + 0.5f), 5.0f, 5u);
                     const double facing = std::abs(glm::dot(tiltedNormal, glm::normalize(rayAt(x, y))));
-                    const float coverage = drone::dissolveCoverage(0.5f, static_cast<float>(facing), 0.0f, noise);
+                    const float coverage = drone::dissolveCoverage(0.5f, static_cast<float>(facing), 0.0f, noise, 0.0f);
                     analyticSum += coverage;
                     const bool cpuKept = drone::dissolveHash(x, y, 5u) < coverage;
                     const Rgb p = pixelAt(on, x, y);
@@ -452,7 +455,7 @@ int main() {
             }
             const double keptFraction = static_cast<double>(kept) / static_cast<double>(total);
             const double analytic = analyticSum / static_cast<double>(total);
-            const double meanNoise = 1.0 - 0.5 * drone::dissolveEdge(static_cast<float>(std::cos(tilt))) * (0.2 + 0.8 * 0.5);
+            const double meanNoise = 1.0 - 0.5 * drone::dissolveEdge(static_cast<float>(std::cos(tilt)), 0.0f) * (0.2 + 0.8 * 0.5);
             std::cout << "斜 60 度的板：" << total << " 个像素，留下来的 " << kept << "（" << std::fixed << std::setprecision(4)
                       << keptFraction << "），解析的 " << analytic << "，噪声取均值的 " << meanNoise << "；逐像素和 CPU 不同的 "
                       << mismatch << " 个\n";
@@ -488,7 +491,9 @@ int main() {
                     ++total;
                     const float noise = drone::dissolveNoise(glm::vec2(x + 0.5f, y + 0.5f), 5.0f, 9u);
                     const double facing = std::abs(glm::dot(bladeNormal, glm::normalize(rayAt(x, y))));
-                    const float coverage = drone::dissolveCoverage(0.5f, static_cast<float>(facing), 1.0f, noise);
+                    // 桨叶的法线是机体的竖直轴：朝上的面，份额里轮廓的那一部分乘 0.3；细的那一部分不乘
+                    const float topness = static_cast<float>(std::abs(glm::dot(bladeNormal, glm::normalize(glm::dvec3(bladeBody[2])))));
+                    const float coverage = drone::dissolveCoverage(0.5f, static_cast<float>(facing), 1.0f, noise, topness);
                     analyticSum += coverage;
                     const bool cpuKept = drone::dissolveHash(x, y, 9u) < coverage;
                     const bool gpuKept = pixelAt(on, x, y) == ref;
@@ -540,7 +545,7 @@ int main() {
                         continue;
                     }
                     ++total;
-                    const float factor = drone::dissolveGrain(0.5f, 0.5f, 1.0f, 0.0f, x, y, 3u);
+                    const float factor = drone::dissolveGrain(0.5f, 0.5f, 1.0f, 0.0f, x, y, 3u, 1.0f);
                     const Rgb want{ codeOf(1.0 * factor), ref.g, codeOf(1.0 * factor) };
                     const Rgb p = pixelAt(on, x, y);
                     const int d = std::max({ std::abs(p.r - want.r), std::abs(p.g - want.g), std::abs(p.b - want.b) });

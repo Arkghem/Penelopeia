@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -52,14 +53,17 @@ struct alignas(16) MaterialsUniforms {
     MaterialUniforms items[kMaxMaterials];
 };
 
-// push constant：模型的矩阵（64）、材质的序号、不透明度、溶解噪声里“细的部分”的旗子（只有带溶解的那份着色器读）
+// push constant：模型的矩阵（64）、材质的序号、不透明度、溶解噪声里“细的部分”的旗子和机体的竖直轴（只有带溶解的那份
+// 着色器读）。竖直轴按 16 字节对齐（着色器里是 std430 的 vec4）
 struct DronePush {
     glm::mat4 model{ 1.0f };
     uint32_t material = 0;
     float opacity = 1.0f;
     float thin = 0.0f;
+    alignas(16) glm::vec4 up{ 0.0f, 0.0f, 1.0f, 0.0f };
 };
-static_assert(sizeof(DronePush) == 76);
+static_assert(sizeof(DronePush) == 96);
+static_assert(offsetof(DronePush, up) == 80);
 
 // 模型坐标 → 基准，再 → 像素，和 cam::reproject 同一条针孔投影。让 w = z：
 //   NDC 的 x = 2u/宽 − 1，u = fx·x/z + cx，所以 clip 的 x = 2·(fx·x + cx·z)/宽 − z。
@@ -159,6 +163,7 @@ layout(push_constant) uniform Push {
     float opacity;
 #ifdef PENELOPEIA_DISSOLVE
     float thin;     // 细的部分（桨叶、桨盘、模型自己的桨）是 1：整体溶
+    vec4 up;        // 机体的竖直轴（基准的坐标，未归一）：朝上的面不算轮廓
 #endif
 } pc;
 
@@ -189,10 +194,11 @@ float dissolveNoise(vec2 pixel, float cell, uint seed) {
     return 0.65 * dissolveLattice(p, seed) + 0.35 * dissolveLattice(p * 2.7 + vec2(17.3), seed ^ 0x9e3779b9u);
 }
 
-// 轮廓的份额：法线和视线的点积的绝对值是 facing，入射角 41 度以内是 0、84 度以外是 1
-float dissolveEdge(float facing) {
-    float t = clamp((1.0 - facing - 0.25) / 0.65, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
+// 轮廓的份额：法线和视线的点积的绝对值是 facing，入射角 50 度以内是 0、87 度以外是 1。朝上的面（topness 接近 1）从追尾
+// 相机看本来就是掠射的，不算轮廓，份额乘 (1 − 0.7·topness)
+float dissolveEdge(float facing, float topness) {
+    float t = clamp((1.0 - facing - 0.35) / 0.6, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t) * (1.0 - 0.7 * topness);
 }
 #endif
 
@@ -241,7 +247,9 @@ void main() {
     // 溶解噪声（C21）：留下来的概率不到 1 的片元，按像素和上屏的神经帧做哈希决定去留。轮廓附近（法线和视线接近垂直）
     // 和细的部分留下来的少，机体内部是 1。丢掉的片元不写深度，那一像素就是背景。易溶的程度也给颗粒用
     if (frame.dissolve.x > 0.0) {
-        float suscept = min(frame.dissolve.x * (dissolveEdge(abs(dot(N, V))) + pc.thin), 1.0);
+        // 朝上的面不算轮廓：法线和机体竖直轴的点积的正部。模型的坐标里竖直轴不是 z（glTF 是 y 向上），所以由 CPU 给
+        float topness = max(dot(N, normalize(pc.up.xyz)), 0.0);
+        float suscept = min(frame.dissolve.x * (dissolveEdge(abs(dot(N, V)), topness) + pc.thin), 1.0);
         seed = uint(frame.dissolve.y + 0.5);
         float noise = dissolveNoise(gl_FragCoord.xy, frame.dissolve.w, seed);
         if (dissolveHash(uvec2(gl_FragCoord.xy), seed) >= 1.0 - suscept * (0.2 + 0.8 * noise)) {
@@ -427,8 +435,8 @@ float dissolveLattice(glm::vec2 p, uint32_t seed) {
     return glm::mix(glm::mix(a, b, f.x), glm::mix(d, e, f.x), f.y);
 }
 
-float dissolveSuscept(float amount, float facing, float thin) {
-    return std::min(amount * (dissolveEdge(facing) + thin), 1.0f);
+float dissolveSuscept(float amount, float facing, float thin, float topness) {
+    return std::min(amount * (dissolveEdge(facing, topness) + thin), 1.0f);
 }
 
 } // namespace
@@ -438,17 +446,17 @@ float dissolveNoise(glm::vec2 pixel, float cellPx, uint32_t seed) {
     return 0.65f * dissolveLattice(p, seed) + 0.35f * dissolveLattice(p * 2.7f + glm::vec2(17.3f), seed ^ 0x9e3779b9u);
 }
 
-float dissolveEdge(float facing) {
-    const float t = std::clamp((1.0f - facing - 0.25f) / 0.65f, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+float dissolveEdge(float facing, float topness) {
+    const float t = std::clamp((1.0f - facing - 0.35f) / 0.6f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t) * (1.0f - 0.7f * topness);
 }
 
-float dissolveCoverage(float amount, float facing, float thin, float noise) {
-    return 1.0f - dissolveSuscept(amount, facing, thin) * (0.2f + 0.8f * noise);
+float dissolveCoverage(float amount, float facing, float thin, float noise, float topness) {
+    return 1.0f - dissolveSuscept(amount, facing, thin, topness) * (0.2f + 0.8f * noise);
 }
 
-float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed) {
-    const float scale = grain * (0.35f + 0.65f * dissolveSuscept(amount, facing, thin) / amount);
+float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed, float topness) {
+    const float scale = grain * (0.35f + 0.65f * dissolveSuscept(amount, facing, thin, topness) / amount);
     return 1.0f + scale * (dissolveHash(x + 7u, y + 7u, seed ^ 0x85ebca6bu) - 0.5f);
 }
 
@@ -1062,6 +1070,8 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
         const glm::mat4 spin(glm::rotate(glm::dmat4(1.0), m_propAngle[static_cast<size_t>(pivot.motor)], pivot.axis));
         return body * item.pivotBase * spin * item.pivotLocal;
     };
+    // 机体的竖直轴（机体系 z 向上）在基准里的方向：溶解噪声拿它分出朝上的面
+    const glm::vec4 up(body[2]);
     const auto draw = [&](const DrawItem& item, const glm::mat4& matrix) {
         const Material& material = m_materials[item.material];
         O5MPipeline& pipeline = *pipelines[variantOf(material)];
@@ -1070,7 +1080,7 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
         pipeline.bindDescriptorSets(cmd, 0, sets);
         cmd.bindVertexBuffers(0, item.vertices, vk::DeviceSize(0));
         cmd.bindIndexBuffer(item.indices, 0, vk::IndexType::eUint32);
-        pipeline.pushConstant(cmd, stages, DronePush{ matrix, item.material, item.opacity, item.thin });
+        pipeline.pushConstant(cmd, stages, DronePush{ matrix, item.material, item.opacity, item.thin, up });
         cmd.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
     };
 
@@ -1115,7 +1125,7 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
                                    glm::scale(glm::dmat4(1.0), glm::dvec3(radius)));
             disc.material = m_discMaterial;
             disc.opacity = alpha;
-            disc.thin = 0.6f;                              // 溶解噪声：桨盘也是细的，但它本来是半透明的，少溶一点
+            disc.thin = 0.3f;                              // 溶解噪声：桨盘也是细的，但它本来是半透明的，少溶一点
             draw(disc, body * disc.model);
         };
         if (m_props) {

@@ -79,12 +79,13 @@ struct Dissolve {
 // 给测试对拍（penelopeia_dissolve_test）和算解析的覆盖率。
 float dissolveHash(uint32_t x, uint32_t y, uint32_t seed);          // [0, 1)，整数哈希
 float dissolveNoise(glm::vec2 pixel, float cellPx, uint32_t seed);   // 两个尺度的值噪声，[0, 1)，均值 0.5；pixel 是片元的中心
-// 轮廓的份额：facing 是法线和视线点积的绝对值，正对着相机是 1。入射角 41 度以内是 0，84 度以外是 1，中间平滑
-float dissolveEdge(float facing);
-// 留下来的概率。thin 是 1 表示细的部分。机体内部（facing 接近 1、不是细的）是 1
-float dissolveCoverage(float amount, float facing, float thin, float noise);
-// 颗粒乘在亮度上的系数；机体内部也有（幅度的 0.35），易溶的地方更重
-float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed);
+// 轮廓的份额：facing 是法线和视线点积的绝对值，正对着相机是 1。入射角 50 度以内是 0、87 度以外是 1，中间平滑。
+// topness 是法线和机体竖直轴点积的正部（朝上的面是 1）：朝上的面从追尾相机看本来就是掠射的，不算轮廓，份额乘 (1 − 0.7·topness)
+float dissolveEdge(float facing, float topness);
+// 留下来的概率。thin 是 1 表示细的部分，topness 同上。正对着相机、不是细的面是 1
+float dissolveCoverage(float amount, float facing, float thin, float noise, float topness);
+// 颗粒乘在亮度上的系数；正对着相机的面也有（幅度的 0.35），易溶的地方更重
+float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed, float topness);
 
 // 模型自己的桨：枢轴的认法是几何的（Drone.cpp 的 findPropPivot），不认具体的名字
 // 某个网格部件从它自己的节点往上找，第一个“名字里带 prop 或 rotor、而且这个部件的包围球以它的原点为毂（球心离原点
