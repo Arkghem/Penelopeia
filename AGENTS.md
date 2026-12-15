@@ -33,7 +33,9 @@
 
 - 引擎补丁 `rollout_stream` 和 R1（12 月 12 日，本人说“那就4分试试”，并指定用旧的单卡实例）：本项目唯一一处改引擎源码，在 `bridge/engine_patches/rollout_stream.patch`，`LINGBOT_ROLLOUT_STREAM=1` 打开，默认关。打开时 `generate()` 按 chunk 分配，一轮可以开到位置编码表的上限（1024 个隐帧，4093 帧，4 分 16 秒）。实测：256 个 chunk、4093 帧，没有报错；写帧时整张卡的显存在第 1 到 254 个 chunk 上全是 19719 MB，PyTorch 的分配峰值 14999 MB；每个 chunk 的生成时间 0.60 到 0.65 秒。原样的引擎在 4093 帧时第一个 chunk 之前就爆显存。真编码器上锚取 31 个隐帧时交给模型的条件和原版逐位相同。直走 4 分钟：画质不塌，但构图冻住（从树下走过去，第 64 秒起同一棵树又回到原位）、饱和度上升、有成块的彩色条纹闪现。数据在 `data/metrics/2026-12-12_R1_rollout_length/RESULTS.md`，清单在 `docs/sessions/R1-一轮的长度.md`。没有量的两件都排在 G3：转向时 4 分钟的表现，补丁开着加桥接的组合（R1 走的是录制脚本）。
 - G1（12 月 7 日）和 A4（12 月 8 日）已完成：基线数据在 `data/metrics/2026-12-07_G1/RESULTS.md`，渲染器骨架实测数据在 `data/metrics/2026-12-08_A4/RESULTS.md`。G1 清单在 `docs/sessions/G1-云端基线.md`。引擎和权重在容器盘上：关机不清空（12 月 11 日实测，关了三天重开，环境、权重和 `~/g1` 都在，不用重装；停机期间磁盘多半照旧计费），释放才清空。清空了就重装，按 G1 清单第 3 步，约 50 分钟。
-- 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。桥接还没有暂停和按缓冲深度节流（B1）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
+- **B1 桥接 v1：暂停和按缓冲深度节流（12 月 15 日夜到 16 日凌晨，提交 `cc2684e`、`64f46de`；清单 `docs/sessions/B1-桥接v1.md`）。** 规则只有一份 `protocol/backpressure.py`，真桥接（在引擎的生成线程上阻塞，接 `LiveSource.throttle`）和假桥接共用：每个 chunk 开始以前看最近一条 CONTROL，带暂停旗子就等旗子落下，缓冲深度比“目标深度加余量（4 帧）”深就等落回来，2 秒没有 CONTROL 就不挡。协议的 CONTROL 第 26 字节从保留改成 `buffer_target`。桥接默认开着，`--no-throttle` 回到 v0，`--throttle-margin`、`--throttle-stale-s`，每一段等待记进 `throttle.jsonl`。客户端：节拍器暂停时停表、解除后从停下的那一帧接着放，缓冲里已有的帧不算积压；过载余量从 10 帧提到 20 帧；`--script-pause 起:止[,起:止]` 给测量用。测试：`mock/test_backpressure.py` 10 条、`penelopeia_pacer_test` 541 项、`test_bridge.py` 加 3 条、`mock/test_throttle_play.py` 4 条。**真模型（单卡的 pod，`data/metrics/2026-12-15_B1_throttle/RESULTS.md`，`check_numbers.py` MISSING: 0）**：按空格 20 秒，节流开着时画面在同一帧上停 20.07 秒、桥接一段 20.26 秒的等待、暂停里引擎起的 chunk 0 个（只在途的一块到了）、解除后放的第一帧正是停以前那一帧的下一张、欠载 0 跳过 0；老桥接的对照在暂停里起了 21 块，解除时跳过 337 帧、客户端一共丢 623 帧。**引擎带着桥接每块 0.96 秒（生成加解码 0.61 到 0.63 秒），只比实时快 4%，补丁开关一样**：“补丁开着每块 0.6 秒、比实时快”是错的（那是录制脚本的数），引擎比实时快很多的情形只有假桥接的端到端覆盖。深度等待在真模型上是常事（20 回对 62 块、34 回对 69 块，每回 0.01 到 0.33 秒），**判据 5 的后一半（不到块数的 5%）按原文不过**，可它没有造成伤害（播放 16.0 帧每秒、欠载 0、跳过 0）；事后改写的判据（等待里和等待后 1 秒内欠载 0、过载丢帧 0，每回不超过 0.35 秒）等本人定。带出来的一件：起步那一段四遍里两遍有一次欠载（重复 14、25 拍，在 1.1 到 1.5 秒，预热以内）：每轮的第一块是 13 帧，节拍器攒到目标 12 帧就起播，下一块 0.64 到 0.96 秒以后才来；这是 B3 的事，还没有修。没有量的：带窗口按空格的手感、目标机器上的（G4）。
+- **B5 按键到像素（12 月 16 日，提交 `3bcc794`、`8879d3a`、`68d69ca`、`bc04e04`、`cf95fc1`；清单 `docs/sessions/B5-按键到像素.md`）。** 渲染器记下发出去的每一条 CONTROL（`client_controls.csv`）和收到的每一条 ACK（`client_acks.csv`），退出时按序号回推两个延迟，填上 `client_session.csv` 从 A4 起留空的四列（`SCHEMA.md` 第 6、7 节）。事件是输入从无到有的那条 CONTROL（前面 0.25 秒没有输入）；按键到神经帧是它到第一个采到它的 chunk（带回显的 ACK 里 `applied_t_client` 不早于它的第一条）里 `onset_idx` 那一帧上屏；按键到重投影帧只对鼠标动了的事件。不改 `seq` 的约定（引擎的采样器记的是按键从无到有的那一条 CONTROL 的序号，每帧加 1 反而更准，`PROTOCOL.md` 的注改了）。测量用 `--script-look-every 秒`。测试 `mock/test_key_latency.py` 4 条（Python 按同一条规则重算的四个分位数和会话的四列逐位相同等）。**真模型（单卡的 pod，`data/metrics/2026-12-16_B5_keys/RESULTS.md`，`check_numbers.py` MISSING: 0）**：步行的相机点按 W 加每 2.5 秒转 10 度，两遍各 60 秒、60 帧/秒，事件各 36 个。**按键到神经帧上屏 p50 2032.8 毫秒、p95 2583.6（68 个事件）；按键到重投影的拍 p50 0.057 毫秒、p95 0.789（34 个），就是读到按键的那一拍**（从渲染器读到按键的那一拍算起，物理按下到被读到最多再晚一拍，显示器的延迟不在数里）。七段的中位数：等采样 0.48 秒、生成 0.63 到 0.64 秒、编码 4 毫秒、网络 45 到 46 毫秒、缓冲 0.59 秒、显示 0.1 毫秒；路线图里估计的 2 秒没有算等采样。五条判据都过。第一遍（00:56）测量工具有错（`--script-look-every` 在相机被重开一轮归零以后多转 80 到 160 度），修好重量的第二遍作数，第一遍的汇总留在 `attempt1/`。没有量的：飞行时的延迟（事件是推杆的那一拍，多一段机体响应）、带窗口的手感、目标机器上的（G4）。
+- 桥接 v0（A5，12 月 9 日写，12 月 11 日在 G2 上对真模型验证过）：真模型的帧经桥接和 SSH 隧道到渲染器，可见窗口 59.98 帧/秒、62.6 秒里欠载 0；每 chunk 0.982 秒，桥接没有拖慢引擎；隧道吞吐 3.93 MB/s，桥接每秒只发 0.82 MB。数据在 `data/metrics/2026-12-11_G2/RESULTS.md`，清单在 `docs/sessions/G2-桥接v0.md`。暂停和按缓冲深度节流 12 月 15 日起有了（B1，见上面）；真模型的桥接收不到 SIGUSR1，按键来源要在起桥接时用 `--keys script` 或 `--keys client` 定。
 - B2 客户端相机和位姿链路（12 月 9 日）在 Mac 上通了：渲染器算相机、发位姿，两个桥接透传，ACK 回显。数据在 `data/metrics/2026-12-09_B2_camera/RESULTS.md`。渲染器的 `--poses` 默认关，G2 走的还是只发按键的老路，重排过。真模型下位姿注入没有验证过，转向的方向也没法在 Mac 上验证，都排在 G3（12 月 15 日）。
 - A9 GPU 时间戳（12 月 9 日做完，12 月 10 日在机器空着时重跑，功能正常）：每拍在命令缓冲里打标记，GPU 的时间进 `client_frames.csv`、`client_session.csv`、HUD 和退出汇总。只有 MoltenVK 支持时间戳查询，KosmicKrisp 上这几列留空。打点自己让 GPU 多花十几到四十微秒（测不准）、CPU 多 5 到 10 微秒。数据在 `data/metrics/2026-12-09_A9_gpu_timestamps/RESULTS.md`，逐次汇总用同目录的 `analyze.py`。
 - B4 重投影（12 月 10 日做，12 月 11 日实测，先只做旋转）在 Mac 上对着假桥接的回放通了：开着 `--poses` 时默认做，每拍按“上屏的这一帧的相机到玩家此刻相机的旋转”把画面重新采样。数学和引擎自己的规划器、射线公式对拍过；GPU 的结果和解析期望逐像素比过（`penelopeia_warp_test`）；真帧的截图和解析参照对得上。稳态下转向的第一拍画面就跟上；转 10 度要盖 1.65 秒，这段时间由云端决定；连上以后的第一个 chunk 没有位姿回显，不能重投影。数据在 `data/metrics/2026-12-10_B4_reproject/RESULTS.md`，一键的实测脚本是同目录的 `run.sh`（约 4 分钟，机器要空着）。真模型按注入的位姿出图，G3 验过了。钳制的上限 12 月 14 日起默认 10 度（C16）。内参不再固定取自上游 `examples/03`：12 月 14 日起桥接在 HELLO 里带来场景自己的（见上面）。平移的重投影、转出画面那一侧的补全没有做。
@@ -52,7 +54,7 @@
 在仓库根目录执行。`mock/`、`bridge/`、`protocol/` 的 Python 只用标准库，不需要装任何东西；`train/` 另外要 torch、numpy、Pillow、OpenCV、scipy，本机的 Python 3.12 和 pod 上引擎的 venv 里都有。
 
 ```bash
-python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线、逐拍留图、场景内参、飞行、无人机、光照、后处理、动态模糊、溶解噪声和模型文件的测试，86 条，机器被占着时约 120 秒；其中逐拍留图的三条（test_dump_beats.py）和飞行的十六条（test_flight_play.py）要显卡和构建好的渲染器（后者飞 14 秒、9.5 秒、两遍 2 秒和十来次一两秒的，约 80 秒），其余 70 条不用 GPU。机器被占着时 test_dump_beats.test_dump 会不过（它要相邻两拍是同一个神经帧，20 帧/秒时没有）
+python3 -m unittest discover -s mock -v          # 协议、假桥接、桥接、相机对拍、引擎补丁、录制路线、逐拍留图、场景内参、飞行、无人机、光照、后处理、动态模糊、溶解噪声、模型文件、背压和按键到像素的测试，107 条，机器空着时约 210 秒；其中逐拍留图的三条（test_dump_beats.py）、飞行的十六条（test_flight_play.py）、背压的四条（test_throttle_play.py）和按键到像素的四条（test_key_latency.py）要显卡和构建好的渲染器（飞行飞 14 秒、9.5 秒、两遍 2 秒和十来次一两秒的，约 80 秒），其余 80 条不用 GPU。机器被占着时 test_dump_beats.test_dump 会不过（它要相邻两拍是同一个神经帧，20 帧/秒时没有）
 python3 mock/mock_bridge.py --port 9000 -v        # 假桥接：832x464 测试卡，16 fps
 python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
 python3 mock/mock_bridge.py --replay data/recordings/<名字> --replay-timing recorded
@@ -111,7 +113,7 @@ bash bridge/scene_bridge.sh <场景> [JPEG 质量]        # 换场景重起桥�
 /opt/homebrew/bin/cmake --build renderer/build
 /opt/homebrew/bin/cmake -S renderer -B renderer/build -UPython3_EXECUTABLE     # 换了 Python 或者 PATH 变了：清掉缓存里选的解释器，让它重挑（见下面“ctest 和 Python”）
 PKG_CONFIG_PATH=/opt/homebrew/opt/libjpeg-turbo/lib/pkgconfig /opt/homebrew/bin/cmake -S renderer -B /tmp/pj_pkgconfig -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE   # 单独试 libjpeg-turbo 走 pkg-config 的那条路（Linux 的包没有 CMake 配置时用的就是它）；配完编一个目标就够，比如 --target penelopeia_decoder_test
-/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 18 个测试：wire_cpp、net_cpp、camera_cpp、pacer、camera、flight（飞行动力学内核，约 2 秒）、lighting（从画面解算光照，82 项，不用 GPU，约 1 秒）、framebuffer、decoder、gpu_timer、warp、beatdump、dump_beats（逐拍留图端到端，约 13 秒）、flight_play（飞行、无人机、后处理和动态模糊端到端，约 62 秒）、drone（无人机的管线，逐像素，约 1 秒）、post（后处理链，逐像素，约 0.2 秒）、motion（动态模糊的通道，逐像素，约 0.3 秒）、dissolve（溶解噪声，逐像素）
+/opt/homebrew/bin/ctest --test-dir renderer/build --output-on-failure        # 20 个测试：wire_cpp、net_cpp、camera_cpp、pacer、camera、flight（飞行动力学内核，约 2 秒）、lighting（从画面解算光照，82 项，不用 GPU，约 1 秒）、framebuffer、decoder、gpu_timer、warp、beatdump、dump_beats（逐拍留图端到端，约 13 秒）、flight_play（飞行、无人机、后处理和动态模糊端到端，约 62 秒）、drone（无人机的管线，逐像素，约 1 秒）、post（后处理链，逐像素，约 0.2 秒）、motion（动态模糊的通道，逐像素，约 0.3 秒）、dissolve（溶解噪声，逐像素）、throttle_play（背压的端到端，约 45 秒）、key_latency（按键到像素的端到端，约 35 秒）
 renderer/build/penelopeia_gpu_timer_test        # 校准时间戳并量 Composer 的通道，要显卡，带“[量]”的行是数；KosmicKrisp 上自己跳过。开验证层加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_warp_test              # 重投影通道（含画外边缘雾化）的 GPU 逐像素测试，要显卡；开验证层也是加 PENELOPEIA_GPU_TEST_VALIDATE=1
 renderer/build/penelopeia_renderer --host 127.0.0.1 --port 9000 --buffer-ms 500
@@ -170,6 +172,26 @@ renderer/build/penelopeia_pacer_test                     # 节拍器的单元测
 python3 data/metrics/2026-12-14_B3_pacer/check_numbers.py     # 把 B3 的 RESULTS.md 对着两遍回放的 CSV 核一遍，最后一行应是 MISSING: 0
 bash data/metrics/2026-12-14_B3_pacer/run_pacer_diag.sh       # 节拍器的诊断（不是正式的测量，读数不进报告）：测试卡、假桥接每 361 帧重开一轮，跑 52 秒，缓冲的深度按秒看；结果写进同目录的 pacer_depth.txt，约一分钟
 python3 data/metrics/2026-12-14_manual_wall_1/check_numbers.py     # 核对 12 月 14 日人工实连诊断的 RESULTS.md，最后一行应是 MISSING: 0
+```
+
+桥接 v1 的背压（B1）。真桥接和假桥接共用 `protocol/backpressure.py`；桥接默认开着，`--no-throttle` 回到 v0：
+
+```bash
+python3 -m unittest mock/test_backpressure.py -v     # 规则的单元测试，10 条，不用 GPU
+renderer/build/penelopeia_renderer --port 9000 --poses --script-pause 3:5 --duration-s 9 --headless     # 离屏时替玩家按空格（第一个神经帧上屏以后第 3 到 5 秒）
+bash data/metrics/2026-12-15_B1_throttle/run_b1.sh      # 单卡 pod 上四组（节流开关乘补丁开关，各重起桥接），约 13 分钟；机器要空着。试跑用别的目录：bash … /tmp/b1 a_pause
+python3 data/metrics/2026-12-15_B1_throttle/analyze.py     # 每组一段 summary.md（暂停停了多久、解除后接不接得上、桥接等了多少）
+python3 data/metrics/2026-12-15_B1_throttle/check_numbers.py     # 把 RESULTS.md 对着原始记录核一遍（带 --selftest 是自检），最后一行应是 MISSING: 0
+```
+
+按键到像素（B5）。渲染器记下发出去的每一条 CONTROL 和收到的每一条 ACK，退出时按序号回推两个延迟（`SCHEMA.md` 第 6、7 节）：
+
+```bash
+renderer/build/penelopeia_renderer --port 9000 --poses --script-keys --script-look 10 --script-look-every 2.5 --script-look-delay 1.3 --buffer-ms 750 --headless --duration-s 14     # 步行的相机每 2.5 秒点一下 W、再转 10 度（错开半拍），退出时打“按键到像素：”那一行
+python3 -m unittest mock/test_key_latency.py -v     # 端到端：两份 CSV 的列、按序号回推的数和会话的四列对拍（Python 重算），4 条，要显卡，约 35 秒
+bash data/metrics/2026-12-16_B5_keys/run_b5.sh      # 单卡 pod 上两遍（各 60 秒，每遍重起桥接），约 7 分钟；机器要空着。试跑用别的目录：bash … /tmp/b5 a
+python3 data/metrics/2026-12-16_B5_keys/analyze.py     # 每个事件一行（events.csv，含七段）和 summary.md
+python3 data/metrics/2026-12-16_B5_keys/check_numbers.py     # 把 RESULTS.md 对着原始记录核一遍（带 --selftest 是自检），最后一行应是 MISSING: 0
 ```
 
 飞行（C17）。`--fly` 隐含 `--poses`；不开它就是步行的相机：
