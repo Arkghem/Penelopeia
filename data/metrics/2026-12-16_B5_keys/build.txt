@@ -1,0 +1,5 @@
+Wed Dec 16 05:52:56 CST 2026
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=7143523)	100%; discharging; 3:14 remaining present: true
+构建：bc04e04-dirty
+pod：penelopeia-pod

@@ -58,7 +58,8 @@ start_bridge() {
     local name=$1 throttle=$2 patch=$3 frames=$4 seconds=$5
     pod_ssh "mkdir -p \$HOME/b1/$name"
     local cmd
-    cmd=$(mktemp /tmp/penelopeia_b1_XXXXXX.cmd)
+    cmd=$(mktemp -t penelopeia_b1)     # macOS 的 mktemp 带目录的模板不替换 X（12 月 16 日踩到），用 -t
+    CMD=$cmd
     {
         if [ "$patch" = on ]; then
             echo 'export LINGBOT_ROLLOUT_STREAM=1'
@@ -123,7 +124,8 @@ tunnel() {
         sleep 2
     fi
 }
-trap 'kill "${TUNNEL:-}" 2> /dev/null || true' EXIT
+CMD=""
+trap 'kill "${TUNNEL:-}" 2> /dev/null || true; rm -f "${CMD:-}"' EXIT
 
 group() {
     local name=$1 throttle=$2 patch=$3 frames=$4 duration=$5 pause=${6:-}

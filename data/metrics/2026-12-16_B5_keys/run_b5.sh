@@ -34,7 +34,23 @@ mkdir -p "$OUT"
 ssh -o BatchMode=yes -o ConnectTimeout=20 "$POD" 'nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader; uptime' \
     > "$OUT/pod_state.txt" 2>&1 || true
 
-pod_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$POD" "$@"; }
+# pod 的 SSH 偶尔在握手时就被断开（12 月 16 日早上连着试 6 次有 2 次），每条命令和每次拷贝都重试 5 回
+pod_ssh() {
+    local i
+    for i in 1 2 3 4 5; do
+        if ssh -o BatchMode=yes -o ConnectTimeout=20 "$POD" "$@"; then return 0; fi
+        sleep 2
+    done
+    return 1
+}
+pod_scp() {
+    local i
+    for i in 1 2 3 4 5; do
+        if scp -q -o BatchMode=yes -o ConnectTimeout=20 "$@"; then return 0; fi
+        sleep 2
+    done
+    return 1
+}
 
 stop_bridge() {
     pod_ssh 'pkill -TERM -f "[b]ridge.py" && sleep 1; for i in $(seq 1 40); do pgrep -f "[b]ridge.py" > /dev/null || break; sleep 1; done; if pgrep -f "[b]ridge.py" > /dev/null; then echo "桥接 40 秒还没退出" >&2; exit 1; fi' || true
@@ -45,12 +61,13 @@ start_bridge() {
     local name=$1
     pod_ssh "mkdir -p \$HOME/b5/$name"
     local cmd
-    cmd=$(mktemp /tmp/penelopeia_b5_XXXXXX.cmd)
+    cmd=$(mktemp -t penelopeia_b5)     # macOS 的 mktemp 带目录的模板不替换 X（12 月 16 日踩到），用 -t
+    CMD=$cmd
     {
         echo 'unset LINGBOT_ROLLOUT_STREAM'
         echo ". \$HOME/lingbot-world-v2-realtime/.venv/bin/activate && cd \$HOME/Penelopeia && echo \"LINGBOT_ROLLOUT_STREAM=\${LINGBOT_ROLLOUT_STREAM:-unset}\" && python bridge/bridge.py --port 9000 --scene lake --frame_num 361 --keys client --jpeg-quality $QUALITY --out \$HOME/b5/$name --seconds 600"
     } > "$cmd"
-    scp -q "$cmd" "$POD:b5/$name/bridge.cmd"
+    pod_scp "$cmd" "$POD:b5/$name/bridge.cmd"
     rm -f "$cmd"
     pod_ssh "(nohup bash \$HOME/b5/$name/bridge.cmd > \$HOME/b5/$name/bridge.log 2>&1 < /dev/null &); sleep 3; head -n 2 \$HOME/b5/$name/bridge.log"
     printf '等预热'
@@ -91,9 +108,8 @@ collect() {
     stop_bridge
     sleep 2
     mkdir -p "$OUT/runs/$name/bridge"
-    scp -q "$POD:b5/$name/bridge.log" "$POD:b5/$name/bridge_chunks.jsonl" "$POD:b5/$name/summary.json" \
-        "$POD:b5/$name/timing.tsv" "$OUT/runs/$name/bridge/"
-    scp -q "$POD:b5/$name/throttle.jsonl" "$OUT/runs/$name/bridge/" 2>/dev/null || true     # 每一段等待一行
+    pod_scp "$POD:b5/$name/bridge.log" "$POD:b5/$name/bridge_chunks.jsonl" "$POD:b5/$name/summary.json" \
+        "$POD:b5/$name/timing.tsv" "$POD:b5/$name/throttle.jsonl" "$OUT/runs/$name/bridge/"
     grep -a '^BRIDGE ' "$OUT/runs/$name/bridge/bridge.log" | cut -c1-400 || true
     pod_ssh "rm -rf \$HOME/b5/$name"
 }
@@ -107,7 +123,8 @@ tunnel() {
         sleep 2
     fi
 }
-trap 'kill "${TUNNEL:-}" 2> /dev/null || true' EXIT
+CMD=""
+trap 'kill "${TUNNEL:-}" 2> /dev/null || true; rm -f "${CMD:-}"' EXIT
 
 group() {
     local name=$1
