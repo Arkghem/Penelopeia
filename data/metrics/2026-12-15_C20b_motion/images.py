@@ -56,9 +56,13 @@ def main():
         return out.resize((out.width * scale, out.height * scale), Image.LANCZOS) if scale != 1 else out
 
     def frame_row(name, beat):
+        # 拍号对到 client_frames.csv 的行号（beats.csv 里的 t_submit_ns）
         with open(os.path.join(root, "shots", name, "client_frames.csv"), newline="") as f:
             rows = list(csv.DictReader(f))
-        return rows[beat] if beat < len(rows) else rows[-1]
+        with open(os.path.join(root, "shots", name, "beats.csv"), newline="") as f:
+            beats = list(csv.DictReader(f))
+        by_time = {r["t_submit_ns"]: i for i, r in enumerate(rows)}
+        return rows[by_time[b["t_submit_ns"]]] if beats and beats[0]["t_submit_ns"] in by_time else rows[-1]
 
     # ---- 1. 按拍停的第 45 拍（物理按拍走）：悬停时的差对噪声 ----
     names = ("hover_noblur_45", "hover_blur_45", "hover_noblur2_45")

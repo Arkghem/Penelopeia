@@ -62,6 +62,7 @@ beatshot() {
     rm -rf "$OUT/shots/$name/png"
     run "shots/$name" --window 1664x928 --flight-fixed-step --dump-beats "$beat:$beat:$OUT/shots/$name/png" "$@"
     mv "$OUT/shots/$name/png/beat_$(printf '%06d' "$beat").png" "$OUT/images/$name.png"
+    mv "$OUT/shots/$name/png/beats.csv" "$OUT/shots/$name/beats.csv"      # 拍号对 client_frames.csv 的行号要用它
     rm -rf "$OUT/shots/$name/png"
 }
 
@@ -71,6 +72,7 @@ dump() {
     shift 2
     rm -rf "$OUT/dump/$name/png"
     run "dump/$name" --window 1664x928 --flight-fixed-step --dump-beats "$range:$OUT/dump/$name/png" "$@"
+    mv "$OUT/dump/$name/png/beats.csv" "$OUT/dump/$name/beats.csv"        # 拍号对 client_frames.csv 的行号要用它
 }
 
 if has shots || has ab || has big; then

@@ -40,6 +40,16 @@ def frames(root, *parts):
         return list(csv.DictReader(f))
 
 
+def beat_rows(root, *parts):
+    """留图的拍号对到 client_frames.csv 的行号（按 beats.csv 里的 t_submit_ns）：拍号从上屏第一个神经帧的那一拍数起，
+    CSV 却是渲染器启动以后每一拍一行，两者差着启动那一段。"""
+    rows = frames(root, *parts)
+    with open(os.path.join(root, *parts, "beats.csv"), newline="") as f:
+        beats = list(csv.DictReader(f))
+    by_time = {r["t_submit_ns"]: i for i, r in enumerate(rows)}
+    return {int(b["beat"]): by_time[b["t_submit_ns"]] for b in beats if b["t_submit_ns"] in by_time}
+
+
 def load(path):
     with Image.open(path) as im:
         return np.asarray(im.convert("RGB"), dtype=np.int16)
@@ -114,14 +124,16 @@ def main():
     # ---- 留图：每一段三遍（开、关、再关一遍），按拍比 ----
     def section(title, first, last, blur_name, noblur_name, noise_name, out_name, with_yaw):
         rows_out = []
-        all_frames = [frames(root, "dump", n) for n in (blur_name, noblur_name, noise_name)]
+        names = (blur_name, noblur_name, noise_name)
+        all_frames = [frames(root, "dump", n) for n in names]
+        all_rows = [beat_rows(root, "dump", n) for n in names]
         skipped = 0
         for beat in range(first, last + 1):
-            paths = [os.path.join(root, "dump", n, "png", f"beat_{beat:06d}.png") for n in (blur_name, noblur_name, noise_name)]
-            if not all(os.path.exists(p) for p in paths) or any(beat >= len(f) for f in all_frames):
+            paths = [os.path.join(root, "dump", n, "png", f"beat_{beat:06d}.png") for n in names]
+            if not all(os.path.exists(p) for p in paths) or any(beat not in r for r in all_rows):
                 continue
             # 只比三遍放着同一张神经帧的拍：节拍器每拍放哪张两次运行可能差一张，差了就不是同一个画面
-            shown = {(f[beat]["chunk"], f[beat]["idx"], f[beat]["repeated"]) for f in all_frames}
+            shown = {(f[r[beat]]["chunk"], f[r[beat]]["idx"], f[r[beat]]["repeated"]) for f, r in zip(all_frames, all_rows)}
             if len(shown) != 1:
                 skipped += 1
                 continue
@@ -129,9 +141,9 @@ def main():
             effect = compare(plain, blur)
             noise = compare(plain, plain2)
             if with_yaw:
-                row = all_frames[0][beat]
+                row = all_frames[0][all_rows[0][beat]]
                 yaw = float(row["cam_yaw_deg"])
-                rate = (yaw - float(all_frames[0][beat - 1]["cam_yaw_deg"])) * 60.0      # 度每秒（物理按拍走，一拍正好 1/60 秒）
+                rate = (yaw - float(all_frames[0][all_rows[0][beat] - 1]["cam_yaw_deg"])) * 60.0   # 度每秒（一拍正好 1/60 秒）
                 # 180 度的快门是半拍：快门那一段相机转了 rate / 120 度，画面中心的拖影是 fx·tan(它)
                 streak = FX_BIG * math.tan(math.radians(abs(rate) / 120.0))
                 widths = (band_width(plain.mean(axis=2)), band_width(blur.mean(axis=2)))
