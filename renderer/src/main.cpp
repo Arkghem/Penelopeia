@@ -745,7 +745,8 @@ int run(const Args& args) {
         drone = std::make_unique<Drone>(device,
             drone::ModelOptions{ .path = args.dronePath, .sizeMeters = args.droneSize, .yawDeg = args.droneYawDeg,
                                  .upAxis = args.droneUp, .modelProps = !args.noModelProps },
-            props, kFramesInFlight);
+            props, kFramesInFlight, drone::Dissolve{ args.dissolve, static_cast<float>(args.dissolveGrain),
+                                                       static_cast<float>(args.dissolveCell) });
         const drone::ModelInfo& info = drone->info();
         const bool ownProps = !info.pivots.empty() && props.enabled;
         const char* propText = !props.enabled ? "不画也不转（--no-props）"
@@ -788,6 +789,14 @@ int run(const Args& args) {
                args.bloomKnee, args.bloomStrength,
                args.noToneMap ? "，不做色调映射（--no-tonemap）"
                               : "和色调映射（PBR Neutral 的高光压缩，0.76 以下原样）");
+        if (drone) {
+            char dissolveText[160];
+            std::snprintf(dissolveText, sizeof(dissolveText), "开，强度 %.2f、颗粒 %.2f、噪声的格子 %.2g 像素",
+                          args.dissolve, args.dissolveGrain, args.dissolveCell);
+            printf("溶解噪声：%s\n", args.dissolve > 0.0
+                ? (std::string(dissolveText) + "（轮廓和桨叶碎成颗粒，机体内部实心；图案每个神经帧换一次）").c_str()
+                : "关（--dissolve 0）");
+        }
         printf("动态模糊：%s\n", useMotion
             ? (std::string("开，快门 ") + std::to_string(static_cast<int>(args.shutterDeg)) + " 度、每个像素 " +
                std::to_string(args.motionSamples) + " 个采样点、位移的上限 " + std::to_string(static_cast<int>(args.motionMaxPx)) +
@@ -888,6 +897,7 @@ int run(const Args& args) {
                               : (args.noImageLight ? "fixed" : (args.hasSun ? "image+sun" : "image")),
         .post = usePost,
         .motionBlur = useMotion,
+        .dissolve = drone ? args.dissolve : 0.0,
     }, startNs);
 
     LiveTelemetry telemetry;
@@ -976,8 +986,11 @@ int run(const Args& args) {
     // 用的相机（都在上屏那一帧所属那一轮的基准里），机体和“飞行的世界系 → 基准”的变换
     glm::dmat4 sceneCameraInBase, sceneBackgroundCamera, sceneFlightToBase, sceneBodyInFlight;
     bool sceneHasBody = false;
+    // dissolve：这一遍画不画溶解噪声（留图的第二遍不画，C21）；neuralFrame 是这一拍上屏的神经帧的序号，溶解噪声的种子；
+    // drawDrone 是假时只画背景（留图里当背景参照的那一遍），这一拍的位姿照常记下
     const auto composerSceneOf = [&](const cam::PoseView& pose, const std::optional<cam::Warp>& warp,
-                                     size_t frameSlot, const vk::Extent2D& targetExtent) -> const Composer::Scene* {
+                                     size_t frameSlot, const vk::Extent2D& targetExtent, bool dissolve = true,
+                                     uint32_t neuralFrame = 0, bool drawDrone = true) -> const Composer::Scene* {
         sceneHasBody = false;
         if (!sceneTargets || (drone && !flightSim)) {
             return nullptr;
@@ -1012,6 +1025,10 @@ int run(const Args& args) {
         sceneFlightToBase = cameraInBase * glm::inverse(camera.pose());
         sceneBodyInFlight = bodyInFlight;
         sceneHasBody = true;
+        if (!drawDrone) {
+            composerScene.record = nullptr;
+            return &composerScene;
+        }
         // 灯光：从画面解算的（C19；--sun 换掉太阳）在基准的坐标里，是按上屏那一帧的位姿换过来的，所以画面怎么转
         // 它都不动。--no-image-light 是 C18 的占位光，在背景相机的坐标里定，跟着画面转
         drone::Light light = lightEstimate.has_value() ? drone::lightFrom(*lightEstimate)
@@ -1019,10 +1036,10 @@ int run(const Args& args) {
         // 内参按 832×464 给，setFrame 按绘制的区域缩放；intrinsics 已经缩到流的像素上了，不能再缩一次
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
         drone->setFrame(frameSlot, backgroundCamera, sourceIntrinsics, drawRect.extent.width, drawRect.extent.height,
-                        light);
+                        light, neuralFrame);
         composerScene.record = [&drone, body = bodyInBase, metresPerU = args.metersPerU, motors = state.motor,
-                                flightT = flightSim->timeSeconds(), frameSlot](vk::raii::CommandBuffer& cmd) {
-            drone->record(cmd, frameSlot, body, metresPerU, motors, flightT);
+                                flightT = flightSim->timeSeconds(), frameSlot, dissolve](vk::raii::CommandBuffer& cmd) {
+            drone->record(cmd, frameSlot, body, metresPerU, motors, flightT, dissolve);
         };
         return &composerScene;
     };
@@ -1544,7 +1561,8 @@ int run(const Args& args) {
         const bool dumpBeat = beatDump && beatDump->wants(beat);
         const Composer::Readback beatBuffer = dumpBeat ? offscreen->beatReadback(frameSlot) : Composer::Readback{};
         // 先问场景（它记下这一拍的位姿），再问动态模糊（要用上一拍和这一拍的），所以不写在参数里
-        const Composer::Scene* sceneSpec = composerSceneOf(pose, warp, frameSlot, target.extent);
+        const Composer::Scene* sceneSpec = composerSceneOf(pose, warp, frameSlot, target.extent, true,
+                                                          static_cast<uint32_t>(neuralShown));
         const Composer::Motion* motionSpec = composerMotionOf(activeFrameMeta ? activeFrameMeta->chunk : 0, frameSlot, target.extent,
                                                               static_cast<uint32_t>(presented));
         composer.draw(ring, activeSlot, upload, target, overlay,
@@ -1564,14 +1582,39 @@ int run(const Args& args) {
             // 同一拍再画一遍不做动态模糊的：同一张神经帧、同一个物理状态，只差这一个开关。先等这一拍画完、把它的像素
             // 读走（两次提交之间 GPU 一侧没有依赖，这样第二遍开始以前第一遍一定结束了），再用同一个命令缓冲、同一个
             // 读回缓冲画第二遍，等这一槽下一回用时读。不走上传，不量时间，没有叠层（留图本来就要 --no-hud）
-            if (args.dumpAbNoMotionBlur && motionSpec != nullptr) {
-                device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX);
-                beatDump->push(info, offscreen->readBeatPixels(frameSlot));
+            // 溶解噪声（C21）的第二遍（--dump-ab-no-dissolve）同理，只差这一个开关；两个都给时第二遍两样都不做。
+            // 动态模糊的参数不重算（composerMotionOf 记着上一拍的位姿，调两次就乱了），溶解的场景再问一次（没有这种状态）
+            const bool dissolveOn = args.dumpAbNoDissolve && args.dissolve > 0.0 && drone && flightSim && sceneTargets;
+            const bool offMotion = args.dumpAbNoMotionBlur && motionSpec != nullptr;
+            // 不画无人机的那一遍（--dump-ab-no-drone）：同一拍的背景，量无人机占了多少像素、溶解噪声丢掉多少用
+            const bool bgWanted = args.dumpAbNoDrone && drone && flightSim && sceneTargets;
+            // 每一遍画完先等上一遍的 fence、把它的像素连着它的说明交出去，再画下一遍；最后这一遍的像素等这一槽下一回用时读
+            const auto pushPrevious = [&](uint8_t variant) {
+                if (device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
+                    throw std::runtime_error("留图的第二遍等 fence 失败");
+                }
+                BeatDump::Info previous = info;
+                previous.variant = variant;
+                beatDump->push(previous, offscreen->readBeatPixels(frameSlot));
                 device.getDevice().resetFences(*frame.fence);
                 frame.command.reset();
+            };
+            if (offMotion || dissolveOn) {
+                pushPrevious(0);
+                const Composer::Scene* offScene = dissolveOn
+                    ? composerSceneOf(pose, warp, frameSlot, target.extent, false, static_cast<uint32_t>(neuralShown)) : sceneSpec;
                 composer.draw(ring, activeSlot, false, target, Composer::Overlay{}, frame.command, &frame.fence, nullptr, nullptr,
-                              &beatBuffer, nullptr, composerWarpOf(warp, frameSlot), sceneSpec, composerPostOf(frameSlot), nullptr);
-                info.off = true;
+                              &beatBuffer, nullptr, composerWarpOf(warp, frameSlot), offScene, composerPostOf(frameSlot),
+                              offMotion ? nullptr : motionSpec);
+                info.variant = 1;
+            }
+            if (bgWanted) {
+                pushPrevious(info.variant);
+                const Composer::Scene* bgScene = composerSceneOf(pose, warp, frameSlot, target.extent, true,
+                                                                static_cast<uint32_t>(neuralShown), false);
+                composer.draw(ring, activeSlot, false, target, Composer::Overlay{}, frame.command, &frame.fence, nullptr, nullptr,
+                              &beatBuffer, nullptr, composerWarpOf(warp, frameSlot), bgScene, composerPostOf(frameSlot), motionSpec);
+                info.variant = 2;
             }
             beatPending[frameSlot] = info;      // 等这一槽下一回用时读：有第二遍时是它的像素
         }

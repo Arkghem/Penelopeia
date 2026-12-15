@@ -30,6 +30,8 @@ struct Args {
     std::string screenshotPath;      // 非空：离屏跑完把最后一帧存成 PNG（隐含 --headless）
     std::optional<BeatDumpSpec> dumpBeats;   // 非空：逐拍留图（renderer/src/render/BeatDump.h），隐含 --headless
     bool dumpAbNoMotionBlur = false;         // --dump-ab-no-motion-blur：留图的拍再画一遍不做动态模糊的，存成 beat_NNNNNN_off.png
+    bool dumpAbNoDissolve = false;           // --dump-ab-no-dissolve：同上，不做溶解噪声的那一遍
+    bool dumpAbNoDrone = false;              // --dump-ab-no-drone：同上，不画无人机的那一遍，存成 beat_NNNNNN_bg.png（背景的参照）
     double durationSeconds = 0.0;    // 0：一直跑到 Esc（带 --screenshot 时默认 2 秒）
     std::string source = "mock";     // 写进 client_session.csv 的 source：mock 或 engine
     std::string sessionName = "A4";
@@ -94,6 +96,13 @@ struct Args {
     int motionSamples = 8;          // --motion-samples：沿拖影取几个点
     double motionMaxPx = 40.0;      // --motion-max-px：位移的上限（像素）
     bool motionGiven = false;       // 给过 --shutter-deg、--motion-samples、--motion-max-px 中的一个（要后处理开着）
+
+    // 溶解噪声（C21）：无人机的片元按像素和上屏的神经帧做哈希丢弃（轮廓和桨叶留下来的少，机体内部实心），表面乘一层颗粒。
+    // 开着 --drone 时默认开；--dissolve 0 关（走原来的片元着色器，逐字节不变）
+    double dissolve = 0.5;         // --dissolve：强度，0 到 1
+    double dissolveGrain = 0.12;   // --dissolve-grain：颗粒的幅度
+    double dissolveCell = 5.0;     // --dissolve-cell：噪声的格子，目标图的像素
+    bool dissolveExtraGiven = false;   // 给过 --dissolve-grain 或 --dissolve-cell（要配 --drone）
 };
 
 // 不认识的参数、缺值、越界的值都抛 std::runtime_error，说明是哪个参数。

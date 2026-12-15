@@ -26,6 +26,11 @@ flight, and the CSV has to show:
            the physics clock at a given beat after the first neural frame is the same in two runs
   dumpab   --dump-ab-no-motion-blur saves every dumped beat twice in one run, as presented and with the motion blur
            off (beat_NNNNNN_off.png); with nothing moving the two are byte-identical, and the flag needs --dump-beats
+  dissolve with --drone (C21) the dissolve noise is on by default (strength 0.5) and client_session.csv records the
+           strength; --dissolve 0 switches it off; the parameters and the A/B flag are refused without what they need.
+           --dump-ab-no-dissolve saves every dumped beat twice in one run, as presented and with the dissolve off:
+           hovering, the two differ and every changed pixel lies next to the body. --dump-ab-no-drone adds a third
+           image per beat drawn without the body (beat_NNNNNN_bg.png): the background the body sits on
   props    with --drone and no path (C18b) the default model is assets/drone/inspire2.glb at 0.70 m; when the file
            is missing the renderer refuses to start and says how to get it. In a model whose parts hang under a node
            named like a propeller and centred on it (the pivot), those parts turn with the motor the pivot maps to,
@@ -573,14 +578,125 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         out, err = await asyncio.wait_for(proc.communicate(), 10)
         self.assertEqual(proc.returncode, 2, (out + err).decode())
-        self.assertIn("--dump-ab-no-motion-blur 要配 --dump-beats", (out + err).decode())
+        self.assertIn("--dump-ab-no-motion-blur、--dump-ab-no-dissolve、--dump-ab-no-drone 要配 --dump-beats", (out + err).decode())
+
+    async def test_dissolve_columns(self):
+        """溶解噪声（C21）：开着 --drone 时默认开（强度 0.5），client_session.csv 记强度；--dissolve 0 关，走原来的片元着色器；
+        --dissolve-grain、--dissolve-cell 调颗粒和噪声的格子；不画无人机时强度是 0。参数越界、颗粒和格子不配 --drone、留图的
+        第二遍没有溶解可关，都被拒。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "cube_magenta.glb"
+            build_cube_glb(glb)
+            for extra, amount, text in (
+                    ((), "0.50", "溶解噪声：开，强度 0.50、颗粒 0.12、噪声的格子 5 像素"),
+                    (("--dissolve", "0"), "0.00", "溶解噪声：关（--dissolve 0）"),
+                    (("--dissolve", "0.8", "--dissolve-grain", "0.3", "--dissolve-cell", "3"), "0.80",
+                     "溶解噪声：开，强度 0.80、颗粒 0.30、噪声的格子 3 像素")):
+                code, out, files, widths = await self.run_renderer(
+                    "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--until-frame", "4", *extra, cap=30.0)
+                self.assertEqual(code, 0, out)
+                session = files["client_session.csv"][0]
+                self.assertEqual(session["dissolve"], amount)
+                self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2, "每行的列数和表头一样")
+                self.assertIn(text, out)
+            code, out, files, widths = await self.run_renderer("--poses", "--duration-s", "2", cap=20.0)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(files["client_session.csv"][0]["dissolve"], "0.00", "不画无人机时溶解噪声是 0")
+            self.assertNotIn("溶解噪声：", out)
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        for extra, message in ((("--dissolve-grain", "0.2"), "--dissolve-grain、--dissolve-cell 要配 --drone"),
+                               (("--dissolve-cell", "5"), "--dissolve-grain、--dissolve-cell 要配 --drone"),
+                               (("--dump-beats", "1:2:/tmp/penelopeia_never_written", "--dump-ab-no-dissolve"), "--dump-ab-no-dissolve 要溶解噪声开着"),
+                               (("--dump-beats", "1:2:/tmp/penelopeia_never_written", "--dump-ab-no-drone"), "--dump-ab-no-drone 要配 --drone"),
+                               (("--fly", "--drone", "--dump-beats", "1:2:/tmp/penelopeia_never_written", "--dump-ab-no-dissolve",
+                                 "--dissolve", "0"), "--dump-ab-no-dissolve 要溶解噪声开着"),
+                               (("--fly", "--drone", "--dissolve", "1.5"), "要在 0 到 1 之间"),
+                               (("--fly", "--drone", "--dissolve-grain", "-1"), "要在 0 到 1 之间"),
+                               (("--fly", "--drone", "--dissolve-cell", "0"), "要在 1 到 64 之间")):
+            proc = await asyncio.create_subprocess_exec(
+                str(RENDERER), "--poses", *extra, "--host", "127.0.0.1", "--port", "1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, err = await asyncio.wait_for(proc.communicate(), 10)
+            self.assertEqual(proc.returncode, 2, (extra, (out + err).decode()))
+            self.assertIn(message, (out + err).decode())
+
+    async def test_dump_ab_dissolve(self):
+        """--dump-ab-no-dissolve (C21): every dumped beat comes out twice in one run, as presented and once with the dissolve
+        noise off (beat_NNNNNN_off.png), from the same run, the same neural frame and the same physics state. Hovering,
+        the two differ (the top of the cube and the blades are seen at a grazing angle and dissolve), and every changed
+        pixel lies within 150 px of the undissolved cube (the blades reach about 100 px from its centre): the noise touches
+        the body and nothing else."""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb, out = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
+            build_cube_glb(glb)
+            code, log, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "2",
+                "--dump-ab-no-dissolve", "--dump-beats", f"12:14:{out}", cap=20.0)
+            self.assertEqual(code, 0, log)
+            for beat in (12, 13, 14):
+                on, off = out / f"beat_{beat:06d}.png", out / f"beat_{beat:06d}_off.png"
+                self.assertTrue(on.exists() and off.exists(), (log, sorted(q.name for q in out.iterdir())))
+                self.assertNotEqual(on.read_bytes(), off.read_bytes(), "悬停的一拍：开着溶解噪声和关着的两张不同")
+                width, height, rows = png_pixels(off.read_bytes())
+                _, _, rows_on = png_pixels(on.read_bytes())
+                left, right, top, bottom, count = magenta_bbox(rows)
+                self.assertGreater(count, 0, "关着的那张里有立方体")
+                changed = outside = 0
+                for y in range(height):
+                    a, b = rows[y], rows_on[y]
+                    for x in range(width):
+                        if a[4 * x:4 * x + 3] != b[4 * x:4 * x + 3]:
+                            changed += 1
+                            outside += 0 if left - 150 <= x < right + 150 and top - 150 <= y < bottom + 150 else 1
+                self.assertGreater(changed, 0)
+                self.assertEqual(outside, 0, f"第 {beat} 拍：开和关两张的差都在无人机附近（范围外 {outside} 个）")
+            with (out / "beats.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([(r["beat"], r["file"]) for r in rows],
+                             [(str(b), f) for b in (12, 13, 14) for f in (f"beat_{b:06d}.png", f"beat_{b:06d}_off.png")])
+
+    async def test_dump_ab_bg(self):
+        """--dump-ab-no-drone (C21): a third image per dumped beat, beat_NNNNNN_bg.png, drawn in the same beat without the body.
+        It has none of the cube's magenta while the undissolved image does, and it is the background the body sits on: away
+        from the body it equals the undissolved image byte for byte. --dump-ab-no-drone needs --drone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb, out = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
+            build_cube_glb(glb)
+            code, log, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "2",
+                "--dump-ab-no-dissolve", "--dump-ab-no-drone", "--dump-beats", f"12:13:{out}", cap=20.0)
+            self.assertEqual(code, 0, log)
+            for beat in (12, 13):
+                names = [f"beat_{beat:06d}{suffix}.png" for suffix in ("", "_off", "_bg")]
+                for name in names:
+                    self.assertTrue((out / name).exists(), (log, sorted(q.name for q in out.iterdir())))
+                width, height, bg = png_pixels((out / names[2]).read_bytes())
+                _, _, off = png_pixels((out / names[1]).read_bytes())
+                self.assertEqual(magenta_bbox(bg)[4], 0, "不画无人机的那张里没有立方体")
+                left, right, top, bottom, count = magenta_bbox(off)
+                self.assertGreater(count, 0, "不做溶解的那张里有立方体")
+                outside = 0
+                for y in range(height):
+                    if top - 150 <= y < bottom + 150:
+                        continue
+                    for x in range(width):
+                        if not left - 150 <= x < right + 150 and bg[y][4 * x:4 * x + 4] != off[y][4 * x:4 * x + 4]:
+                            outside += 1
+                self.assertEqual(outside, 0, f"第 {beat} 拍：离无人机 150 像素以外，不画无人机的那张和不做溶解的那张逐字节相同")
+            with (out / "beats.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([(r["beat"], r["file"]) for r in rows],
+                             [(str(b), f) for b in (12, 13) for f in (f"beat_{b:06d}.png", f"beat_{b:06d}_off.png", f"beat_{b:06d}_bg.png")])
 
     async def test_drone(self):
         with tempfile.TemporaryDirectory() as tmp:
             glb, shot = Path(tmp) / "cube_magenta.glb", Path(tmp) / "drone.png"
             build_cube_glb(glb)
             code, out, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--until-frame", "4",
+                # --dissolve 0：这一条量的是机体画在哪、是不是实心的一块，溶解噪声（C21）自己有测试
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--dissolve", "0", "--until-frame", "4",
                 "--screenshot", str(shot), cap=30.0)
             self.assertEqual(code, 0, out)
             self.assertIn("无人机：cube_magenta.glb，1 个部件、12 个三角形、1 个材质、0 张贴图；摆到机体上前后 "
@@ -664,7 +780,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             glb, shot = Path(tmp) / "cube_magenta.glb", Path(tmp) / "drone.png"
             build_cube_glb(glb)
             code, out, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--until-frame", "4",
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--dissolve", "0", "--until-frame", "4",
                 "--screenshot", str(shot), cap=30.0, config=mock.Config(width=1664, height=928))
             self.assertEqual(code, 0, out)
             self.assertTrue(shot.exists(), out)
@@ -689,7 +805,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             glb, dump = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
             build_cube_glb(glb)
             code, out, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--script-reset", str(reset_at),
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--dissolve", "0", "--script-reset", str(reset_at),
                 "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "9.5", cap=45.0)
             self.assertEqual(code, 0, out)
             with open(dump / "beats.csv", newline="") as f:

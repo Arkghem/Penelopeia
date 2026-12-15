@@ -42,6 +42,7 @@ public:
         bool windEnabled = false;
         bool post = false;              // 后处理（C20）开着：场景图上做泛光和色调映射
         bool motionBlur = false;        // 动态模糊（C20 的后半）开着
+        double dissolve = 0.0;          // 溶解噪声（C21）的强度；0 是关
         double topSpeedMps = 0.0;         // 按包线定的极速（空速）
         std::string droneModel;           // 无人机的模型（C18），文件名；空：不画无人机
         std::string lightSource;          // 无人机的光照（C19）：image（从画面解算）、image+sun（解算加手动的太阳）、fixed（占位的固定光）；空：不画无人机

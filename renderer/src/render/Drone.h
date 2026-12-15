@@ -18,6 +18,10 @@
 //     世界系里的位姿。
 //   - 颜色是线性的，画进 RGBA16F 的场景图（render/SceneTarget.h）。
 //
+// 溶解噪声（C21）：开着时（drone::Dissolve 的强度大于 0）无人机的片元按像素和上屏的神经帧做哈希丢弃，轮廓附近和细的
+// 部分（桨叶、桨盘、模型自己的桨）留下来的少，机体内部是实的；表面再乘一层颗粒。噪声的种子是上屏的神经帧的序号，
+// 一张神经帧换一次。关着时用原来的片元着色器（kFrag 不带 PENELOPEIA_DISSOLVE 的那一份），逐字节不变；开着时另编一份。
+//
 // 着色的式子在片元着色器（Drone.cpp）和下面的 CPU 版（drone::shade）里各一份，改一处要改另一处；
 // penelopeia_drone_test 拿已知的法线和灯光把两边对拍。
 
@@ -62,6 +66,25 @@ struct Propellers {
     double armDistance = 0.0;     // 米，电机到重心的力臂
     double radius = 0.0;          // 米，桨的半径
 };
+
+// 溶解噪声（C21）：无人机的片元按像素和上屏的神经帧做哈希丢弃，轮廓附近和细的部分覆盖率低，机体内部实心；表面乘一层颗粒。
+// 强度是 0 时走原来的片元着色器，逐字节不变
+struct Dissolve {
+    double amount = 0.0;         // 强度，0 到 1（--dissolve）
+    float grain = 0.12f;         // 颗粒的幅度（--dissolve-grain）：亮度乘上 1 + 颗粒 × (哈希 − 0.5) × 一个 0.35 到 1 的系数
+    float cellPx = 5.0f;         // 噪声的格子，目标图的像素（--dissolve-cell）
+};
+
+// 溶解噪声的 CPU 版，和片元着色器（Drone.cpp 的 kFrag 里 PENELOPEIA_DISSOLVE 那一段）是同一套式子，改一处要改另一处。
+// 给测试对拍（penelopeia_dissolve_test）和算解析的覆盖率。
+float dissolveHash(uint32_t x, uint32_t y, uint32_t seed);          // [0, 1)，整数哈希
+float dissolveNoise(glm::vec2 pixel, float cellPx, uint32_t seed);   // 两个尺度的值噪声，[0, 1)，均值 0.5；pixel 是片元的中心
+// 轮廓的份额：facing 是法线和视线点积的绝对值，正对着相机是 1。入射角 41 度以内是 0，84 度以外是 1，中间平滑
+float dissolveEdge(float facing);
+// 留下来的概率。thin 是 1 表示细的部分。机体内部（facing 接近 1、不是细的）是 1
+float dissolveCoverage(float amount, float facing, float thin, float noise);
+// 颗粒乘在亮度上的系数；机体内部也有（幅度的 0.35），易溶的地方更重
+float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed);
 
 // 模型自己的桨：枢轴的认法是几何的（Drone.cpp 的 findPropPivot），不认具体的名字
 // 某个网格部件从它自己的节点往上找，第一个“名字里带 prop 或 rotor、而且这个部件的包围球以它的原点为毂（球心离原点
@@ -144,8 +167,9 @@ double linearToSrgb(double linear);
 
 class Drone {
 public:
+    // dissolve 是溶解噪声的设置（C21）；强度大于 0 时另编一份片元着色器，record 时选
     Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::Propellers& props,
-          uint32_t frameSlots);
+          uint32_t frameSlots, const drone::Dissolve& dissolve = {});
 
     Drone(const Drone&) = delete;
     Drone& operator=(const Drone&) = delete;
@@ -154,16 +178,17 @@ public:
 
     // 每一拍：把相机和灯光写进这一帧槽的 UBO。cameraC2w 是背景此刻对应的相机（那一轮的基准里，u），
     // intrinsics 按 832x464 给；drawWidth、drawHeight 是绘制区域的大小（目标图的像素）。
-    // 要在录这一帧的命令以前调用，也就是这一槽的 fence 等过以后。
+    // 要在录这一帧的命令以前调用，也就是这一槽的 fence 等过以后。neuralFrame 是这一拍上屏的神经帧的序号，
+    // 溶解噪声拿它当种子（换一张神经帧换一次图案）
     void setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::Intrinsics& intrinsics,
-                  uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light);
+                  uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light, uint32_t neuralFrame = 0);
 
     // 在场景通道的 rendering 里、背景之后调用；视口和裁剪要已经设成绘制矩形（Composer::draw 的 Scene）。
     // bodyToWorld：机体系（x 前、y 左、z 上，米）到那一轮基准的变换，平移是 u；metresPerU 把米换成 u。
     // motors 是四个电机的转速（0 到 1）。flightT 是飞行的物理时钟（秒），桨叶的转角按它积分；
-    // 时钟倒退（重新起飞）时转角归零。
+    // 时钟倒退（重新起飞）时转角归零。dissolve：用带溶解噪声的那一套管线（构造时给了强度大于 0 的 Dissolve 才有）
     void record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dmat4& bodyToWorld,
-                double metresPerU, const std::array<double, 4>& motors, double flightT);
+                double metresPerU, const std::array<double, 4>& motors, double flightT, bool dissolve = false);
 
 private:
     struct Material {
@@ -182,6 +207,7 @@ private:
         glm::mat4 model{ 1.0f };           // 模型的坐标（米）→ 机体
         uint32_t material = 0;
         float opacity = 1.0f;              // 不透明度乘在材质的 alpha 上（桨盘）
+        float thin = 0.0f;                 // 溶解噪声（C21）：1 是细的部分（桨叶、桨盘、模型自己的桨），整体溶
         // 模型自己的桨（pivot 不小于 0）：转着画时矩阵是“枢轴节点的变换 · 绕 axis 的旋转 · pivotLocal”，
         // 也就是枢轴节点转了、它下面的网格跟着走；不转时就是 model
         int32_t pivot = -1;
@@ -203,6 +229,7 @@ private:
     O5MDevice& m_device;
     O5MShaderResource m_vs;
     O5MShaderResource m_fs;
+    O5MShaderResource m_fsDissolve;      // 带溶解噪声的那一份（强度大于 0 时才编）
     O5MDescriptorAllocator m_descriptors;
     DescriptorSetLayoutHandle m_frameLayout = 0;
     DescriptorSetLayoutHandle m_materialsLayout = 0;
@@ -228,6 +255,9 @@ private:
     std::array<vk::raii::ImageView, 3> m_defaultViews{ nullptr, nullptr, nullptr };
 
     std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)> m_pipelines;
+    // 带溶解噪声的那一套（C21），和上面的一一对应；强度是 0 时都是空的
+    std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)> m_dissolvePipelines;
+    drone::Dissolve m_dissolve;
 
     // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角。桨盘是单位半径的一片，record 时缩放
     bool m_props = false;              // 自己生成的桨叶和桨盘都在（C18 的做法）

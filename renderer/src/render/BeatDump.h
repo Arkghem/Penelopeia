@@ -27,7 +27,9 @@ public:
         bool upload = false;          // 这一拍换了神经帧
         double poseDeltaDeg = 0.0;    // 上屏的这一帧的位姿到玩家相机的转角；位姿未知时是 NaN，CSV 里留空
         double warpAppliedDeg = 0.0;  // 这一拍重投影转了多少度；没重投影是 0
-        bool off = false;             // --dump-ab-no-motion-blur：同一拍再画的、不做动态模糊的那一张，文件名带 _off
+        // 0：上屏的那一张；1：同一拍再画的、关掉某个效果的那一张（--dump-ab-no-motion-blur、--dump-ab-no-dissolve），
+        // 文件名带 _off；2：同一拍再画的、不画无人机的那一张（--dump-ab-no-drone，当背景的参照），文件名带 _bg
+        uint8_t variant = 0;
     };
 
     // 目录里已经有留图就抛异常（会盖掉上一遍的）。maxQueued 是手里最多攒几张没写完的：到了上限 push 会等，

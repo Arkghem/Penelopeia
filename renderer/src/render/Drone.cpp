@@ -35,8 +35,10 @@ struct FrameUniforms {
     glm::vec4 env1x{ 0.0f };                  // 环境光的一阶项（C19）：沿 x、y、z 轴的斜率，各是一个颜色；第四个数空着
     glm::vec4 env1y{ 0.0f };
     glm::vec4 env1z{ 0.0f };
+    // 溶解噪声（C21）：强度、上屏的神经帧的序号（噪声的种子）、颗粒的幅度、噪声的格子（像素）。原来的片元着色器不读它
+    glm::vec4 dissolve{ 0.0f };
 };
-static_assert(sizeof(FrameUniforms) == 192);
+static_assert(sizeof(FrameUniforms) == 208);
 
 // 和 o-5M 的 MaterialParamsGLSL 同一个排法（4 个 vec4），std140 的数组里每个元素 64 字节。
 struct alignas(16) MaterialUniforms {
@@ -50,13 +52,14 @@ struct alignas(16) MaterialsUniforms {
     MaterialUniforms items[kMaxMaterials];
 };
 
-// push constant：模型的矩阵（64）、材质的序号、不透明度
+// push constant：模型的矩阵（64）、材质的序号、不透明度、溶解噪声里“细的部分”的旗子（只有带溶解的那份着色器读）
 struct DronePush {
     glm::mat4 model{ 1.0f };
     uint32_t material = 0;
     float opacity = 1.0f;
+    float thin = 0.0f;
 };
-static_assert(sizeof(DronePush) == 72);
+static_assert(sizeof(DronePush) == 76);
 
 // 模型坐标 → 基准，再 → 像素，和 cam::reproject 同一条针孔投影。让 w = z：
 //   NDC 的 x = 2u/宽 − 1，u = fx·x/z + cx，所以 clip 的 x = 2·(fx·x + cx·z)/宽 − z。
@@ -131,6 +134,9 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform Frame {
     vec4 r0; vec4 r1; vec4 r2; vec4 k; vec4 view; vec4 cameraPos; vec4 toSun; vec4 sun; vec4 ambient;
     vec4 env1x; vec4 env1y; vec4 env1z;
+#ifdef PENELOPEIA_DISSOLVE
+    vec4 dissolve;  // x 强度、y 上屏的神经帧的序号、z 颗粒的幅度、w 噪声的格子（像素）
+#endif
 } frame;
 
 struct MaterialParams {
@@ -151,9 +157,44 @@ layout(push_constant) uniform Push {
     mat4 model;
     uint material;
     float opacity;
+#ifdef PENELOPEIA_DISSOLVE
+    float thin;     // 细的部分（桨叶、桨盘、模型自己的桨）是 1：整体溶
+#endif
 } pc;
 
 const float PI = 3.14159265;
+
+#ifdef PENELOPEIA_DISSOLVE
+// 溶解噪声（C21）。CPU 版是 drone::dissolveHash、dissolveNoise、dissolveEdge、dissolveCoverage、dissolveGrain，改一处要改另一处。
+float dissolveHash(uvec2 p, uint seed) {
+    uint h = p.x * 1973u + p.y * 9277u + seed * 26699u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h ^= h >> 16u;
+    return float(h & 0xFFFFFFu) / 16777216.0;
+}
+
+float dissolveLattice(vec2 p, uint seed) {
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    ivec2 c = ivec2(floor(p));
+    float a = dissolveHash(uvec2(c), seed);
+    float b = dissolveHash(uvec2(c + ivec2(1, 0)), seed);
+    float d = dissolveHash(uvec2(c + ivec2(0, 1)), seed);
+    float e = dissolveHash(uvec2(c + ivec2(1, 1)), seed);
+    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+
+float dissolveNoise(vec2 pixel, float cell, uint seed) {
+    vec2 p = pixel / cell;
+    return 0.65 * dissolveLattice(p, seed) + 0.35 * dissolveLattice(p * 2.7 + vec2(17.3), seed ^ 0x9e3779b9u);
+}
+
+// 轮廓的份额：法线和视线的点积的绝对值是 facing，入射角 41 度以内是 0、84 度以外是 1
+float dissolveEdge(float facing) {
+    float t = clamp((1.0 - facing - 0.25) / 0.65, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+#endif
 
 float Chi(float param) {
     return param > 0.0 ? 1.0 : 0.0;
@@ -194,6 +235,21 @@ void main() {
     if (mod(flags, 2.0) > 0.5 && dot(N, V) < 0.0) {
         N = -N;
     }
+    uint seed = 0u;
+    float grainScale = 0.0;
+#ifdef PENELOPEIA_DISSOLVE
+    // 溶解噪声（C21）：留下来的概率不到 1 的片元，按像素和上屏的神经帧做哈希决定去留。轮廓附近（法线和视线接近垂直）
+    // 和细的部分留下来的少，机体内部是 1。丢掉的片元不写深度，那一像素就是背景。易溶的程度也给颗粒用
+    if (frame.dissolve.x > 0.0) {
+        float suscept = min(frame.dissolve.x * (dissolveEdge(abs(dot(N, V))) + pc.thin), 1.0);
+        seed = uint(frame.dissolve.y + 0.5);
+        float noise = dissolveNoise(gl_FragCoord.xy, frame.dissolve.w, seed);
+        if (dissolveHash(uvec2(gl_FragCoord.xy), seed) >= 1.0 - suscept * (0.2 + 0.8 * noise)) {
+            discard;
+        }
+        grainScale = frame.dissolve.z * (0.35 + 0.65 * suscept / frame.dissolve.x);
+    }
+#endif
     // 法线贴图：切线、副切线、法线成一组，副切线的正负号来自 glTF 的 TANGENT.w。没有切线就不用法线贴图
     float sign_b = vBitangentSign;
     if (abs(sign_b) > 0.5 && dot(vTangent, vTangent) > 1e-12) {
@@ -227,7 +283,14 @@ void main() {
     }
     vec3 env = max(frame.ambient.rgb + frame.env1x.xyz * N.x + frame.env1y.xyz * N.y + frame.env1z.xyz * N.z, vec3(0.0));
     vec3 ambient = base.rgb * (1.0 - metallic) * env * ao;
-    outColor = vec4(Lo + ambient + emissive, base.a * pc.opacity);
+    vec3 colour = Lo + ambient + emissive;
+#ifdef PENELOPEIA_DISSOLVE
+    // 颗粒：乘性的，按像素和神经帧做哈希；整个表面都有一点，易溶的地方更重
+    if (grainScale > 0.0) {
+        colour *= 1.0 + grainScale * (dissolveHash(uvec2(gl_FragCoord.xy) + uvec2(7u), seed ^ 0x85ebca6bu) - 0.5);
+    }
+#endif
+    outColor = vec4(colour, base.a * pc.opacity);
 }
 )GLSL";
 
@@ -344,6 +407,51 @@ glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dve
     return lo + surface.albedo * (1.0 - surface.metallic) * env * surface.ao + surface.emissive;
 }
 
+float dissolveHash(uint32_t x, uint32_t y, uint32_t seed) {
+    uint32_t h = x * 1973u + y * 9277u + seed * 26699u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h ^= h >> 16u;
+    return static_cast<float>(h & 0xFFFFFFu) / 16777216.0f;
+}
+
+namespace {
+
+float dissolveLattice(glm::vec2 p, uint32_t seed) {
+    glm::vec2 f = p - glm::floor(p);
+    f = f * f * (glm::vec2(3.0f) - 2.0f * f);
+    const glm::ivec2 c(p);
+    const float a = dissolveHash(static_cast<uint32_t>(c.x), static_cast<uint32_t>(c.y), seed);
+    const float b = dissolveHash(static_cast<uint32_t>(c.x + 1), static_cast<uint32_t>(c.y), seed);
+    const float d = dissolveHash(static_cast<uint32_t>(c.x), static_cast<uint32_t>(c.y + 1), seed);
+    const float e = dissolveHash(static_cast<uint32_t>(c.x + 1), static_cast<uint32_t>(c.y + 1), seed);
+    return glm::mix(glm::mix(a, b, f.x), glm::mix(d, e, f.x), f.y);
+}
+
+float dissolveSuscept(float amount, float facing, float thin) {
+    return std::min(amount * (dissolveEdge(facing) + thin), 1.0f);
+}
+
+} // namespace
+
+float dissolveNoise(glm::vec2 pixel, float cellPx, uint32_t seed) {
+    const glm::vec2 p = pixel / cellPx;
+    return 0.65f * dissolveLattice(p, seed) + 0.35f * dissolveLattice(p * 2.7f + glm::vec2(17.3f), seed ^ 0x9e3779b9u);
+}
+
+float dissolveEdge(float facing) {
+    const float t = std::clamp((1.0f - facing - 0.25f) / 0.65f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float dissolveCoverage(float amount, float facing, float thin, float noise) {
+    return 1.0f - dissolveSuscept(amount, facing, thin) * (0.2f + 0.8f * noise);
+}
+
+float dissolveGrain(float grain, float amount, float facing, float thin, uint32_t x, uint32_t y, uint32_t seed) {
+    const float scale = grain * (0.35f + 0.65f * dissolveSuscept(amount, facing, thin) / amount);
+    return 1.0f + scale * (dissolveHash(x + 7u, y + 7u, seed ^ 0x85ebca6bu) - 0.5f);
+}
+
 Light lightFrom(const light::Estimate& e) {
     Light light;
     const double length = glm::length(e.sunCentroid);
@@ -423,11 +531,13 @@ std::array<double, 4> advancePropAngle(const std::array<double, 4>& angle, const
 } // namespace drone
 
 Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::Propellers& props,
-             uint32_t frameSlots)
+             uint32_t frameSlots, const drone::Dissolve& dissolve)
     : m_device(device),
       m_vs("penelopeia_drone.vert", vk::ShaderStageFlagBits::eVertex, device),
       m_fs("penelopeia_drone.frag", vk::ShaderStageFlagBits::eFragment, device),
-      m_descriptors(device) {
+      m_fsDissolve("penelopeia_drone_dissolve.frag", vk::ShaderStageFlagBits::eFragment, device),
+      m_descriptors(device),
+      m_dissolve(dissolve) {
     if (frameSlots == 0) {
         throw std::invalid_argument("Drone：帧槽数不能是 0");
     }
@@ -438,6 +548,18 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
     m_fs.setData(const_cast<char*>(kFrag), std::strlen(kFrag) + 1);
     m_vs.load();
     m_fs.load();
+    // 带溶解噪声的那一份：同一份源码，在 #version 后面加一行 #define。强度是 0 时不编，走原来的那一份
+    std::string dissolveSource(kFrag);
+    if (m_dissolve.amount > 0.0) {
+        const std::string version = "#version 450\n";
+        const size_t at = dissolveSource.find(version);
+        if (at == std::string::npos) {
+            throw std::runtime_error("无人机：片元着色器的开头不是 #version 450");
+        }
+        dissolveSource.insert(at + version.size(), "#define PENELOPEIA_DISSOLVE 1\n");
+        m_fsDissolve.setData(const_cast<char*>(dissolveSource.c_str()), dissolveSource.size() + 1);
+        m_fsDissolve.load();
+    }
 
     vk::SamplerCreateInfo samplerInfo;
     samplerInfo.setMagFilter(vk::Filter::eLinear)
@@ -495,6 +617,7 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
             item.material = found->second;
             item.pivot = pivot.row;
             item.pivotLocal = glm::mat4(pivot.toPivot);
+            item.thin = pivot.row >= 0 ? 1.0f : 0.0f;      // 溶解噪声：模型自己的桨是细的
             m_model.push_back(item);
             itemRadius.push_back(radiusModel);
             itemBounds.emplace_back(meshMin, meshMax);
@@ -732,6 +855,10 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
                                                      0, sizeof(DronePush)) };
         m_pipelines[v] = std::make_unique<O5MPipeline>(device, spec);
         m_pipelines[v]->createPipeline(m_vs.getShaderModule(), m_fs.getShaderModule());
+        if (m_dissolve.amount > 0.0) {
+            m_dissolvePipelines[v] = std::make_unique<O5MPipeline>(device, spec);
+            m_dissolvePipelines[v]->createPipeline(m_vs.getShaderModule(), m_fsDissolve.getShaderModule());
+        }
     }
 }
 
@@ -872,7 +999,7 @@ void Drone::finalizeMaterials(void) {
 }
 
 void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::Intrinsics& intrinsics,
-                     uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light) {
+                     uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light, uint32_t neuralFrame) {
     // 世界（基准）→ 相机：c2w 的旋转的转置，平移是 −(它乘相机的位置)。着色器里是“每一行点乘世界坐标”：
     // 世界 → 相机的第 i 行，就是 c2w 的旋转的第 i 列（GLM 按列存，[i] 取的是列）
     const glm::dmat3 c2wRotation(cameraC2w);
@@ -893,6 +1020,7 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
     frame.env1x = glm::vec4(light.env1[0], 0.0f);
     frame.env1y = glm::vec4(light.env1[1], 0.0f);
     frame.env1z = glm::vec4(light.env1[2], 0.0f);
+    frame.dissolve = glm::vec4(static_cast<float>(m_dissolve.amount), static_cast<float>(neuralFrame), m_dissolve.grain, m_dissolve.cellPx);
     auto& buffer = m_frameBuffers[frameSlot % m_frameBuffers.size()];
     void* mapped = buffer.second.mapMemory(0, sizeof(FrameUniforms));
     std::memcpy(mapped, &frame, sizeof(FrameUniforms));
@@ -900,10 +1028,13 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
 }
 
 void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dmat4& bodyToWorld,
-                   double metresPerU, const std::array<double, 4>& motors, double flightT) {
+                   double metresPerU, const std::array<double, 4>& motors, double flightT, bool dissolve) {
     if (m_model.empty() && !m_discs) {
         return;
     }
+    // 溶解噪声：构造时没给强度（那一套管线是空的）就还是走原来的
+    const std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)>& pipelines =
+        dissolve && m_dissolve.amount > 0.0 ? m_dissolvePipelines : m_pipelines;
     // 米 → u：模型矩阵的旋转部分乘上比例
     const float scale = static_cast<float>(1.0 / std::max(metresPerU, 1e-6));
     glm::mat4 body(bodyToWorld);
@@ -933,13 +1064,13 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
     };
     const auto draw = [&](const DrawItem& item, const glm::mat4& matrix) {
         const Material& material = m_materials[item.material];
-        O5MPipeline& pipeline = *m_pipelines[variantOf(material)];
+        O5MPipeline& pipeline = *pipelines[variantOf(material)];
         pipeline.bindPipeline(cmd);
         const std::array<vk::DescriptorSet, 3> sets{ frameSet.set, m_materialsSet.set, material.set.set };
         pipeline.bindDescriptorSets(cmd, 0, sets);
         cmd.bindVertexBuffers(0, item.vertices, vk::DeviceSize(0));
         cmd.bindIndexBuffer(item.indices, 0, vk::IndexType::eUint32);
-        pipeline.pushConstant(cmd, stages, DronePush{ matrix, item.material, item.opacity });
+        pipeline.pushConstant(cmd, stages, DronePush{ matrix, item.material, item.opacity, item.thin });
         cmd.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
     };
 
@@ -959,6 +1090,7 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
             blade.firstIndex = m_bladeFirst;
             blade.indexCount = m_bladeIndexCount;
             blade.material = m_bladeMaterial;
+            blade.thin = 1.0f;                              // 溶解噪声：桨叶是细的
             draw(blade, body * glm::mat4(rotor));
         }
     }
@@ -983,6 +1115,7 @@ void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dm
                                    glm::scale(glm::dmat4(1.0), glm::dvec3(radius)));
             disc.material = m_discMaterial;
             disc.opacity = alpha;
+            disc.thin = 0.6f;                              // 溶解噪声：桨盘也是细的，但它本来是半透明的，少溶一点
             draw(disc, body * disc.model);
         };
         if (m_props) {

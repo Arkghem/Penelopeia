@@ -15,7 +15,9 @@ namespace {
 
 std::string fileName(const BeatDump::Info& info) {
     char buf[64];
-    std::snprintf(buf, sizeof(buf), info.off ? "beat_%06lld_off.png" : "beat_%06lld.png", static_cast<long long>(info.beat));
+    static const char* const kSuffix[3] = { "", "_off", "_bg" };
+    std::snprintf(buf, sizeof(buf), "beat_%06lld%s.png", static_cast<long long>(info.beat),
+                  kSuffix[info.variant < 3 ? info.variant : 0]);
     return buf;
 }
 
@@ -128,9 +130,9 @@ void BeatDump::finish() {
         throw std::runtime_error("写不出 " + m_dir + "/beats.csv");
     }
     csv << "beat,t_submit_ns,chunk,idx,upload,pose_delta_deg,warp_applied_deg,file\n";
-    // 收尾时是按帧槽读的，最后两拍的先后可能倒过来：表里按拍号排，同一拍先是不动开关的那张、再是 _off 的那张
+    // 收尾时是按帧槽读的，最后两拍的先后可能倒过来：表里按拍号排，同一拍按上屏的、_off、_bg 的次序
     std::sort(m_rows.begin(), m_rows.end(), [](const Info& a, const Info& b) {
-        return a.beat != b.beat ? a.beat < b.beat : a.off < b.off;
+        return a.beat != b.beat ? a.beat < b.beat : a.variant < b.variant;
     });
     for (const Info& r : m_rows) {
         csv << r.beat << ',' << r.submitNs << ',' << r.chunk << ',' << r.idx << ',' << (r.upload ? 1 : 0) << ',';

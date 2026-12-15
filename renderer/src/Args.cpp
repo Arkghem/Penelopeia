@@ -32,6 +32,8 @@ const char* kUsage =
     "                      配 --no-hud，存下的才是画面本身。留图的拍不量 GPU 的时间；不带 --duration-s 时留到\n"
     "  --dump-ab-no-motion-blur  留图的每一拍再画一遍不做动态模糊的，存成 beat_NNNNNN_off.png（同一拍、同一张神经帧、\n"
     "                      同一个物理状态，只差这一个开关；两次运行之间每拍放哪张神经帧会差，跨运行比不出这个差）。要配 --dump-beats\n"
+    "  --dump-ab-no-dissolve  同上，第二遍不做溶解噪声（--dissolve 大于 0 时才有这一遍）。两个都给时第二遍两样都不做\n"
+    "  --dump-ab-no-drone  再画一遍不画无人机的，存成 beat_NNNNNN_bg.png（同一拍的背景，量无人机占了多少像素用）。要配 --dump-beats 和 --drone\n"
     "                      第“止”拍就退\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
     "  --until-frame N      上屏到第 N 个神经帧（从 0 数）就退出，默认不设。按时钟退出的 --duration-s 停在哪一帧\n"
@@ -93,6 +95,9 @@ const char* kUsage =
     "  --shutter-deg x     动态模糊的快门角度：180 是两拍之间的一半，0 是关；默认 180\n"
     "  --motion-samples n  沿拖影取几个点，默认 8；--motion-max-px x 位移的上限（像素），默认 40\n"
     "  --no-motion-blur    关掉动态模糊（对照）\n"
+    "  --dissolve x        溶解噪声（C21）的强度，0 到 1，默认 0.5；0 是关。开着 --drone 时默认开：轮廓和桨叶按像素和上屏的\n"
+    "                      神经帧碎成颗粒，机体内部实心，表面带一层颗粒，图案每个神经帧换一次\n"
+    "  --dissolve-grain x  颗粒的幅度，默认 0.12；--dissolve-cell x 噪声的格子（目标图的像素），默认 5\n"
     "  --help               这段说明\n"
     "\n"
     "按键：WASD、QE、方向键、Shift 和鼠标发给云端；H 开关 HUD，空格暂停，R 重开，Esc 退出。\n"
@@ -294,6 +299,10 @@ Args parseArgs(int argc, char** argv) {
             args.flightFixedStep = true;
         } else if (arg == "--dump-ab-no-motion-blur") {
             args.dumpAbNoMotionBlur = true;
+        } else if (arg == "--dump-ab-no-dissolve") {
+            args.dumpAbNoDissolve = true;
+        } else if (arg == "--dump-ab-no-drone") {
+            args.dumpAbNoDrone = true;
         } else if (arg == "--drone" || arg.rfind("--drone=", 0) == 0) {
             // 路径可以不给：不给是默认的模型。下一个参数以 - 开头（或者没有了）就当没给
             if (arg.size() > 8) {                    // "--drone=" 是 8 个字符
@@ -341,6 +350,14 @@ Args parseArgs(int argc, char** argv) {
         } else if (const auto v = valueOf(arg, "motion-max-px", i, argc, argv)) {
             args.motionMaxPx = real(*v, "motion-max-px", 0.0, 1000.0);
             args.motionGiven = true;
+        } else if (const auto v = valueOf(arg, "dissolve", i, argc, argv)) {
+            args.dissolve = real(*v, "dissolve", 0.0, 1.0);
+        } else if (const auto v = valueOf(arg, "dissolve-grain", i, argc, argv)) {
+            args.dissolveGrain = real(*v, "dissolve-grain", 0.0, 1.0);
+            args.dissolveExtraGiven = true;
+        } else if (const auto v = valueOf(arg, "dissolve-cell", i, argc, argv)) {
+            args.dissolveCell = real(*v, "dissolve-cell", 1.0, 64.0);
+            args.dissolveExtraGiven = true;
         } else if (const auto v = valueOf(arg, "bloom-threshold", i, argc, argv)) {
             args.bloomThreshold = real(*v, "bloom-threshold", 0.0, 64.0);
         } else if (const auto v = valueOf(arg, "bloom-knee", i, argc, argv)) {
@@ -394,8 +411,18 @@ Args parseArgs(int argc, char** argv) {
     if (args.flightFixedStep && !args.scriptFlight) {
         throw std::runtime_error(std::string("--flight-fixed-step 要配 --script-flight\n\n") + kUsage);
     }
-    if (args.dumpAbNoMotionBlur && !args.dumpBeats) {
-        throw std::runtime_error(std::string("--dump-ab-no-motion-blur 要配 --dump-beats\n\n") + kUsage);
+    if ((args.dumpAbNoMotionBlur || args.dumpAbNoDissolve || args.dumpAbNoDrone) && !args.dumpBeats) {
+        throw std::runtime_error(std::string("--dump-ab-no-motion-blur、--dump-ab-no-dissolve、--dump-ab-no-drone 要配 --dump-beats\n\n") + kUsage);
+    }
+    if (args.dumpAbNoDrone && args.dronePath.empty()) {
+        throw std::runtime_error(std::string("--dump-ab-no-drone 要配 --drone\n\n") + kUsage);
+    }
+    // 溶解噪声（C21）开着 --drone 时默认开；颗粒和格子要配 --drone；留图的第二遍要有溶解噪声可关
+    if (args.dissolveExtraGiven && args.dronePath.empty()) {
+        throw std::runtime_error(std::string("--dissolve-grain、--dissolve-cell 要配 --drone\n\n") + kUsage);
+    }
+    if (args.dumpAbNoDissolve && (args.dronePath.empty() || args.dissolve <= 0.0)) {
+        throw std::runtime_error(std::string("--dump-ab-no-dissolve 要溶解噪声开着（--drone，--dissolve 大于 0）\n\n") + kUsage);
     }
     if (!args.dronePath.empty() && !args.fly) {
         throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);
