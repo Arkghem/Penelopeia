@@ -58,6 +58,7 @@ def back_trace(run):
     controls, acks, frames, start_ns = run["controls"], run["acks"], run["frames"], run["start_ns"]
     out = []
     last_input = None
+    t_first = int(frames[0]["t_submit_ns"]) if frames else 0     # 第一个上屏的拍
     for c in controls:
         t = int(c["t_client_ns"])
         if not (int(c["held_keys"]) != 0 or float(c["mouse_dx"]) != 0.0 or float(c["mouse_dy"]) != 0.0):
@@ -67,7 +68,8 @@ def back_trace(run):
         if not quiet or start_ns is None or t < start_ns:
             continue
         e = dict.fromkeys(EVENT_COLUMNS, "")
-        e.update(run=run["name"], seq=c["seq"], t_client_ns=c["t_client_ns"], keys=c["keys"], mouse_dx=c["mouse_dx"],
+        e.update(run=run["name"], seq=c["seq"], t_client_ns=c["t_client_ns"], t_client_s=f"{(t - t_first) / 1e9:.3f}",
+                 keys=c["keys"], mouse_dx=c["mouse_dx"],
                  mouse_dy=c["mouse_dy"], window_turn_deg=c["window_turn_deg"], window_move_u=c["window_move_u"])
         seq = int(c["seq"])
         ack = next((a for a in acks if (int(a["applied_t_client_ns"]) >= t if a["applied_t_client_ns"]
