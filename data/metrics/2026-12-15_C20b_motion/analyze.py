@@ -114,24 +114,32 @@ def main():
     # ---- 留图：每一段三遍（开、关、再关一遍），按拍比 ----
     def section(title, first, last, blur_name, noblur_name, noise_name, out_name, with_yaw):
         rows_out = []
-        yaw_prev = None
-        blur_frames = frames(root, "dump", blur_name)
+        all_frames = [frames(root, "dump", n) for n in (blur_name, noblur_name, noise_name)]
+        skipped = 0
         for beat in range(first, last + 1):
             paths = [os.path.join(root, "dump", n, "png", f"beat_{beat:06d}.png") for n in (blur_name, noblur_name, noise_name)]
-            if not all(os.path.exists(p) for p in paths) or beat >= len(blur_frames):
+            if not all(os.path.exists(p) for p in paths) or any(beat >= len(f) for f in all_frames):
+                continue
+            # 只比三遍放着同一张神经帧的拍：节拍器每拍放哪张两次运行可能差一张，差了就不是同一个画面
+            shown = {(f[beat]["chunk"], f[beat]["idx"], f[beat]["upload"]) for f in all_frames}
+            if len(shown) != 1:
+                skipped += 1
                 continue
             blur, plain, plain2 = (load(p) for p in paths)
             effect = compare(plain, blur)
             noise = compare(plain, plain2)
             if with_yaw:
-                yaw = float(blur_frames[beat]["cam_yaw_deg"])
-                rate = "" if yaw_prev is None else (yaw - yaw_prev) * 60.0
-                yaw_prev = yaw
-                streak = FX_BIG * math.tan(math.radians(abs(rate) * 0.5)) if rate != "" else float("nan")
+                row = all_frames[0][beat]
+                yaw = float(row["cam_yaw_deg"])
+                rate = (yaw - float(all_frames[0][beat - 1]["cam_yaw_deg"])) * 60.0      # 度每秒（物理按拍走，一拍正好 1/60 秒）
+                # 180 度的快门是半拍：快门那一段相机转了 rate / 120 度，画面中心的拖影是 fx·tan(它)
+                streak = FX_BIG * math.tan(math.radians(abs(rate) / 120.0))
                 widths = (band_width(plain.mean(axis=2)), band_width(blur.mean(axis=2)))
             else:
                 rate, streak, widths = "", float("nan"), (float("nan"), float("nan"))
             rows_out.append((beat, rate, streak, effect, noise, widths))
+        if skipped:
+            lines.append(f"- 有 {skipped} 拍三遍放的不是同一张神经帧，没有比。")
         with open(os.path.join(root, out_name), "w", encoding="utf-8") as f:
             f.write("拍号 偏航率(度每秒) 解析的拖影(像素) | 开和关：变了的像素 差16以上 平均的差 最大 | 两次都关：变了的像素 "
                     "差16以上 平均的差 最大 | 暗条的边10到90的宽(关,开)\n")

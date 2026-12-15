@@ -57,14 +57,15 @@ def main():
 
     def frame_row(name, beat):
         with open(os.path.join(root, "shots", name, "client_frames.csv"), newline="") as f:
-            return list(csv.DictReader(f))[beat]
+            rows = list(csv.DictReader(f))
+        return rows[beat] if beat < len(rows) else rows[-1]
 
     # ---- 1. 按帧号停的第 12 个神经帧：相机不动、放的是同一张，背景在各次运行之间逐字节相同 ----
     plain = load(os.path.join(img, "hover_noblur_12.png"))
     blur = load(os.path.join(img, "hover_blur_12.png"))
     describe("第 12 个神经帧（按帧号停），开和关的两张", plain, blur, text)
-    a, b = frame_row("hover_noblur_12", 45), frame_row("hover_blur_12", 45)
-    text.append(f"第 12 个神经帧：两次运行停下的那一拍（第 45 行）物理时钟是 {a['flight_t']} 和 {b['flight_t']} 秒，"
+    a, b = frame_row("hover_noblur_12", 10 ** 6), frame_row("hover_blur_12", 10 ** 6)
+    text.append(f"第 12 个神经帧：两次运行停下的那一拍物理时钟是 {a['flight_t']} 和 {b['flight_t']} 秒，"
                 f"机头俯仰 {a['drone_pitch_deg']} 和 {b['drone_pitch_deg']} 度（按墙上的钟走，两次不一样）")
     d = diff_of(plain, blur)
     ys, xs = np.nonzero(d > 16)

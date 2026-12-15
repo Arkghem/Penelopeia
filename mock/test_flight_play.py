@@ -22,6 +22,8 @@ flight, and the CSV has to show:
   motion   with the post chain on (C20 second half) motion blur is on too (--no-motion-blur off, --no-post off,
            --shutter-deg 0 off): a beat where nothing moves is byte-identical with it off; the frames carry
            gpu_motion_ms where the GPU time was read; bad values and values without the effect on are refused
+  clock    --flight-fixed-step (offscreen scripted flight only) advances the physics by exactly one beat per beat:
+           the physics clock at a given beat after the first neural frame is the same in two runs
   props    with --drone and no path (C18b) the default model is assets/drone/inspire2.glb at 0.70 m; when the file
            is missing the renderer refuses to start and says how to get it. In a model whose parts hang under a node
            named like a propeller and centred on it (the pivot), those parts turn with the motor the pivot maps to,
@@ -516,6 +518,32 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             out, err = await asyncio.wait_for(proc.communicate(), 10)
             self.assertEqual(proc.returncode, 2, (out + err).decode())
             self.assertIn(message, (out + err).decode())
+
+    async def test_flight_fixed_step(self):
+        """--flight-fixed-step：离屏的脚本飞行按拍走，每拍正好 1/60 秒。两次运行里第一个神经帧上屏以后第 N 拍的物理时钟
+        相同（不加它时按墙上的钟走，随节拍器的快慢变）；要配 --script-flight。"""
+        clocks = []
+        for _ in range(2):
+            code, out, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--flight-fixed-step", "--no-wind", "--no-hud", "--duration-s", "4", cap=20.0)
+            self.assertEqual(code, 0, out)
+            rows = files["client_frames.csv"]
+            first = next(i for i, r in enumerate(rows) if r["frame_id"])
+            self.assertGreater(len(rows), first + 121, "4 秒里第一个神经帧上屏以后不止 121 拍")
+            clocks.append([float(rows[first + k]["flight_t"]) for k in (30, 60, 120)])
+        self.assertEqual(clocks[0], clocks[1], "两次运行同一拍上的物理时钟相同")
+        self.assertAlmostEqual(clocks[0][0] - clocks[0][1], -0.5, places=6, msg="30 拍正好半秒")
+        self.assertAlmostEqual(clocks[0][1] - clocks[0][2], -1.0, places=6, msg="60 拍正好一秒")
+        self.assertTrue(0.4 < clocks[0][0] < 0.6, clocks[0])
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        proc = await asyncio.create_subprocess_exec(
+            str(RENDERER), "--fly", "--flight-fixed-step", "--host", "127.0.0.1", "--port", "1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), 10)
+        self.assertEqual(proc.returncode, 2, (out + err).decode())
+        self.assertIn("--flight-fixed-step 要配 --script-flight", (out + err).decode())
 
     async def test_drone(self):
         with tempfile.TemporaryDirectory() as tmp:

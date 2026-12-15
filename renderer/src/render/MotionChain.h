@@ -41,6 +41,11 @@
 
 namespace motion {
 
+// 拖影不到半个像素的拍不做模糊，整拍原样拷贝（逐字节不变）：这么小的位移只是在重新采样，看不出拖影，却会让
+// 悬停、巡航时相机的微小晃动把整幅背景都改掉（12 月 15 日的数据里匀速巡航时开和关差了上百万个像素）。转动的门槛
+// 按它换算成度：atan(kMinStreakPx / fx)；机体挪动的门槛是它在机体那么远的距离上对应的长度
+constexpr float kMinStreakPx = 0.5f;
+
 struct Config {
     float shutterDeg = 180.0f;    // 快门的角度：180 是两拍之间的一半；0 是关
     uint32_t samples = 8;         // 沿拖影取几个点

@@ -1046,16 +1046,23 @@ int run(const Args& args) {
         }
         const std::optional<uint32_t> rollout = track.rolloutOf(chunk);
         const double shutter = std::clamp(args.shutterDeg, 0.0, 360.0) / 360.0;
+        // 内参按绘制区域缩放，主点加上绘制矩形左上角的偏移：和 Drone::setFrame 的像素是同一套
+        const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
+        cam::Intrinsics k = cam::scaledTo(sourceIntrinsics, drawRect.extent.width, drawRect.extent.height);
+        k.cx += drawRect.offset.x;
+        k.cy += drawRect.offset.y;
         // 两拍之间是连续的：同一轮、相机的位置没跳（一拍最多走 0.07 u）
         const bool continuous = motionState.has && motionState.rollout == rollout
             && glm::length(glm::dvec3(sceneCameraInBase[3] - motionState.cameraInBase[3])) < 0.2;
-        // 两拍之间的旋转取快门的那一段：R = 现在 · 上一拍的转置 把那时的相机坐标换到现在的；按角度的比例缩
-        const auto exposure = [shutter](const glm::dmat3& now, const glm::dmat3& before, double cutDeg, bool& turned) {
+        // 两拍之间的旋转取快门的那一段：R = 现在 · 上一拍的转置 把那时的相机坐标换到现在的；按角度的比例缩。
+        // 快门那一段的拖影（画面中心）不到 kMinStreakPx 个像素的算没转
+        const double minTurnDeg = glm::degrees(std::atan(static_cast<double>(motion::kMinStreakPx) / k.fx));
+        const auto exposure = [shutter, minTurnDeg](const glm::dmat3& now, const glm::dmat3& before, double cutDeg, bool& turned) {
             const glm::dmat3 total = now * glm::transpose(before);
             const double deg = cam::rotationDeg(total);
             turned = false;
-            if (!(deg > 0.01) || deg >= cutDeg) {
-                return glm::dmat3(1.0);          // 没转（不到 0.01 度），或者跳了一下
+            if (!(deg * shutter >= minTurnDeg) || deg >= cutDeg) {
+                return glm::dmat3(1.0);          // 没转（拖影不到半个像素），或者跳了一下
             }
             const glm::dquat q = glm::normalize(glm::quat_cast(total));
             turned = true;
@@ -1088,10 +1095,11 @@ int run(const Args& args) {
                 bodyOpen[1] = glm::dvec4(glm::dvec3(bodyOpenRotation[1]), 0.0);
                 bodyOpen[2] = glm::dvec4(glm::dvec3(bodyOpenRotation[2]), 0.0);
                 bodyOpen[3] = glm::dvec4(glm::mix(glm::dvec3(sceneBodyInFlight[3]), glm::dvec3(motionState.bodyInFlight[3]), shutter), 1.0);
-                // 机体挪了多少：换到屏幕上不到 0.01 个像素的算没动（悬停时的微小抖动不糊）
+                // 机体挪了多少：换到屏幕上快门那一段不到 kMinStreakPx 个像素的算没动（悬停时的微小抖动不糊）
                 const double distance = std::max(glm::length(glm::dvec3(sceneBackgroundCamera[3] - sceneFlightToBase[3])), 0.1);
                 moved = moved || bodyTurned
-                    || glm::length(glm::dvec3(sceneBodyInFlight[3] - motionState.bodyInFlight[3])) > 0.01 * distance / intrinsics.fx;
+                    || glm::length(glm::dvec3(sceneBodyInFlight[3] - motionState.bodyInFlight[3])) * shutter
+                        > static_cast<double>(motion::kMinStreakPx) * distance / k.fx;
             }
             droneMoving = moved;
         }
@@ -1109,11 +1117,6 @@ int run(const Args& args) {
             uniforms.baseToBodyNow = glm::mat4(glm::inverse(scaled(sceneFlightToBase * sceneBodyInFlight)));
             uniforms.bodyToBaseOpen = glm::mat4(scaled(sceneFlightToBase * bodyOpen));
         }
-        // 内参按绘制区域缩放，主点加上绘制矩形左上角的偏移：和 Drone::setFrame 的像素是同一套
-        const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
-        cam::Intrinsics k = cam::scaledTo(sourceIntrinsics, drawRect.extent.width, drawRect.extent.height);
-        k.cx += drawRect.offset.x;
-        k.cy += drawRect.offset.y;
         if (droneMoving) {
             // 机体中心的位移，给背景的拖影当第一步的猜测（MotionUniforms 的 centre）
             const glm::vec2 centre = motion::centreVelocity(uniforms, k);
