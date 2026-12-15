@@ -13,9 +13,9 @@
 
 namespace {
 
-std::string fileName(int64_t beat) {
+std::string fileName(const BeatDump::Info& info) {
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "beat_%06lld.png", static_cast<long long>(beat));
+    std::snprintf(buf, sizeof(buf), info.off ? "beat_%06lld_off.png" : "beat_%06lld.png", static_cast<long long>(info.beat));
     return buf;
 }
 
@@ -87,7 +87,7 @@ void BeatDump::run() {
         m_hasRoom.notify_one();
 
         const auto begin = std::chrono::steady_clock::now();
-        const std::string name = fileName(item.first.beat);
+        const std::string name = fileName(item.first);
         const size_t bytes = static_cast<size_t>(m_width) * m_height * 4;
         bool ok = item.second.size() == bytes;
         if (ok) {
@@ -128,8 +128,10 @@ void BeatDump::finish() {
         throw std::runtime_error("写不出 " + m_dir + "/beats.csv");
     }
     csv << "beat,t_submit_ns,chunk,idx,upload,pose_delta_deg,warp_applied_deg,file\n";
-    // 收尾时是按帧槽读的，最后两拍的先后可能倒过来：表里按拍号排
-    std::sort(m_rows.begin(), m_rows.end(), [](const Info& a, const Info& b) { return a.beat < b.beat; });
+    // 收尾时是按帧槽读的，最后两拍的先后可能倒过来：表里按拍号排，同一拍先是不动开关的那张、再是 _off 的那张
+    std::sort(m_rows.begin(), m_rows.end(), [](const Info& a, const Info& b) {
+        return a.beat != b.beat ? a.beat < b.beat : a.off < b.off;
+    });
     for (const Info& r : m_rows) {
         csv << r.beat << ',' << r.submitNs << ',' << r.chunk << ',' << r.idx << ',' << (r.upload ? 1 : 0) << ',';
         if (std::isnan(r.poseDeltaDeg)) {
@@ -137,7 +139,7 @@ void BeatDump::finish() {
         } else {
             csv << r.poseDeltaDeg << ',';
         }
-        csv << r.warpAppliedDeg << ',' << fileName(r.beat) << '\n';
+        csv << r.warpAppliedDeg << ',' << fileName(r) << '\n';
     }
     csv.close();
     if (!csv) {

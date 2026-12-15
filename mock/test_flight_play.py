@@ -24,6 +24,8 @@ flight, and the CSV has to show:
            gpu_motion_ms where the GPU time was read; bad values and values without the effect on are refused
   clock    --flight-fixed-step (offscreen scripted flight only) advances the physics by exactly one beat per beat:
            the physics clock at a given beat after the first neural frame is the same in two runs
+  dumpab   --dump-ab-no-motion-blur saves every dumped beat twice in one run, as presented and with the motion blur
+           off (beat_NNNNNN_off.png); with nothing moving the two are byte-identical, and the flag needs --dump-beats
   props    with --drone and no path (C18b) the default model is assets/drone/inspire2.glb at 0.70 m; when the file
            is missing the renderer refuses to start and says how to get it. In a model whose parts hang under a node
            named like a propeller and centred on it (the pivot), those parts turn with the motor the pivot maps to,
@@ -544,6 +546,33 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         out, err = await asyncio.wait_for(proc.communicate(), 10)
         self.assertEqual(proc.returncode, 2, (out + err).decode())
         self.assertIn("--flight-fixed-step 要配 --script-flight", (out + err).decode())
+
+    async def test_dump_ab(self):
+        """--dump-ab-no-motion-blur (C20 second half): every dumped beat comes out twice, once as presented and once with the
+        motion blur switched off (beat_NNNNNN_off.png), from the same run, the same neural frame and the same physics state.
+        With the camera and the drone still the two files are byte-identical. Without --dump-beats the flag is refused."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "beats"
+            code, log, files, widths = await self.run_renderer(
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--duration-s", "2", "--dump-ab-no-motion-blur",
+                "--dump-beats", f"12:14:{out}", cap=20.0)
+            self.assertEqual(code, 0, log)
+            for beat in (12, 13, 14):
+                on, off = out / f"beat_{beat:06d}.png", out / f"beat_{beat:06d}_off.png"
+                self.assertTrue(on.exists() and off.exists(), (log, sorted(p.name for p in out.iterdir())))
+                self.assertEqual(on.read_bytes(), off.read_bytes(), "相机不动的一拍：开着动态模糊和不做它的两张逐字节相同")
+            rows = list(csv.DictReader((out / "beats.csv").open(newline="")))
+            self.assertEqual([(r["beat"], r["file"]) for r in rows],
+                             [(str(b), f) for b in (12, 13, 14) for f in (f"beat_{b:06d}.png", f"beat_{b:06d}_off.png")])
+
+        if not RENDERER.exists():
+            self.skipTest("渲染器没有构建")
+        proc = await asyncio.create_subprocess_exec(
+            str(RENDERER), "--poses", "--dump-ab-no-motion-blur", "--host", "127.0.0.1", "--port", "1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), 10)
+        self.assertEqual(proc.returncode, 2, (out + err).decode())
+        self.assertIn("--dump-ab-no-motion-blur 要配 --dump-beats", (out + err).decode())
 
     async def test_drone(self):
         with tempfile.TemporaryDirectory() as tmp:

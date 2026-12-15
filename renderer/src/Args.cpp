@@ -30,6 +30,8 @@ const char* kUsage =
     "                      （拍号、这一拍的时刻、画面上的神经帧；时刻和 client_frames.csv 的 t_submit_ns 相同）。\n"
     "                      拍号从上屏第一个神经帧的那一拍数起。隐含 --headless；目录里已经有留图就报错。\n"
     "                      配 --no-hud，存下的才是画面本身。留图的拍不量 GPU 的时间；不带 --duration-s 时留到\n"
+    "  --dump-ab-no-motion-blur  留图的每一拍再画一遍不做动态模糊的，存成 beat_NNNNNN_off.png（同一拍、同一张神经帧、\n"
+    "                      同一个物理状态，只差这一个开关；两次运行之间每拍放哪张神经帧会差，跨运行比不出这个差）。要配 --dump-beats\n"
     "                      第“止”拍就退\n"
     "  --duration-s 秒      播放这么久以后自动退出，可以带小数，默认 0（不自动退出）\n"
     "  --until-frame N      上屏到第 N 个神经帧（从 0 数）就退出，默认不设。按时钟退出的 --duration-s 停在哪一帧\n"
@@ -290,6 +292,8 @@ Args parseArgs(int argc, char** argv) {
             args.scriptFlight = true;
         } else if (arg == "--flight-fixed-step") {
             args.flightFixedStep = true;
+        } else if (arg == "--dump-ab-no-motion-blur") {
+            args.dumpAbNoMotionBlur = true;
         } else if (arg == "--drone" || arg.rfind("--drone=", 0) == 0) {
             // 路径可以不给：不给是默认的模型。下一个参数以 - 开头（或者没有了）就当没给
             if (arg.size() > 8) {                    // "--drone=" 是 8 个字符
@@ -389,6 +393,9 @@ Args parseArgs(int argc, char** argv) {
     }
     if (args.flightFixedStep && !args.scriptFlight) {
         throw std::runtime_error(std::string("--flight-fixed-step 要配 --script-flight\n\n") + kUsage);
+    }
+    if (args.dumpAbNoMotionBlur && !args.dumpBeats) {
+        throw std::runtime_error(std::string("--dump-ab-no-motion-blur 要配 --dump-beats\n\n") + kUsage);
     }
     if (!args.dronePath.empty() && !args.fly) {
         throw std::runtime_error(std::string("--drone 要配 --fly\n\n") + kUsage);

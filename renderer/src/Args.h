@@ -29,6 +29,7 @@ struct Args {
     bool headless = false;           // 不开窗口，离屏按 60 Hz 跑完
     std::string screenshotPath;      // 非空：离屏跑完把最后一帧存成 PNG（隐含 --headless）
     std::optional<BeatDumpSpec> dumpBeats;   // 非空：逐拍留图（renderer/src/render/BeatDump.h），隐含 --headless
+    bool dumpAbNoMotionBlur = false;         // --dump-ab-no-motion-blur：留图的拍再画一遍不做动态模糊的，存成 beat_NNNNNN_off.png
     double durationSeconds = 0.0;    // 0：一直跑到 Esc（带 --screenshot 时默认 2 秒）
     std::string source = "mock";     // 写进 client_session.csv 的 source：mock 或 engine
     std::string sessionName = "A4";

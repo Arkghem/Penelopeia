@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C20 后半（动态模糊）的数：带不带模糊交替各三遍的节拍、1664x928 上的时间、留图里的拖影和暗条的边。
 
-读 run_c20b.sh 的产物：ab/ 和 big/ 里的 client_session.csv，dump/ 里的 PNG 和 client_frames.csv。写 summary.md（节拍的表
-和留图的要点）、turn.txt（转半圈里逐拍：开和关两张的差、两次都关的两张的差）、cruise.txt（匀速巡航里逐拍的同两样）。
+读 run_c20b.sh 的产物：ab/ 和 big/ 里的 client_session.csv，dump/ 里的 PNG（每拍开和关两张）、beats.csv 和
+client_frames.csv。写 summary.md（节拍的表和留图的要点）和每一段留图的 txt（逐拍：开和关两张的差、暗条的边）。
 只用 numpy 和 Pillow。"""
 import csv
 import math
@@ -62,21 +62,30 @@ def compare(a, b):
 
 
 def band_width(gray):
-    """暗条的边：每一列在所有行上的平均亮度，在左边四分之一里亮度上升最陡的那一列附近，从 10% 升到 90% 用了几列。"""
+    """暗条的边：每一列在所有行上的平均亮度。左边 3% 到 12% 是雾色（重投影转出画面那一侧的边缘雾化，色一样），16% 到 19%
+    是暗条以外的内容；从雾色升到内容的 10% 和 90% 各在哪一列，差几列。内容和雾色差不到 8 个灰阶时量不出，是 NaN。"""
     profile = gray.mean(axis=0).astype(np.float64)
-    quarter = profile[: profile.size // 4]
-    at = int(np.argmax(np.diff(quarter)))
-    lo, hi = quarter[at], quarter[-1]
-    if hi - lo < 8.0:
-        return 0.0
-    levels = (quarter - lo) / (hi - lo)
-    ten = int(np.argmax(levels >= 0.1)) if (levels >= 0.1).any() else at
-    ninety = int(np.argmax(levels >= 0.9)) if (levels >= 0.9).any() else at
-    return float(ninety - ten)
+    w = profile.size
+    fog = float(np.median(profile[int(w * 0.03):int(w * 0.12)]))
+    content = float(np.median(profile[int(w * 0.16):int(w * 0.19)]))
+    if content - fog < 8.0:
+        return float("nan")
+    lo = fog + 0.1 * (content - fog)
+    hi = fog + 0.9 * (content - fog)
+    search = profile[int(w * 0.12):int(w * 0.2)]
+    ten = np.nonzero(search >= lo)[0]
+    ninety = np.nonzero(search >= hi)[0]
+    if not ten.size or not ninety.size:
+        return float("nan")
+    return float(ninety[0] - ten[0])
 
 
 def lo_hi(values, digits=0):
     values = [v for v in values if v == v]
+    if not values:
+        return "量不出"
+    if min(values) == max(values):
+        return f"{values[0]:.{digits}f}"
     return f"{min(values):.{digits}f} 到 {max(values):.{digits}f}"
 
 
@@ -121,67 +130,60 @@ def main():
                  f"帧率 {on['fps_mean']}、欠载 {on['underruns']}；关着的一遍整拍 p50 {big['noblur_1664'][0]['gpu_frame_ms_p50']} 毫秒。")
     lines.append("")
 
-    # ---- 留图：每一段三遍（开、关、再关一遍），按拍比 ----
-    def section(title, first, last, blur_name, noblur_name, noise_name, out_name, with_yaw):
+    # ---- 留图：每一遍里每拍有开（beat_N.png）和关（beat_N_off.png）两张，同一拍、同一张神经帧、同一个物理状态 ----
+    def section(title, first, last, name, out_name, with_yaw, band):
         rows_out = []
-        names = (blur_name, noblur_name, noise_name)
-        all_frames = [frames(root, "dump", n) for n in names]
-        all_rows = [beat_rows(root, "dump", n) for n in names]
-        skipped = 0
+        frames_csv = frames(root, "dump", name)
+        rows_of_beat = beat_rows(root, "dump", name)
         for beat in range(first, last + 1):
-            paths = [os.path.join(root, "dump", n, "png", f"beat_{beat:06d}.png") for n in names]
-            if not all(os.path.exists(p) for p in paths) or any(beat not in r for r in all_rows):
+            on_path = os.path.join(root, "dump", name, "png", f"beat_{beat:06d}.png")
+            off_path = os.path.join(root, "dump", name, "png", f"beat_{beat:06d}_off.png")
+            if not (os.path.exists(on_path) and os.path.exists(off_path)) or beat not in rows_of_beat:
                 continue
-            # 只比三遍放着同一张神经帧的拍：节拍器每拍放哪张两次运行可能差一张，差了就不是同一个画面
-            shown = {(f[r[beat]]["chunk"], f[r[beat]]["idx"], f[r[beat]]["repeated"]) for f, r in zip(all_frames, all_rows)}
-            if len(shown) != 1:
-                skipped += 1
-                continue
-            blur, plain, plain2 = (load(p) for p in paths)
-            effect = compare(plain, blur)
-            noise = compare(plain, plain2)
-            if with_yaw:
-                row = all_frames[0][all_rows[0][beat]]
-                yaw = float(row["cam_yaw_deg"])
-                rate = (yaw - float(all_frames[0][all_rows[0][beat] - 1]["cam_yaw_deg"])) * 60.0   # 度每秒（一拍正好 1/60 秒）
+            on, off = load(on_path), load(off_path)
+            effect = compare(off, on)
+            rate, streak = "", float("nan")
+            if with_yaw and rows_of_beat[beat] >= 1:
+                row = frames_csv[rows_of_beat[beat]]
+                rate = (float(row["cam_yaw_deg"]) - float(frames_csv[rows_of_beat[beat] - 1]["cam_yaw_deg"])) * 60.0   # 度每秒
                 # 180 度的快门是半拍：快门那一段相机转了 rate / 120 度，画面中心的拖影是 fx·tan(它)
                 streak = FX_BIG * math.tan(math.radians(abs(rate) / 120.0))
-                widths = (band_width(plain.mean(axis=2)), band_width(blur.mean(axis=2)))
-            else:
-                rate, streak, widths = "", float("nan"), (float("nan"), float("nan"))
-            rows_out.append((beat, rate, streak, effect, noise, widths))
-        if skipped:
-            lines.append(f"- 有 {skipped} 拍三遍放的不是同一张神经帧，没有比。")
+            widths = (band_width(off.mean(axis=2)), band_width(on.mean(axis=2))) if band else (float("nan"), float("nan"))
+            rows_out.append((beat, rate, streak, effect, widths, int((np.abs(off.mean(axis=2) - on.mean(axis=2)).mean(axis=0) > 0.5).sum())))
         with open(os.path.join(root, out_name), "w", encoding="utf-8") as f:
-            f.write("拍号 偏航率(度每秒) 解析的拖影(像素) | 开和关：变了的像素 差16以上 平均的差 最大 | 两次都关：变了的像素 "
-                    "差16以上 平均的差 最大 | 暗条的边10到90的宽(关,开)\n")
-            for beat, rate, streak, effect, noise, widths in rows_out:
+            f.write("拍号 偏航率(度每秒) 解析的拖影(像素) | 开和关：变了的像素 差16以上 平均的差 最大 | 暗条的边10到90的宽(关,开) | "
+                    "按列平均的亮度变了 0.5 以上的列数\n")
+            for beat, rate, streak, effect, widths, columns in rows_out:
                 rate_text = "" if rate == "" else f"{rate:.2f}"
-                f.write(f"{beat} {rate_text} {streak:.3f} | {effect[0]} {effect[1]} {effect[2]:.4f} {effect[3]} | {noise[0]} "
-                        f"{noise[1]} {noise[2]:.4f} {noise[3]} | {widths[0]:.0f} {widths[1]:.0f}\n")
+                f.write(f"{beat} {rate_text} {streak:.3f} | {effect[0]} {effect[1]} {effect[2]:.4f} {effect[3]} | "
+                        f"{widths[0]:.0f} {widths[1]:.0f} | {columns}\n")
         lines.extend([f"## {title}（{out_name[:-4]}.txt）", ""])
         if not rows_out:
-            lines.extend(["- 一拍都没有三张都有的。", ""])
+            lines.extend(["- 一拍都没有两张都有的。", ""])
             return
         if with_yaw:
-            lines.append(f"- {len(rows_out)} 拍三张都有。玩家的偏航率 {lo_hi([abs(r[1]) for r in rows_out[1:]], 1)} 度每秒；"
-                         f"按 180 度的快门，解析的拖影（画面中心的列上）{lo_hi([r[2] for r in rows_out[1:]], 2)} 个像素"
-                         f"（fx·tan(偏航率 / 120 秒)）。")
+            rates = [abs(r[1]) for r in rows_out[1:]]
+            lines.append(f"- {len(rows_out)} 拍各有开和关两张。玩家的偏航率 {lo_hi(rates, 1)} 度每秒；按 180 度的快门，解析的拖影"
+                         f"（画面中心的列上）{lo_hi([r[2] for r in rows_out[1:]], 2)} 个像素（fx·tan(偏航率 / 120 度)）。")
         else:
-            lines.append(f"- {len(rows_out)} 拍三张都有。")
-        lines.append(f"- 开和关的两张比：变了的像素 {lo_hi([r[3][0] for r in rows_out])} 个（整幅 1664×928，1544192 个），差 16 个灰阶以上的 "
-                     f"{lo_hi([r[3][1] for r in rows_out])} 个，平均的差 {lo_hi([r[3][2] for r in rows_out], 3)} 个灰阶，最大的 "
-                     f"{lo_hi([r[3][3] for r in rows_out])}。")
-        lines.append(f"- 两次都关的两张比（噪声的参照：节拍器每拍放哪张神经帧两次运行可能差一张）：变了的像素 "
-                     f"{lo_hi([r[4][0] for r in rows_out])} 个，差 16 个灰阶以上的 {lo_hi([r[4][1] for r in rows_out])} 个，平均的差 "
-                     f"{lo_hi([r[4][2] for r in rows_out], 3)} 个灰阶，最大的 {lo_hi([r[4][3] for r in rows_out])}。")
-        if with_yaw:
-            lines.append(f"- 左边暗条的边从 10% 升到 90% 的宽（按列平均的亮度）：关 {lo_hi([r[5][0] for r in rows_out])} 列，"
-                         f"开 {lo_hi([r[5][1] for r in rows_out])} 列。")
+            lines.append(f"- {len(rows_out)} 拍各有开和关两张。")
+        changed = [r[3][0] for r in rows_out]
+        if max(changed) == 0:
+            lines.append("- 开和关的两张每一拍都逐字节相同。")
+        else:
+            lines.append(f"- 开和关的两张比：变了的像素 {lo_hi(changed)} 个（整幅 1664×928，1544192 个，占 "
+                         f"{100.0 * min(changed) / 1544192:.1f}% 到 {100.0 * max(changed) / 1544192:.1f}%），差 16 个灰阶以上的 "
+                         f"{lo_hi([r[3][1] for r in rows_out])} 个，平均的差 {lo_hi([r[3][2] for r in rows_out], 3)} 个灰阶，最大的 "
+                         f"{lo_hi([r[3][3] for r in rows_out])}。")
+        if band:
+            lines.append(f"- 左边暗条的边从 10% 升到 90% 的宽（按列平均的亮度）：关 {lo_hi([r[4][0] for r in rows_out])} 列，"
+                         f"开 {lo_hi([r[4][1] for r in rows_out])} 列；按列平均的亮度变了 0.5 个灰阶以上的列数 "
+                         f"{lo_hi([r[5] for r in rows_out])}。")
         lines.append("")
 
-    section("留图：转半圈里第 900 到 930 拍", 900, 930, "turn_blur", "turn_noblur", "turn_noblur2", "turn.txt", True)
-    section("留图：匀速巡航里第 540 到 552 拍", 540, 552, "cruise_blur", "cruise_noblur", "cruise_noblur2", "cruise.txt", False)
+    section("留图：测试卡，转半圈里第 900 到 930 拍", 900, 930, "card_turn", "card_turn.txt", True, True)
+    section("留图：测试卡，匀速巡航里第 540 到 552 拍", 540, 552, "card_cruise", "card_cruise.txt", False, False)
+    section("留图：湖的录制，转半圈里第 900 到 930 拍", 900, 930, "lake_turn", "lake_turn.txt", True, True)
 
     with open(os.path.join(root, "summary.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

@@ -1564,7 +1564,19 @@ int run(const Args& args) {
             // 位姿未知（连上以后的第一个 chunk、上一轮的帧）时记 NaN，beats.csv 里那一格留空，和 client_frames.csv 一样
             info.poseDeltaDeg = pose.frame.has_value() ? pose.deltaDeg : std::numeric_limits<double>::quiet_NaN();
             info.warpAppliedDeg = warp.has_value() ? warp->appliedDeg : 0.0;
-            beatPending[frameSlot] = info;
+            // 同一拍再画一遍不做动态模糊的：同一张神经帧、同一个物理状态，只差这一个开关。先等这一拍画完、把它的像素
+            // 读走（两次提交之间 GPU 一侧没有依赖，这样第二遍开始以前第一遍一定结束了），再用同一个命令缓冲、同一个
+            // 读回缓冲画第二遍，等这一槽下一回用时读。不走上传，不量时间，没有叠层（留图本来就要 --no-hud）
+            if (args.dumpAbNoMotionBlur && motionSpec != nullptr) {
+                device.getDevice().waitForFences(*frame.fence, vk::True, UINT64_MAX);
+                beatDump->push(info, offscreen->readBeatPixels(frameSlot));
+                device.getDevice().resetFences(*frame.fence);
+                frame.command.reset();
+                composer.draw(ring, activeSlot, false, target, Composer::Overlay{}, frame.command, &frame.fence, nullptr, nullptr,
+                              &beatBuffer, nullptr, composerWarpOf(warp, frameSlot), sceneSpec, composerPostOf(frameSlot), nullptr);
+                info.off = true;
+            }
+            beatPending[frameSlot] = info;      // 等这一槽下一回用时读：有第二遍时是它的像素
         }
 
         if (swapchain) {
