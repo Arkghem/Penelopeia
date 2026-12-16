@@ -210,6 +210,15 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
     return e;
 }
 
+Estimate scaled(const Estimate& e, double ambient, double sun) {
+    Estimate out = e;
+    out.env0 *= ambient;
+    out.env1 *= ambient;
+    out.sunStrength *= sun;
+    out.hasSun = out.sunStrength > 0.0;     // 和 estimate() 的约定一致：有方向光就是强度大于 0
+    return out;
+}
+
 Estimate advance(const Estimate& current, const Estimate& raw, double dt, const Config& config) {
     if (!current.hasSun && current.sunStrength == 0.0 && current.meanLum == 0.0) {
         // 还没有过估计：直接从这一张开始，诊断的量照这一张的

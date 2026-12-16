@@ -91,6 +91,8 @@ struct Args {
     bool hasSunStrength = false;     // --sun 的第四个数给了
     double sunStrength = 0.0;        // 太阳的强度（辐照度，白的）；给了才用
     double lightTau = 0.5;           // --light-tau：光照在时间上平滑的时间常数，秒
+    double lightAmbientScale = 1.0;  // --ambient-scale：解算的环境光的倍率（窗口里按 Z 减 X 加，现场调）
+    double lightSunScale = 1.0;      // --sun-scale：解算的方向光的倍率（窗口里按 C 减 V 加）
 
     // 后处理（C20）：泛光和色调映射，跟着场景通道。开着无人机时默认开；--post 让不画无人机时也开，--no-post 关
     bool post = false;              // --post

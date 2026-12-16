@@ -192,6 +192,8 @@ struct LiveTelemetry {
     // 无人机的光照（C19，--drone 且没有 --no-image-light）：每拍更新。不用解算的光时是空，HUD 没有光照那一段
     std::optional<Metrics::Light> light;
     bool lightManualSun = false;
+    double lightAmbientScale = 1.0;   // 现场倍率（Z/X），HUD 显示
+    double lightSunScale = 1.0;       // （C/V）
 
     bool hasShownFrame = false;
     uint32_t currentChunk = 0;
@@ -389,6 +391,8 @@ struct LiveTelemetry {
             d.lightConc = light->concentration;
             d.lightMs = light->ms;
         }
+        d.lightAmbientScale = lightAmbientScale;
+        d.lightSunScale = lightSunScale;
         return d;
     }
 };
@@ -775,6 +779,12 @@ int run(const Args& args) {
 
     // 从画面解算的光照（C19）：每上一张新的神经帧算一次，在一条工作线程上（light::Worker）。--no-image-light 用 C18 的
     // 占位光，是对照
+    // 现场调的倍率（12 月 16 日，--ambient-scale/--sun-scale 给初值）：窗口里按 Z 减 X 加环境光、C 减 V 加方向光，
+    // 一步 0.05、0 到 3。只乘在解算的输出上，平滑和 HUD 显示的亮度、CSV 都跟着；HUD 的光照那一段显示当前值
+    constexpr double kLightScaleStep = 0.05;
+    constexpr double kLightScaleMax = 3.0;
+    double lightAmbientScale = args.lightAmbientScale;
+    double lightSunScale = args.lightSunScale;
     std::unique_ptr<light::Worker> imageLight;
     if (drone && !args.noImageLight) {
         light::Config lightConfig;
@@ -846,6 +856,18 @@ int run(const Args& args) {
                 case O5MKeyboardEvent::Key_RightBracket: {
                     const double step = e.getKey() == O5MKeyboardEvent::Key_RightBracket ? 1.0 : -1.0;
                     reprojectConfig.maxDeg = std::clamp(reprojectConfig.maxDeg + step, 1.0, 90.0);
+                    break;
+                }
+                case O5MKeyboardEvent::Key_Z:            // 解算光照的倍率（C19）：Z 减 X 加环境光
+                case O5MKeyboardEvent::Key_X: {
+                    const double step = e.getKey() == O5MKeyboardEvent::Key_X ? kLightScaleStep : -kLightScaleStep;
+                    lightAmbientScale = std::clamp(lightAmbientScale + step, 0.0, kLightScaleMax);
+                    break;
+                }
+                case O5MKeyboardEvent::Key_C:            // C 减 V 加方向光的强度
+                case O5MKeyboardEvent::Key_V: {
+                    const double step = e.getKey() == O5MKeyboardEvent::Key_V ? kLightScaleStep : -kLightScaleStep;
+                    lightSunScale = std::clamp(lightSunScale + step, 0.0, kLightScaleMax);
                     break;
                 }
                 default:
@@ -1630,10 +1652,16 @@ int run(const Args& args) {
                 ++clampedTicks;
             }
         }
-        // 光照（C19）：取这一刻解算完的估计，给这一拍的着色、CSV 和 HUD。用固定的光时是空，那几列留空、HUD 没有那一段
+        // 光照（C19）：取这一刻解算完的估计，给这一拍的着色、CSV 和 HUD。用固定的光时是空，那几列留空、HUD 没有那一段。
+        // 现场的倍率乘在输出上（不进平滑的状态），着色、CSV 和 HUD 看到的都是倍率以后的
         lightEstimate = imageLight ? imageLight->current() : std::nullopt;
+        if (lightEstimate && (lightAmbientScale != 1.0 || lightSunScale != 1.0)) {
+            lightEstimate = light::scaled(*lightEstimate, lightAmbientScale, lightSunScale);
+        }
         telemetry.light = metricsLight(lightEstimate);
         telemetry.lightManualSun = args.hasSun;
+        telemetry.lightAmbientScale = lightAmbientScale;
+        telemetry.lightSunScale = lightSunScale;
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,

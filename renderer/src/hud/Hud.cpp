@@ -568,6 +568,10 @@ void Hud::drawFlightPanel(const HudData& data, float displayWidth) {
         ImGui::TextUnformatted(line);
         std::snprintf(line, sizeof(line), m_hasCjkFont ? "解算 %.2f ms" : "solve %.2f ms", data.lightMs);
         ImGui::TextUnformatted(line);
+        std::snprintf(line, sizeof(line),
+                      m_hasCjkFont ? "倍率 环境 ×%.2f  方向光 ×%.2f  （Z/X 环 C/V 太）" : "scale env ×%.2f sun ×%.2f (Z/X env C/V sun)",
+                      data.lightAmbientScale, data.lightSunScale);
+        ImGui::TextUnformatted(line);
     }
 
     ImGui::Separator();

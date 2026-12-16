@@ -99,6 +99,8 @@ const char* kUsage =
     "  --sun x,y,z,强度    方向光的方向手动给：基准里指向太阳的方向（x 右、y 下、z 前），不给就是默认的；强度可以不给\n"
     "                      （从画面来），给 0 是关掉方向光。环境光总是从画面解算。例：--sun -0.5,-0.55,-0.67,2.4\n"
     "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
+    "  --ambient-scale 倍  解算的环境光的倍率，默认 1.0；窗口里按 Z 减、X 加（一步 0.05，0 到 3）\n"
+    "  --sun-scale 倍      解算的方向光的倍率，默认 1.0；窗口里按 C 减、V 加\n"
     "  --post              后处理（C20）：场景图上做泛光和色调映射。开着无人机时默认就开；不画无人机时要它就写这个\n"
     "  --no-post           关掉后处理，走 C18 的路\n"
     "  --bloom-threshold x 泛光的软阈值的起点（线性的亮度），默认 0.8；--bloom-knee x 膝的宽，默认 0.4；\n"
@@ -404,6 +406,10 @@ Args parseArgs(int argc, char** argv) {
             args.bloomStrength = real(*v, "bloom-strength", 0.0, 4.0);
         } else if (const auto v = valueOf(arg, "light-tau", i, argc, argv)) {
             args.lightTau = real(*v, "light-tau", 0.0, 60.0);
+        } else if (const auto v = valueOf(arg, "ambient-scale", i, argc, argv)) {
+            args.lightAmbientScale = real(*v, "ambient-scale", 0.0, 3.0);
+        } else if (const auto v = valueOf(arg, "sun-scale", i, argc, argv)) {
+            args.lightSunScale = real(*v, "sun-scale", 0.0, 3.0);
         } else if (const auto v = valueOf(arg, "sun", i, argc, argv)) {
             // x,y,z[,强度]
             std::array<double, 4> n = { 0.0, 0.0, 0.0, args.sunStrength };

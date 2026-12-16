@@ -104,6 +104,10 @@ Estimate estimate(const uint8_t* rgba, uint32_t w, uint32_t h, const cam::Intrin
 // 当前（已经平滑的）估计朝新的一张靠 dt 秒。current 还没有过估计时（meanLum 是 0 且没有强度）直接取 raw。
 Estimate advance(const Estimate& current, const Estimate& raw, double dt, const Config& config);
 
+// 现场调的倍率（12 月 16 日）：环境光（env0 和 env1 一起）和太阳的强度各乘一个系数，1 是解算的原值、0 是
+// 全关（消融用）。只乘在输出上，不进平滑的状态；方向、颜色和诊断的量不动。窗口里按 Z/X 调环境光、C/V 调方向光
+Estimate scaled(const Estimate& e, double ambient, double sun);
+
 // 亮度（Rec. 709）
 double luminance(const glm::dvec3& linear);
 

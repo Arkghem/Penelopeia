@@ -59,6 +59,8 @@ struct HudData {
     // 无人机的光照（C19，light/ImageLight）：开着无人机、从画面解算时有。飞行 OSD 里印三行
     bool hasLight = false;
     bool lightManualSun = false;     // --sun：方向光的方向是手动的
+    double lightAmbientScale = 1.0;  // 现场倍率：窗口里按 Z 减、X 加
+    double lightSunScale = 1.0;      // C 减、V 加
     double lightEnvLum = 0.0;
     double lightEnv1Lum = 0.0;
     double lightSunLum = 0.0;

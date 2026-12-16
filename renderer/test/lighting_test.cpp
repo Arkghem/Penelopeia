@@ -529,6 +529,43 @@ void testSkyGround(void) {
           "上下：法线跟着转到基准里，朝上的面还是得上半的亮度");
 }
 
+// 6. 现场调的倍率（12 月 16 日）：scaled() 只乘在输出上，方向、颜色和诊断的量不动
+void testScaled(void) {
+    light::Estimate e;
+    e.env0 = glm::dvec3(0.4, 0.3, 0.2);
+    e.env1 = glm::dmat3(0.10, 0.0, 0.0, 0.0, -0.05, 0.0, 0.0, 0.0, 0.02);
+    e.sunCentroid = glm::dvec3(0.0, 0.0, 2.0);
+    e.sunStrength = 3.0;
+    e.sunColour = glm::dvec3(1.0, 0.9, 0.7);
+    e.hasSun = true;
+    e.meanLum = 0.35;
+    e.hasSpot = true;
+    e.concentration = 0.6;
+    e.nanoseconds = 1234;
+
+    const light::Estimate same = light::scaled(e, 1.0, 1.0);
+    CHECK(same.env0 == e.env0 && same.env1 == e.env1 && same.sunStrength == e.sunStrength && same.hasSun,
+          "倍率 1：逐位等于原值");
+
+    const light::Estimate doubled = light::scaled(e, 2.0, 1.0);
+    CHECK(glm::all(glm::lessThan(glm::abs(doubled.env0 - e.env0 * 2.0), glm::dvec3(1e-12))),
+          "环境光 ×2：env0 翻倍");
+    CHECK(matNorm(doubled.env1 - e.env1 * 2.0) < 1e-12, "环境光 ×2：env1 一起翻倍");
+    CHECK(doubled.sunStrength == e.sunStrength && doubled.sunColour == e.sunColour && doubled.hasSun,
+          "环境光 ×2：方向光不动");
+
+    const light::Estimate sunny = light::scaled(e, 1.0, 0.0);
+    CHECK(sunny.sunStrength == 0.0 && !sunny.hasSun && sunny.env0 == e.env0,
+          "方向光 ×0：强度归 0、hasSun 落下来，环境光不动");
+    CHECK(sunny.sunCentroid == e.sunCentroid && sunny.hasSpot && sunny.concentration == e.concentration
+              && sunny.meanLum == e.meanLum && sunny.nanoseconds == e.nanoseconds,
+          "方向光 ×0：方向和诊断的量原样");
+
+    const light::Estimate off = light::scaled(e, 0.0, 0.0);
+    CHECK(glm::all(glm::equal(off.env0, glm::dvec3(0.0))) && matNorm(off.env1) == 0.0 && !off.hasSun,
+          "全关：环境光是 0，方向光也没有");
+}
+
 } // namespace
 
 int main(void) {
@@ -541,6 +578,7 @@ int main(void) {
     testWorker();
     testDirectionalLight();
     testSkyGround();
+    testScaled();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "[FAIL] lighting: %d/%d checks failed\n", g_failures, g_checks);
