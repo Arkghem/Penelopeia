@@ -715,6 +715,7 @@ int run(const Args& args) {
     int64_t flightInputNs = 0;             // 上一拍输入的时刻
     bool flightScriptStarted = false;
     bool flightPendingReset = false;      // B3b：重开换来的新一轮首帧上屏的那一拍才真正重置机体
+    bool flightResetNow = false;          // 带窗口按 R 的这一拍已经立即重新起飞，发 CONTROL 时不再攒 pending
     int64_t flightScriptStartNs = 0;
     int64_t flightClockNs = 0;            // --flight-fixed-step：按拍走的时钟，每拍加一拍
     int64_t flightClockStartNs = 0;       // 这一次起飞的起点（重新起飞时脚本从 0 秒重走）
@@ -1264,8 +1265,20 @@ int run(const Args& args) {
             camera.reset(now, track.rollouts());
             appliedStartNs = 0;
             if (flightSim) {
-                // 新的一次起飞：机体重置挪到新一轮首帧上屏的那一拍（flightPendingReset），这里先记下
-                flightPendingReset = true;
+                if (window) {
+                    // 带窗口按 R：机体现在就重新起飞。屏幕冻在上一轮的最后一帧上（activeFrameMeta 和环槽还在），
+                    // 机体直接归位悬停、杆马上能用；新一轮首帧到了不再重一次（flightResetNow 按住下面发
+                    // CONTROL 时的 pending）。“挪到首帧那一拍”是给没人看的连上和 --script-reset 的：玩家
+                    // 看着呢，按了没反馈、三四秒后突然跳回去，就是“基本无用”（12 月 16 日本人试过）
+                    flightSim->reset();
+                    flightInput.reset(flightSim->drone().hoverThrottle());
+                    flightScriptStarted = false;
+                    flightResetNow = true;
+                } else {
+                    // 离屏的 --script-reset 和连上的重开：机体重置挪到新一轮首帧上屏的那一拍（B3b 的
+                    // 测量语义，端到端和 C17 以后的数据按它钉着）
+                    flightPendingReset = true;
+                }
             }
         }
 
@@ -1482,11 +1495,13 @@ int run(const Args& args) {
         if ((control.flags & wire::ctrl::kReset) != 0 && !args.noStaleDrop) {
             awaitingFresh = true;      // B3b：等重开换来的带 FIRST 的 ACK
             decodeLoop->holdFrames(true);   // 中间的帧（剩块和重开之间的老块）不接进缓冲
-            if (flightSim) {
+            if (flightSim && !flightResetNow) {
                 flightPendingReset = true;   // 机体在它第一帧上屏的那一拍才重置（连上的这一次也走这里）
             }
         }
-        // --script-reset：没有窗口时按不了 R，到点替玩家按。下一拍的开头处理，和真按 R 是同一条路
+        flightResetNow = false;
+        // --script-reset：没有窗口时按不了 R，到点替玩家按。下一拍的开头处理，和真按 R 是同一条路（resetRequested）；
+        // 机体的重置时机不同：带窗口的 R 立即重新起飞，这里保持 B3b 的测量语义、挪到新一轮首帧上屏的那一拍
         if (args.scriptResetSeconds > 0.0 && !window && !scriptResetDone && firstFrameNs != 0 &&
             now - firstFrameNs >= static_cast<int64_t>(args.scriptResetSeconds * static_cast<double>(kNsPerSecond))) {
             resetRequested = true;
