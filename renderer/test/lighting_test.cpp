@@ -300,6 +300,21 @@ void testTiming(void) {
         std::sort(ms.begin(), ms.end());
         std::printf("[量] 解算 %ux%u：中位数 %.3f 毫秒，最小 %.3f，最大 %.3f（21 次）\n", w, h, ms[10], ms.front(), ms.back());
         CHECK(ms[10] < budget, "解算用的时间在门槛以内（清单的 3 倍）");
+
+        // 立方图的画（C22）：和解算用同一张帧，同样的门槛
+        light::SpecCube cube;
+        light::Estimate sh;
+        sh.env0 = glm::dvec3(0.2, 0.3, 0.1);
+        std::vector<double> paintMs;
+        for (int i = 0; i < 21; ++i) {
+            const auto t0 = std::chrono::steady_clock::now();
+            cube.paint(rgba.data(), w, h, k, glm::dmat3(1.0), sh);
+            paintMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+        std::sort(paintMs.begin(), paintMs.end());
+        std::printf("[量] 立方图 %ux%u：中位数 %.3f 毫秒，最小 %.3f，最大 %.3f（21 次）\n",
+                    w, h, paintMs[10], paintMs.front(), paintMs.back());
+        CHECK(paintMs[10] < budget, "立方图的画在门槛以内（和解算同一把尺）");
     }
 }
 
@@ -340,6 +355,13 @@ void testWorker(void) {
               "工作线程：六张交替以后和顺序调 Estimator 的逐位相同");
     }
     CHECK(worker.solved() == static_cast<uint64_t>(solves) && worker.dropped() == 0, "工作线程：六张都算了，没有丢");
+
+    // 镜面环境光（C22）：立方图跟着解算走，每张画一次；+Z 的方向盖住了，采到的是最后一张画面的颜色
+    CHECK(worker.cubeGeneration() == static_cast<uint64_t>(solves), "工作线程：立方图每张画一次");
+    const light::SpecCube workerCube = worker.cube();
+    const glm::vec3 fromCube = workerCube.sample(glm::vec3(0.0f, 0.0f, 1.0f), 0.0f);
+    CHECK(glm::length(fromCube - glm::vec3(0.2f, 0.3f, 0.1f)) < 0.05f,
+          "工作线程：立方图盖住的方向是最后一张画面的颜色（sRGB 往返有一点舍入）");
 
     // 换了基准（第 1 轮）：估计从这一张重新开始，等于这一张的原始估计
     {
@@ -566,6 +588,83 @@ void testScaled(void) {
           "全关：环境光是 0，方向光也没有");
 }
 
+// 7. 镜面环境光（C22）的立方图：面序和 uv 公式（轴向对着面正中，手算的 GLSL 表）、面内的双线性、投影
+//（画面里 u 小的是 x 负的方向）、覆盖的持久和重置、盒滤波的最粗一级
+void testSpecCube(void) {
+    // 六个面各一种颜色：轴向的方向对着那一面的正中，sample 直接出那一面的颜色（面序就钉在这里）
+    light::SpecCube cube;
+    const glm::vec3 faceColour[6] = {
+        { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f },
+        { 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f },
+    };
+    const glm::vec3 axes[6] = {
+        { 1.0f, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f },
+        { 0.0f, -1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -1.0f },
+    };
+    for (int l = 0; l < light::SpecCube::kLevels; ++l) {
+        const uint32_t size = light::SpecCube::levelSize(l);
+        for (int face = 0; face < 6; ++face) {
+            for (uint32_t i = 0; i < size * size; ++i) {
+                cube.levels[l][face][i] = faceColour[face];
+            }
+        }
+    }
+    for (int face = 0; face < 6; ++face) {
+        CHECK(cube.sample(axes[face], 0.0f) == faceColour[face], "立方图：轴向的方向对着那一面的正中（GLSL 的面序）");
+    }
+    CHECK(cube.sample(axes[4], 1.0f) == faceColour[4] && cube.sample(axes[4], 5.0f) == faceColour[4],
+          "立方图：级间混在整面同一种颜色里不变");
+
+    // 面内的双线性：+Z 面铺一个沿 u 的梯度，面中心（u = 0.5）取到两个 texel 的中点
+    light::SpecCube gradient;
+    for (uint32_t t = 0; t < light::SpecCube::kSize; ++t) {
+        for (uint32_t s = 0; s < light::SpecCube::kSize; ++s) {
+            gradient.levels[0][4][t * light::SpecCube::kSize + s] =
+                glm::vec3(static_cast<float>(s) / 31.0f, 0.0f, 0.0f);
+        }
+    }
+    const glm::vec3 centre = gradient.sample(glm::vec3(0.0f, 0.0f, 1.0f), 0.0f);
+    CHECK(std::abs(centre.r - 0.5f) < 1e-6, "立方图：面内的双线性在中心取到两个 texel 的中点");
+
+    // 投影：相机在基准的原点看着 +Z（frameToBase 是单位阵，OpenCV 的 z 是前方），内参横向 90 度；
+    // 画面左半红右半绿，+Z 面上 x 负的方向是红、x 正的是绿
+    const uint32_t w = 64, h = 64;
+    const cam::Intrinsics k90{ 32.0, 32.0, 32.0, 32.0 };
+    Frame scene(w, h, glm::dvec3(0.0));
+    for (uint32_t v = 0; v < h; ++v) {
+        for (uint32_t u = 0; u < w; ++u) {
+            scene.set(u, v, u < w / 2 ? glm::dvec3(1.0, 0.0, 0.0) : glm::dvec3(0.0, 1.0, 0.0));
+        }
+    }
+    light::Estimate shFill;
+    shFill.env0 = glm::dvec3(0.1, 0.2, 0.3);
+    light::SpecCube painted;
+    painted.paint(scene.rgba.data(), w, h, k90, glm::dmat3(1.0), shFill);
+    CHECK(painted.generation == 1, "立方图：画一次 generation 加一");
+    const glm::vec3 left = painted.sample(glm::vec3(-0.3f, 0.0f, 1.0f), 0.0f);
+    const glm::vec3 right = painted.sample(glm::vec3(0.3f, 0.0f, 1.0f), 0.0f);
+    CHECK(left.r > 0.9f && left.g < 0.1f, "立方图：投影后 x 负的方向是画面里 u 小的那一半（红）");
+    CHECK(right.g > 0.9f && right.r < 0.1f, "立方图：投影后 x 正的方向是绿");
+    CHECK(glm::length(painted.sample(glm::vec3(0.0f, 0.0f, -1.0f), 0.0f) - glm::vec3(0.1f, 0.2f, 0.3f)) < 1e-5f,
+          "立方图：没盖住的方向用一阶模型补");
+    const glm::vec3 coarse = painted.sample(glm::vec3(0.0f, 0.0f, 1.0f), 5.0f);
+    CHECK(std::abs(coarse.r - 0.5f) < 0.01f && std::abs(coarse.g - 0.5f) < 0.01f,
+          "立方图：最粗一级是整面的平均（盒滤波的预过滤）");
+
+    // 覆盖的持久：第二张画面朝 −Z（yaw 180 度），+Z 面上画的留着；reset 以后回一阶模型
+    light::SpecCube persist;
+    persist.paint(scene.rgba.data(), w, h, k90, glm::dmat3(1.0), shFill);
+    const glm::dmat3 yaw180 = glm::mat3_cast(glm::angleAxis(glm::radians(180.0), glm::dvec3(0.0, 1.0, 0.0)));
+    Frame back(w, h, glm::dvec3(0.0, 0.0, 1.0));
+    persist.paint(back.rgba.data(), w, h, k90, yaw180, shFill);
+    CHECK(persist.sample(glm::vec3(-0.3f, 0.0f, 1.0f), 0.0f).r > 0.9f, "立方图：看到过的方向留着（持久）");
+    CHECK(persist.sample(glm::vec3(0.0f, 0.0f, -1.0f), 0.0f).b > 0.9f, "立方图：新盖住的方向是新画面的");
+    persist.reset();
+    persist.paint(back.rgba.data(), w, h, k90, yaw180, shFill);
+    CHECK(glm::length(persist.sample(glm::vec3(-0.3f, 0.0f, 1.0f), 0.0f) - glm::vec3(0.1f, 0.2f, 0.3f)) < 1e-5f,
+          "立方图：reset 以后没盖住的方向回到一阶模型");
+}
+
 } // namespace
 
 int main(void) {
@@ -579,6 +678,7 @@ int main(void) {
     testDirectionalLight();
     testSkyGround();
     testScaled();
+    testSpecCube();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "[FAIL] lighting: %d/%d checks failed\n", g_failures, g_checks);

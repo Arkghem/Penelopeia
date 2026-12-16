@@ -96,6 +96,8 @@ const char* kUsage =
     "                      转快了盖一片半透明的桨盘\n"
     "  --no-model-props     不转模型自己的桨，按飞行的参数画四个桨叶（对照）\n"
     "  --no-image-light    无人机的灯光用固定的占位光（对照）。默认从上屏的神经帧里解算：环境光是一阶球谐，太阳是亮斑的质心\n"
+    "  --no-specular-env   不用镜面环境光（C22，对照）：开着无人机和画面解算时，神经帧画进一张持久立方图，金属按\n"
+    "                      反射方向取它（粗糙度选 mip）。关掉就只有太阳的高光和漫反射的环境光\n"
     "  --sun x,y,z,强度    方向光的方向手动给：基准里指向太阳的方向（x 右、y 下、z 前），不给就是默认的；强度可以不给\n"
     "                      （从画面来），给 0 是关掉方向光。环境光总是从画面解算。例：--sun -0.5,-0.55,-0.67,2.4\n"
     "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
@@ -371,6 +373,8 @@ Args parseArgs(int argc, char** argv) {
             args.noModelProps = true;
         } else if (arg == "--no-image-light") {
             args.noImageLight = true;
+        } else if (arg == "--no-specular-env") {
+            args.noSpecularEnv = true;
         } else if (arg == "--post") {
             args.post = true;
         } else if (arg == "--no-post") {

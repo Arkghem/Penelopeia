@@ -49,6 +49,7 @@
 #include <glm/glm.hpp>
 
 #include "camera/Reproject.h"
+#include "light/SpecCube.h"
 
 namespace light {
 
@@ -149,6 +150,13 @@ public:
                 const glm::dmat3& frameToBase, int64_t atNs, uint32_t generation);
 
     std::optional<Estimate> current() const;
+
+    // 镜面环境光（C22）的立方图：每解算一张就画一次（和估计用同一批像素、同一个一阶模型补没看到的）。
+    // cubeGeneration() 变了才有新内容，cube() 把整个立方图拷一份（约 0.4 MB，别每拍都拷）。
+    // 换基准（submit 的 generation 变）时覆盖的记录清掉重来
+    uint64_t cubeGeneration(void) const;
+    SpecCube cube(void) const;
+
     // 等到交进来的都解算完（或者丢掉）。析构和测试用
     void drain();
     uint64_t solved() const;        // 解算完的张数
@@ -172,10 +180,13 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_cv;
     std::deque<Task> m_queue;           // 还没开始算的
+    SpecCube m_cubeWork;                // 工作线程自己画的那份（不用锁；画完才发布）
     std::optional<Estimate> m_current;
     uint64_t m_pending = 0;             // 交进来了、还没算完也没丢的（排队里的加上正在算的那一张）
     uint64_t m_solved = 0;
     uint64_t m_dropped = 0;
+    SpecCube m_cube;                    // 发布出来的（m_mutex 保护）
+    uint64_t m_cubeGeneration = 0;
     bool m_stopping = false;
 };
 

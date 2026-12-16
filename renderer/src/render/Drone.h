@@ -158,7 +158,8 @@ struct Surface {
     glm::dvec3 emissive{ 0.0 };
 };
 glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
-                 const glm::dvec3& ambient, const glm::dmat3& env1 = glm::dmat3(0.0));
+                 const glm::dvec3& ambient, const glm::dmat3& env1 = glm::dmat3(0.0),
+                 const light::SpecCube* envCube = nullptr);
 
 // 材质的现场旋钮（12 月 16 日）：金属度加成（加法，−1 到 1）、粗糙度缩放（乘法，0.05 到 4），和着色器里
 // frame.metal 同一条式子（金属夹到 0 到 1、粗糙夹到 kMinRoughness 到 1）。给测试对拍；生产路径上旋钮只在
@@ -195,6 +196,15 @@ public:
         m_metallicBoost = metallicBoost;
         m_roughnessScale = roughnessScale;
     }
+
+    // 镜面环境光（C22）：CPU 上画好的立方图（light::Worker::cube()），拷进上传缓冲、标脏；下一次
+    // recordEnvUpload 拷进 GPU。传过这份就开着（着色器 frame.metal.z 的旗子）；没传（--no-specular-env、
+    // 或者没有画面解算）就是原来的路，逐字节不变
+    void setSpecularEnv(const light::SpecCube& cube);
+
+    // 立方图脏了就拷进 GPU（六级 mip 是 CPU 上盒滤波好的，按级拷）。渲染通道外面调用：场景通道的回调里、
+    // rendering 开始以前（Composer 的 Scene::envUpload）
+    void recordEnvUpload(vk::raii::CommandBuffer& cmd);
 
     // 在场景通道的 rendering 里、背景之后调用；视口和裁剪要已经设成绘制矩形（Composer::draw 的 Scene）。
     // bodyToWorld：机体系（x 前、y 左、z 上，米）到那一轮基准的变换，平移是 u；metresPerU 把米换成 u。
@@ -273,6 +283,23 @@ private:
     drone::Dissolve m_dissolve;
     float m_metallicBoost = 0.0f;        // 材质的现场旋钮（12 月 16 日）：金属度加成、粗糙度缩放
     float m_roughnessScale = 1.0f;
+
+    // 镜面环境光（C22）：CPU 画好的立方图上传成 RGBA16F 的 samplerCube（六级 mip，CPU 上盒滤波好，按级拷）。
+    // 上传缓冲 4 份轮着用：帧在飞（kFramesInFlight）的时候 CPU 可能已经在写下一份内容
+    static constexpr uint32_t kEnvSize = light::SpecCube::kSize;
+    static constexpr uint32_t kEnvLevels = light::SpecCube::kLevels;
+    static constexpr uint32_t kEnvStagingCount = 4;
+    std::pair<vk::raii::Image, vk::raii::DeviceMemory> m_envImage = { nullptr, nullptr };
+    vk::raii::ImageView m_envView = nullptr;
+    vk::raii::Sampler m_envSampler = nullptr;
+    std::array<std::pair<vk::raii::Buffer, vk::raii::DeviceMemory>, kEnvStagingCount> m_envStaging{
+        { { nullptr, nullptr }, { nullptr, nullptr }, { nullptr, nullptr }, { nullptr, nullptr } },
+    };
+    std::array<uint8_t*, kEnvStagingCount> m_envMapped{};
+    uint32_t m_envNextStaging = 0;       // 下一次 setSpecularEnv 写哪一份
+    uint32_t m_envDirtyStaging = 0;      // recordEnvUpload 拷哪一份（setSpecularEnv 定）
+    bool m_envDirty = false;
+    bool m_envOn = false;                // 传过至少一次：着色器的旗子（frame.metal.z）
 
     // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角。桨盘是单位半径的一片，record 时缩放
     bool m_props = false;              // 自己生成的桨叶和桨盘都在（C18 的做法）

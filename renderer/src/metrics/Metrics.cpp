@@ -480,7 +480,7 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                             size_t finalBufferOverflowed,
                             bool hasOffset, int64_t finalOffsetNs,
                             std::optional<uint32_t> finalServerDroppedChunks,
-                            uint64_t staleFramesDropped) {
+                            uint64_t staleFramesDropped, bool specularEnv) {
     if (m_config.outputDir.empty()) {
         return {};
     }
@@ -631,8 +631,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                // 无人机的模型（C18，文件名，不画时留空）、场景通道在 GPU 上的时间的中位数（只在开着无人机的拍上算），
                // 光照的来源（C19）和解算时间的中位数（用解算的光时才有）
                "drone_model,gpu_scene_ms_p50,light_source,light_ms_p50,post,gpu_bloom_ms_p50,motion_blur,gpu_motion_ms_p50,dissolve,"
-               // B3b：重开以后丢掉的上一轮的剩帧
-               "stale_frames_dropped\n";
+               // B3b：重开以后丢掉的上一轮的剩帧；C22：镜面环境光开着没有
+               "stale_frames_dropped,specular_env\n";
 
         const double durationS = m_warmedUp && endNs > m_measuredStartNs
             ? static_cast<double>(endNs - m_measuredStartNs) / static_cast<double>(kNsPerSecond)
@@ -734,7 +734,8 @@ std::string Metrics::finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
             // 溶解噪声（C21）的强度；不画无人机时是 0
             << ',' << formatFixed(m_config.dissolve, 2)
             // B3b：重开以后丢掉的上一轮的剩帧
-            << ',' << staleFramesDropped;
+            << ',' << staleFramesDropped
+            << ',' << (specularEnv ? 1 : 0);
         out << '\n';
     }
 

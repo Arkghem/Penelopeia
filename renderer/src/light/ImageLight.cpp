@@ -326,21 +326,36 @@ void Worker::run() {
             task = std::move(m_queue.front());
             m_queue.pop_front();
         }
-        // 换了基准：估计从这一张重新开始
+        // 换了基准：估计从这一张重新开始，立方图的覆盖记录也清掉
         if (!started || task.generation != generation) {
             estimator.reset();
+            m_cubeWork.reset();
             started = true;
             generation = task.generation;
         }
         estimator.push(task.rgba.data(), task.w, task.h, task.k, task.frameToBase, task.atNs);
+        // 镜面环境光（C22）：和估计用同一批像素画立方图，没看到的方向用刚算出的估计补
+        m_cubeWork.paint(task.rgba.data(), task.w, task.h, task.k, task.frameToBase, estimator.current());
         task.rgba.clear();
         task.rgba.shrink_to_fit();
         const std::lock_guard lock(m_mutex);
         m_current = estimator.current();
+        m_cube = m_cubeWork;
+        m_cubeGeneration = m_cubeWork.generation;
         ++m_solved;
         --m_pending;
         m_cv.notify_all();
     }
+}
+
+uint64_t Worker::cubeGeneration(void) const {
+    const std::lock_guard lock(m_mutex);
+    return m_cubeGeneration;
+}
+
+SpecCube Worker::cube(void) const {
+    const std::lock_guard lock(m_mutex);
+    return m_cube;
 }
 
 } // namespace light

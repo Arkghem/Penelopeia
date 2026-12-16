@@ -495,6 +495,8 @@ int main() {
                 scene.record = [&in, slot](vk::raii::CommandBuffer& cmd) {
                     in.drone->record(cmd, slot, in.bodyToWorld, 1.0, in.motors, in.flightT);
                 };
+                // 镜面环境光（C22）：脏了就在渲染通道外面拷（不脏时是空的，没开销）
+                scene.envUpload = [&in](vk::raii::CommandBuffer& cmd) { in.drone->recordEnvUpload(cmd); };
                 sceneArg = &scene;
             }
             const Composer::Timing timing{ timer.get(), slot };
@@ -702,13 +704,17 @@ int main() {
             // env1 是环境光的一阶项（C19）：列是基准里的轴、行是颜色；默认是 0，就是常数的环境光
             const auto litCase = [&](const char* name, const GlbMaterial& material, double yawDeg,
                                      const glm::dmat3& env1 = glm::dmat3(0.0),
-                                     double metallicBoost = 0.0, double roughnessScale = 1.0) {
+                                     double metallicBoost = 0.0, double roughnessScale = 1.0,
+                                     const light::SpecCube* env = nullptr) {
                 GlbMesh quad = makeQuad(0.2f, 0.2f);
                 quad.material = 0;
                 Drone drone(device, drone::ModelOptions{ .path = writeGlb("lit.glb", buildGlb({ quad }, { material }, { GlbNode{} }, nullptr)),
                                                          .sizeMeters = 0.0 },
                             kNoProps, 2);
                 drone.setMetalKnobs(static_cast<float>(metallicBoost), static_cast<float>(roughnessScale));
+                if (env != nullptr) {
+                    drone.setSpecularEnv(*env);
+                }
                 SceneInput in;
                 in.drone = &drone;
                 in.bodyToWorld = bodyToBase(glm::dvec3(0.0, 0.0, 2.0), yawDeg);
@@ -735,7 +741,7 @@ int main() {
                 surface.metallic = material.metallicFactor;
                 surface.roughness = material.roughnessFactor;
                 surface.emissive = glm::dvec3(material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]);
-                const glm::dvec3 want = drone::shade(drone::knobbed(surface, metallicBoost, roughnessScale), sunDir, sun, ambient, env1);
+                const glm::dvec3 want = drone::shade(drone::knobbed(surface, metallicBoost, roughnessScale), sunDir, sun, ambient, env1, env);
                 const Rgb px = pixelAt(pixels, cx, cy);
                 // 读回来的是 sRGB 的码值，换回线性再比
                 const glm::dvec3 gotLinear(drone::srgbToLinear(px.r / 255.0), drone::srgbToLinear(px.g / 255.0),
@@ -767,6 +773,18 @@ int main() {
             litCase("一阶的环境光", diffuse, 20.0, env1);
             // 现场的材质旋钮（12 月 16 日）：金属度加 0.6、粗糙度乘 0.4，GPU 和 CPU 的同一条式子对拍
             litCase("材质旋钮", diffuse, 20.0, glm::dmat3(0.0), 0.6, 0.4);
+            // 镜面环境光（C22）：立方图整张填成同一种颜色（面上的边缘没有跨面的差别），金属的方板
+            // 反射方向落到哪里都采到它；GPU 采的和 CPU 的同一条式子（面序由 lighting_test 钉）
+            light::SpecCube envCube;
+            for (int l = 0; l < light::SpecCube::kLevels; ++l) {
+                const uint32_t size = light::SpecCube::levelSize(l);
+                for (int face = 0; face < 6; ++face) {
+                    for (uint32_t i = 0; i < size * size; ++i) {
+                        envCube.levels[l][face][i] = glm::vec3(0.5f, 0.25f, 1.0f);
+                    }
+                }
+            }
+            litCase("镜面环境光", metal, 20.0, glm::dmat3(0.0), 0.0, 1.0, &envCube);
         }
 
         // ---- 5. 背景还是原来的颜色 ----

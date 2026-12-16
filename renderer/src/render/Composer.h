@@ -88,6 +88,9 @@ public:
         SceneTarget* targets = nullptr;
         size_t frameSlot = 0;
         std::function<void(vk::raii::CommandBuffer&)> record;
+        // 镜面环境光（C22）：立方图脏了就在这里拷进 GPU——这一通道的 rendering 开始以前（渲染通道外面）、
+        // 画无人机以前。空就是没有这一步
+        std::function<void(vk::raii::CommandBuffer&)> envUpload;
     };
 
     // 后处理（C20）。非空、而且这一拍有场景通道时，场景之后多泛光的通道，合成通道换成色调映射的那一条。

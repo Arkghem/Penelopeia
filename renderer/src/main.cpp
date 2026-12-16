@@ -791,6 +791,7 @@ int run(const Args& args) {
     constexpr double kLightScaleMax = 3.0;
     double lightAmbientScale = args.lightAmbientScale;
     double lightSunScale = args.lightSunScale;
+    uint64_t envGeneration = 0;          // 镜面环境光（C22）：立方图已交给 Drone 的是哪一代
     // 材质的现场旋钮（12 月 16 日，--metallic-boost/--roughness-scale 给初值）：模型的贴图几乎全非金属、
     // 粗糙度 0.76 到 0.99（对着 inspire2.glb 的贴图统计的），太哑光。窗口里按 B 减 N 加金属度的加成（−1 到 1）、
     // F 减 G 加粗糙度的缩放（0.05 到 4），一步 0.05。HUD 的“材质”那一行显示当前值
@@ -1067,6 +1068,8 @@ int run(const Args& args) {
         sceneBackgroundCamera = backgroundCamera;
         composerScene.targets = sceneTargets.get();
         composerScene.frameSlot = frameSlot;
+        // 镜面环境光（C22）：立方图脏了在场景通道里拷进 GPU（rendering 开始以前）。只画背景的路径用不上
+        composerScene.envUpload = [&drone](vk::raii::CommandBuffer& cmd) { drone->recordEnvUpload(cmd); };
         // 不画无人机、只要后处理（--post）：场景通道只画背景
         if (!drone) {
             composerScene.record = nullptr;
@@ -1683,6 +1686,12 @@ int run(const Args& args) {
         if (lightEstimate && (lightAmbientScale != 1.0 || lightSunScale != 1.0)) {
             lightEstimate = light::scaled(*lightEstimate, lightAmbientScale, lightSunScale);
         }
+        // 镜面环境光（C22）：立方图换了一代才拷一份给 Drone（CPU 侧标脏，上传在场景通道里）。
+        // --no-specular-env 时连生成号都不看
+        if (imageLight && !args.noSpecularEnv && imageLight->cubeGeneration() != envGeneration) {
+            envGeneration = imageLight->cubeGeneration();
+            drone->setSpecularEnv(imageLight->cube());
+        }
         telemetry.light = metricsLight(lightEstimate);
         telemetry.lightManualSun = args.hasSun;
         telemetry.lightAmbientScale = lightAmbientScale;
@@ -1890,7 +1899,8 @@ int run(const Args& args) {
     const std::string writtenDir = metrics.finish(
         loopEndNs, pacer.stats(), frameBuffer->overflowed(),
         snap.bestRttNs.has_value(), snap.offsetNs, finalServerDropped,
-        decodeLoop->staleDropped());
+        decodeLoop->staleDropped(),
+        drone != nullptr && imageLight != nullptr && !args.noSpecularEnv);
     if (!writtenDir.empty()) {
         printf("指标已写入：%s\n", writtenDir.c_str());
     }

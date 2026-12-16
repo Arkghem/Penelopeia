@@ -476,10 +476,14 @@ void Composer::draw(const TextureRing& ring, std::optional<size_t> slot, bool up
                 b.write(sceneDepthInfo, TexWrite::Depth);
             },
             [this, &sceneColorInfo, &sceneDepthInfo, extent = target.extent, drawRect, blitRect, source = drawSet,
-             record = sceneSpec->record, uploading, warping, beginFrame, mark](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
+             record = sceneSpec->record, envUpload = sceneSpec->envUpload, uploading, warping, beginFrame, mark](O5MRenderContext& ctx, vk::raii::CommandBuffer& cmd) {
                 if (!uploading && !warping) {
                     // 这一拍前面没有别的通道：帧从这里开始，也就没有 kUploadEnd 和 kWarpEnd
                     beginFrame(cmd);
+                }
+                if (record && envUpload) {
+                    // 镜面环境光（C22）：立方图的上传和 mip 拷贝在渲染通道外面、画无人机以前
+                    envUpload(cmd);
                 }
                 O5MPipeline::begin(cmd, O5MBeginInfo{
                     .colorViews = { ctx.getImageView(sceneColorInfo.handle) },

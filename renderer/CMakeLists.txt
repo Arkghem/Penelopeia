@@ -156,6 +156,7 @@ target_compile_options(penelopeia_flight PRIVATE -Wall -Wextra)
 # 纯数学，在 CPU 上算，不开窗口。
 add_library(penelopeia_light STATIC
     src/light/ImageLight.cpp
+    src/light/SpecCube.cpp
 )
 target_include_directories(penelopeia_light PUBLIC src)
 # 解算在一条工作线程上（light::Worker）。macOS 上不需要额外的库，Linux 上要

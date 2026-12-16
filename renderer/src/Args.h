@@ -95,6 +95,7 @@ struct Args {
     double lightSunScale = 1.0;      // --sun-scale：解算的方向光的倍率（窗口里按 C 减 V 加）
     double metallicBoost = 0.0;      // --metallic-boost：金属度的加成（模型的贴图几乎全非金属；窗口里按 B 减 N 加）
     double roughnessScale = 1.0;     // --roughness-scale：粗糙度的缩放，小于 1 更亮（窗口里按 F 减 G 加）
+    bool noSpecularEnv = false;      // --no-specular-env：不用镜面环境光（C22，对照）
 
     // 后处理（C20）：泛光和色调映射，跟着场景通道。开着无人机时默认开；--post 让不画无人机时也开，--no-post 关
     bool post = false;              // --post

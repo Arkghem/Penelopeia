@@ -147,6 +147,8 @@ layout(set = 0, binding = 0) uniform Frame {
 #endif
 } frame;
 
+layout(set = 0, binding = 1) uniform samplerCube uEnv;   // 镜面环境光（C22）：持久立方图，CPU 上从神经帧画
+
 struct MaterialParams {
     vec4 albedoFactor;
     vec4 mrFactor;
@@ -230,6 +232,17 @@ vec3 fresnelSchlick(float VdotH, vec3 F0) {
     return F0 + (1.0 - F0) * tmp * tmp * tmp * tmp * tmp;
 }
 
+// 环境镜面的 BRDF（Karis 的移动端近似，UE4 的 EnvironmentBRDF）：F0、粗糙度、NdotV 给出
+// F0 × 缩放 + 偏置。CPU 版是 Drone.cpp 里 drone::shade 用的同一条式子（droneTest 对拍）
+vec3 envBRDFApprox(vec3 f0, float roughness, float noV) {
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * noV)) * r.x + r.y;
+    vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
 void main() {
     MaterialParams mat = materials.items[pc.material];
     vec4 base = mat.albedoFactor * vec4(vColor, 1.0) * texture(uBaseColorMap, vUV);
@@ -296,6 +309,14 @@ void main() {
     vec3 env = max(frame.ambient.rgb + frame.env1x.xyz * N.x + frame.env1y.xyz * N.y + frame.env1z.xyz * N.z, vec3(0.0));
     vec3 ambient = base.rgb * (1.0 - metallic) * env * ao;
     vec3 colour = Lo + ambient + emissive;
+    // 镜面环境光（C22）：持久立方图按反射方向采、粗糙度取 lod（六级，lod = 粗糙度 × 5），BRDF 用上面的近似。
+    // 旗子是 frame.metal.z（关着不走这一段，逐字节不变）
+    if (frame.metal.z > 0.0) {
+        vec3 r = reflect(-V, N);
+        vec3 pre = textureLod(uEnv, r, roughness * frame.metal.w).rgb;
+        vec3 f0 = mix(vec3(0.04), base.rgb, metallic);
+        colour += pre * envBRDFApprox(f0, roughness, max(dot(N, V), 0.0)) * ao;
+    }
 #ifdef PENELOPEIA_DISSOLVE
     // 颗粒：乘性的，按像素和神经帧做哈希；整个表面都有一点，易溶的地方更重
     if (grainScale > 0.0) {
@@ -394,8 +415,18 @@ glm::dvec3 fresnelSchlick(double vDotH, const glm::dvec3& f0) {
 
 } // namespace
 
+// 环境镜面的 BRDF（Karis 的移动端近似）：着色器里的 envBRDFApprox 同一条式子。f0 是 vec3，返回它乘缩放加偏置
+glm::dvec3 envBrdfApprox(const glm::dvec3& f0, double roughness, double noV) {
+    const glm::dvec4 c0(-1.0, -0.0275, -0.572, 0.022);
+    const glm::dvec4 c1(1.0, 0.0425, 1.04, -0.04);
+    const glm::dvec4 r = roughness * c0 + c1;
+    const double a004 = std::min(r.x * r.x, std::exp2(-9.28 * noV)) * r.x + r.y;
+    const glm::dvec2 ab(-1.04 * a004 + r.z, 1.04 * a004 + r.w);
+    return f0 * ab.x + ab.y;
+}
+
 glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
-                 const glm::dvec3& ambient, const glm::dmat3& env1) {
+                 const glm::dvec3& ambient, const glm::dmat3& env1, const light::SpecCube* envCube) {
     const glm::dvec3 n = glm::normalize(surface.normal);
     const glm::dvec3 v = glm::normalize(surface.view);
     const glm::dvec3 l = glm::normalize(toSun);
@@ -416,7 +447,16 @@ glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dve
         lo += (spec + diff) * sun * nDotL;
     }
     const glm::dvec3 env = glm::max(ambient + env1 * n, glm::dvec3(0.0));
-    return lo + surface.albedo * (1.0 - surface.metallic) * env * surface.ao + surface.emissive;
+    glm::dvec3 colour = lo + surface.albedo * (1.0 - surface.metallic) * env * surface.ao + surface.emissive;
+    if (envCube != nullptr) {
+        // 镜面环境光（C22）：持久立方图按反射方向采、粗糙度取 lod（六级，lod = 粗糙度 × 5），BRDF 用
+        // envBrdfApprox——和着色器里同一条式子、同一个顺序
+        const glm::vec3 reflected = glm::vec3(glm::reflect(-v, n));
+        const glm::vec3 pre = envCube->sample(reflected, static_cast<float>(roughness * (light::SpecCube::kLevels - 1)));
+        const glm::dvec3 f0 = glm::mix(glm::dvec3(0.04), surface.albedo, surface.metallic);
+        colour += glm::dvec3(pre) * envBrdfApprox(f0, roughness, std::max(glm::dot(n, v), 0.0)) * surface.ao;
+    }
+    return colour;
 }
 
 Surface knobbed(const Surface& s, double metallicBoost, double roughnessScale) {
@@ -424,6 +464,22 @@ Surface knobbed(const Surface& s, double metallicBoost, double roughnessScale) {
     out.metallic = std::clamp(s.metallic + metallicBoost, 0.0, 1.0);
     out.roughness = std::clamp(s.roughness * roughnessScale, kMinRoughness, 1.0);
     return out;
+}
+
+// float32 → binary16：环境光的量级（0 到 10 上下），下溢到 0、溢出到 inf 都到不了；尾数截断（不按最近偶数
+// 舍入），误差在 1/2048 以内，8 位的目标图上看不出来
+uint16_t floatToHalf(float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, 4);
+    const uint16_t sign = static_cast<uint16_t>((bits >> 16) & 0x8000u);
+    const int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFF) - 127 + 15;
+    if (exponent <= 0) {
+        return sign;
+    }
+    if (exponent >= 31) {
+        return static_cast<uint16_t>(sign | 0x7C00u);
+    }
+    return static_cast<uint16_t>(sign | (exponent << 10) | ((bits & 0x007FFFFFu) >> 13));
 }
 
 float dissolveHash(uint32_t x, uint32_t y, uint32_t seed) {
@@ -798,6 +854,8 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
     m_frameLayout = m_descriptors.createLayout(DescriptorSetLayoutDesc{ {
         BindingDesc{ .binding = 0, .type = vk::DescriptorType::eUniformBuffer,
                       .stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment },
+        BindingDesc{ .binding = 1, .type = vk::DescriptorType::eCombinedImageSampler,
+                      .stages = vk::ShaderStageFlagBits::eFragment },          // 镜面环境光（C22）的立方图
     } });
     m_materialsLayout = m_descriptors.createLayout(DescriptorSetLayoutDesc{ {
         BindingDesc{ .binding = 0, .type = vk::DescriptorType::eUniformBuffer,
@@ -833,12 +891,38 @@ Drone::Drone(O5MDevice& device, const drone::ModelOptions& model, const drone::P
     m_defaultViews[2] = device.createImageView2D(*m_defaultImages[2].first, vk::Format::eR8G8B8A8Unorm);
 
     // ---- 每帧槽一份的相机和灯光 ----
+    // 镜面环境光（C22）的立方图：RGBA16F、六级 mip（CPU 上盒滤波好的，按级拷）、常驻；上传缓冲 4 份轮着用
+    m_envImage = device.createImageCube(vk::Format::eR16G16B16A16Sfloat, kEnvSize, kEnvLevels,
+                                        vk::ImageTiling::eOptimal,
+                                        vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+                                        vk::MemoryPropertyFlagBits::eDeviceLocal);
+    m_envView = device.createImageViewCube(*m_envImage.first, vk::Format::eR16G16B16A16Sfloat, kEnvLevels);
+    m_envSampler = vk::raii::Sampler(device.getDevice(), vk::SamplerCreateInfo{}
+        .setMagFilter(vk::Filter::eLinear)
+        .setMinFilter(vk::Filter::eLinear)
+        .setMipmapMode(vk::SamplerMipmapMode::eLinear)
+        .setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
+        .setAddressModeV(vk::SamplerAddressMode::eClampToEdge)
+        .setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+        .setMaxLod(static_cast<float>(kEnvLevels)));
+    vk::DeviceSize envStagingBytes = 0;
+    for (uint32_t l = 0; l < kEnvLevels; ++l) {
+        envStagingBytes += 6ull * (kEnvSize >> l) * (kEnvSize >> l) * 8;      // RGBA16F 一个 texel 8 字节
+    }
+    for (uint32_t i = 0; i < kEnvStagingCount; ++i) {
+        m_envStaging[i] = device.createBuffer(envStagingBytes, vk::BufferUsageFlagBits::eTransferSrc,
+                                              vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+        m_envMapped[i] = static_cast<uint8_t*>(m_envStaging[i].second.mapMemory(0, envStagingBytes));
+    }
+
     const std::vector<DescriptorSet> frameSets = m_descriptors.allocate(m_frameLayout, frameSlots);
     for (uint32_t i = 0; i < frameSlots; ++i) {
         auto buffer = device.createBuffer(sizeof(FrameUniforms), vk::BufferUsageFlagBits::eUniformBuffer,
                                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
         m_descriptors.writeBuffer(frameSets[i], 0, vk::DescriptorType::eUniformBuffer,
                                   BufferBinding{ .buffer = *buffer.first, .offset = 0, .size = sizeof(FrameUniforms) });
+        m_descriptors.writeImage(frameSets[i], 1, vk::DescriptorType::eCombinedImageSampler,
+                                 *m_envView, *m_envSampler);
         m_frameBuffers.push_back(std::move(buffer));
     }
     m_frameSets = frameSets;
@@ -1039,12 +1123,81 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
     frame.env1x = glm::vec4(light.env1[0], 0.0f);
     frame.env1y = glm::vec4(light.env1[1], 0.0f);
     frame.env1z = glm::vec4(light.env1[2], 0.0f);
-    frame.metal = glm::vec4(m_metallicBoost, m_roughnessScale, 0.0f, 0.0f);
+    frame.metal = glm::vec4(m_metallicBoost, m_roughnessScale, m_envOn ? 1.0f : 0.0f,
+                            static_cast<float>(kEnvLevels - 1));
     frame.dissolve = glm::vec4(static_cast<float>(m_dissolve.amount), static_cast<float>(neuralFrame), m_dissolve.grain, m_dissolve.cellPx);
     auto& buffer = m_frameBuffers[frameSlot % m_frameBuffers.size()];
     void* mapped = buffer.second.mapMemory(0, sizeof(FrameUniforms));
     std::memcpy(mapped, &frame, sizeof(FrameUniforms));
     buffer.second.unmapMemory();
+}
+
+void Drone::setSpecularEnv(const light::SpecCube& cube) {
+    // float 的 vec3 拷成 half 的 RGBA16F：按级、按面排，和 recordEnvUpload 每一级的拷贝一一对应。
+    // alpha 恒 1（采样只取 rgb）
+    uint8_t* dst = m_envMapped[m_envNextStaging];
+    for (uint32_t l = 0; l < kEnvLevels; ++l) {
+        const uint32_t size = light::SpecCube::levelSize(static_cast<int>(l));
+        for (int face = 0; face < 6; ++face) {
+            const glm::vec3* src = cube.levels[l][face];
+            for (uint32_t i = 0; i < size * size; ++i) {
+                uint16_t* out = reinterpret_cast<uint16_t*>(dst);
+                out[0] = drone::floatToHalf(src[i].r);
+                out[1] = drone::floatToHalf(src[i].g);
+                out[2] = drone::floatToHalf(src[i].b);
+                out[3] = 0x3C00u;
+                dst += 8;
+            }
+        }
+    }
+    m_envDirtyStaging = m_envNextStaging;
+    m_envNextStaging = (m_envNextStaging + 1) % kEnvStagingCount;
+    m_envDirty = true;
+    m_envOn = true;
+}
+
+void Drone::recordEnvUpload(vk::raii::CommandBuffer& cmd) {
+    if (!m_envDirty) {
+        return;
+    }
+    m_envDirty = false;
+    const vk::ImageSubresourceRange all(vk::ImageAspectFlagBits::eColor, 0, kEnvLevels, 0, 6);
+    const vk::ImageMemoryBarrier toDst = vk::ImageMemoryBarrier{}
+        .setSrcAccessMask(vk::AccessFlagBits{})
+        .setDstAccessMask(vk::AccessFlagBits::eTransferWrite)
+        .setOldLayout(vk::ImageLayout::eUndefined)
+        .setNewLayout(vk::ImageLayout::eTransferDstOptimal)
+        .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+        .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+        .setImage(*m_envImage.first)
+        .setSubresourceRange(all);
+    cmd.pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader, vk::PipelineStageFlagBits::eTransfer,
+                        vk::DependencyFlags{}, {}, {}, toDst);
+    vk::DeviceSize offset = 0;
+    for (uint32_t l = 0; l < kEnvLevels; ++l) {
+        const uint32_t size = kEnvSize >> l;
+        const vk::BufferImageCopy region = vk::BufferImageCopy{}
+            .setBufferOffset(offset)
+            .setBufferRowLength(0)           // 紧排：每一级 6 个面连续
+            .setBufferImageHeight(0)
+            .setImageSubresource(vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, l, 0, 6))
+            .setImageOffset(vk::Offset3D{ 0, 0, 0 })
+            .setImageExtent(vk::Extent3D{ size, size, 1 });
+        cmd.copyBufferToImage(*m_envStaging[m_envDirtyStaging].first, *m_envImage.first,
+                              vk::ImageLayout::eTransferDstOptimal, region);
+        offset += 6ull * size * size * 8;
+    }
+    const vk::ImageMemoryBarrier toShader = vk::ImageMemoryBarrier{}
+        .setSrcAccessMask(vk::AccessFlagBits::eTransferWrite)
+        .setDstAccessMask(vk::AccessFlagBits::eShaderRead)
+        .setOldLayout(vk::ImageLayout::eTransferDstOptimal)
+        .setNewLayout(vk::ImageLayout::eShaderReadOnlyOptimal)
+        .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+        .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+        .setImage(*m_envImage.first)
+        .setSubresourceRange(all);
+    cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader,
+                        vk::DependencyFlags{}, {}, {}, toShader);
 }
 
 void Drone::record(vk::raii::CommandBuffer& cmd, size_t frameSlot, const glm::dmat4& bodyToWorld,
