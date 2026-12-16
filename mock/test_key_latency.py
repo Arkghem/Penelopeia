@@ -171,10 +171,12 @@ class KeyLatencyTests(unittest.IsolatedAsyncioTestCase):
         # 每条 CONTROL 的序号一条比一条多 1
         self.assertEqual([int(c["seq"]) for c in controls], list(range(1, len(controls) + 1)))
 
-        # 预热的起点：会话里的 presented_frames 是预热以后的拍数，从逐帧的末尾数回去
-        start = len(frames) - int(session["presented_frames"])
-        self.assertGreater(start, 0, "预热以前的拍也记在 client_frames.csv 里")
-        measured_start_ns = int(frames[start]["t_submit_ns"])
+        # 预热的起点：渲染器从主循环起点 2 秒以后开始量（Metrics 的 warmupNs）。主循环的起点用第一条 CONTROL 的
+        # t_client 估（一拍以内）；B3b 的起步晚于预热的时候（第一帧 3 秒上下才上屏），逐帧的 CSV 从第一帧才有行，
+        # 会话的 presented_frames 比行数多，从末尾数回去的办法不成立了
+        warmup_end_ns = int(controls[0]["t_client_ns"]) + 2_000_000_000
+        later = [f for f in frames if int(f["t_submit_ns"]) >= warmup_end_ns]
+        measured_start_ns = int(later[0]["t_submit_ns"]) if later else int(frames[0]["t_submit_ns"])
         events = back_trace(controls, acks, frames, measured_start_ns)
 
         taps = [e for e in events if e["keys"] & KEY_W]           # 按键：线上的 keys 里有 W
@@ -261,7 +263,9 @@ class KeyLatencyTests(unittest.IsolatedAsyncioTestCase):
         (on the real model it then turned 80 and 160 degrees: the camera was back at 0, the script read that as
         minus 80 and turned it back)."""
         code, out, files = await self.run_renderer(
-            mock.Config(width=SMALL[0], height=SMALL[1], rollout_frames=48), "--poses", "--script-look", "8",
+            # rollout_start_ms 0：这里测的是转向跨重开，不是每轮首块的迟到（48 帧一轮太密，0.5 秒的迟到会把流拖垮）
+            mock.Config(width=SMALL[0], height=SMALL[1], rollout_frames=48, rollout_start_ms=0),
+            "--poses", "--script-look", "8",
             "--script-look-every", "2.5", "--script-look-delay", "0.4", "--duration-s", "12")
         self.assertEqual(code, 0, out)
         frames = files["client_frames.csv"][1]

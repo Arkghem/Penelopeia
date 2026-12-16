@@ -550,6 +550,7 @@ int run(const Args& args) {
     Pacer::Config pacerConfig;
     pacerConfig.fps = streamFps;
     pacerConfig.targetFrames = targetFrames;
+    pacerConfig.startFrames = static_cast<uint32_t>(args.startFrames);     // B3b：起步深度（0 是老规则）
     pacer.configure(pacerConfig);
 
     // 2. GPU 这一边：有窗口就走交换链，离屏（--headless / --screenshot）就不建窗口和 surface。
@@ -696,6 +697,9 @@ int run(const Args& args) {
     bool debugVisible = true;           // 调试面板和输入叠层；H 开关它
     bool paused = false;
     bool resetRequested = false;
+    // B3b：发出的 RESET 还没有换来带 FIRST 的 ACK。ACK 到了就给解码线程设门槛：上一轮的剩帧丢掉、
+    // 缓冲清掉、播放序号从新一轮的首帧重新数，计数进会话的 stale_frames_dropped
+    bool awaitingFresh = false;
     bool quitRequested = false;
     float mouseDx = 0.0f;
     float mouseDy = 0.0f;
@@ -710,6 +714,7 @@ int run(const Args& args) {
     bool flightManual = args.manualMode;
     int64_t flightInputNs = 0;             // 上一拍输入的时刻
     bool flightScriptStarted = false;
+    bool flightPendingReset = false;      // B3b：重开换来的新一轮首帧上屏的那一拍才真正重置机体
     int64_t flightScriptStartNs = 0;
     int64_t flightClockNs = 0;            // --flight-fixed-step：按拍走的时钟，每拍加一拍
     int64_t flightClockStartNs = 0;       // 这一次起飞的起点（重新起飞时脚本从 0 秒重走）
@@ -872,8 +877,10 @@ int run(const Args& args) {
     // 4. 主循环。
     // --screenshot 不带 --duration-s 时默认跑 2 秒；--dump-beats 例外，留到第“止”拍就退（主循环开头查）。
     // 两个都不给就一直跑到 Esc，离屏时没有 Esc，所以要给一个
+    // --screenshot 不带 --duration-s 时的默认：截一张图 2 秒够了；B3b 的起步攒 17 帧（3 到 4 秒）才有第一帧，
+    // 2 秒在第一帧以前就到，一张也截不到。--until-frame 或 --duration-s 给了就用给的
     const double durationSeconds = (args.durationSeconds == 0.0 && !args.screenshotPath.empty() && !args.dumpBeats)
-                                       ? 2.0
+                                       ? 8.0
                                        : args.durationSeconds;
     const int64_t startNs = nowNs();
     pacer.reset(startNs);
@@ -1257,12 +1264,8 @@ int run(const Args& args) {
             camera.reset(now, track.rollouts());
             appliedStartNs = 0;
             if (flightSim) {
-                // 新的一次起飞：机体回到追尾相机的前下方悬停，摇杆回中，油门回到悬停值。脚本的飞行也从头来：
-                // 它的时钟是另外记的，不清掉的话重新起飞以后照旧按巡航的杆量飞（12 月 14 日做 C18 的留图时看到：
-                // 按了 R 以后 0.13 秒机头就压到 10 度）
-                flightSim->reset();
-                flightInput.reset(flightSim->drone().hoverThrottle());
-                flightScriptStarted = false;
+                // 新的一次起飞：机体重置挪到新一轮首帧上屏的那一拍（flightPendingReset），这里先记下
+                flightPendingReset = true;
             }
         }
 
@@ -1275,6 +1278,15 @@ int run(const Args& args) {
                 pendingFrame = std::move(*frame);
                 pendingDequeueNs = nowNs();
                 pendingDepthDequeue = frameBuffer->look(FrameBuffer::kNoFrame).count;
+                if (flightSim && flightPendingReset) {
+                    // B3b：新的一次起飞在它第一帧上屏的那一拍才开始：可见的背景从新一轮的首帧开始，机体跟着
+                    // 一起开始，不然机体在没人看的时候就飞出去一截（第一遍端到端里第一帧上机体在 3.04 米，不是
+                    // 2.2 米）。脚本的时钟跟着 flightScriptStarted 的重置从头走
+                    flightSim->reset();
+                    flightInput.reset(flightSim->drone().hoverThrottle());
+                    flightScriptStarted = false;
+                    flightPendingReset = false;
+                }
             }
         }
 
@@ -1296,6 +1308,12 @@ int run(const Args& args) {
                 appliedStartNs = *ack.appliedTClient;
             }
             const bool first = (ack.flags & wire::ack::kFirst) != 0;
+            if (first && awaitingFresh) {
+                // B3b：这是重开换来的新一轮首块。上一轮的剩帧（连上时在途的那一块、按 R 以后还在途的）不看
+                awaitingFresh = false;
+                decodeLoop->holdFrames(false);
+                decodeLoop->dropFramesBefore(ack.chunk);
+            }
             // 按拍走的测量模式（--flight-fixed-step）里，起飞以后 2 秒内来的 FIRST 不拿来重新起飞：连上以后的那一次重开
             // 换来的 FIRST 到的那一拍随下一块什么时候开始变（量到 13 到 57 拍），拿了它重新起飞，同一拍上两次运行的物理
             // 状态就不一样了。相机的基准照常归零（重开以后的帧才带回显的位姿）
@@ -1304,12 +1322,10 @@ int run(const Args& args) {
                 // 引擎自己重开了一轮（一轮 361 帧到头），相机还在上一轮的基准里：跟着归零。画面要一秒多
                 // 以后才回到首帧，这期间上屏的帧属于上一轮，poseView 比的时候会把相机换回那一轮的基准。
                 camera.reset(now, track.rollouts() - 1);
-                if (flightSim) {
-                    if (!startupFirst) {
-                        flightSim->reset();       // 引擎重开一轮，也就是新的一次起飞
-                        flightInput.reset(flightSim->drone().hoverThrottle());
-                        flightScriptStarted = false;
-                    }
+                if (flightSim && !startupFirst) {
+                    // 引擎重开一轮，也就是新的一次起飞。不在这里重置：B3b 以后 FIRST 和它那一帧上屏之间隔着
+                    // 一秒多（剩帧不看、攒起步深度），提前重置的话机体在没人看的时候就走了一截
+                    flightPendingReset = true;
                 }
             }
         }
@@ -1463,6 +1479,13 @@ int run(const Args& args) {
         resetRequested = false;
         sendReset = false;
         client->sendControl(control);
+        if ((control.flags & wire::ctrl::kReset) != 0 && !args.noStaleDrop) {
+            awaitingFresh = true;      // B3b：等重开换来的带 FIRST 的 ACK
+            decodeLoop->holdFrames(true);   // 中间的帧（剩块和重开之间的老块）不接进缓冲
+            if (flightSim) {
+                flightPendingReset = true;   // 机体在它第一帧上屏的那一拍才重置（连上的这一次也走这里）
+            }
+        }
         // --script-reset：没有窗口时按不了 R，到点替玩家按。下一拍的开头处理，和真按 R 是同一条路
         if (args.scriptResetSeconds > 0.0 && !window && !scriptResetDone && firstFrameNs != 0 &&
             now - firstFrameNs >= static_cast<int64_t>(args.scriptResetSeconds * static_cast<double>(kNsPerSecond))) {
@@ -1795,7 +1818,8 @@ int run(const Args& args) {
         : std::nullopt;
     const std::string writtenDir = metrics.finish(
         loopEndNs, pacer.stats(), frameBuffer->overflowed(),
-        snap.bestRttNs.has_value(), snap.offsetNs, finalServerDropped);
+        snap.bestRttNs.has_value(), snap.offsetNs, finalServerDropped,
+        decodeLoop->staleDropped());
     if (!writtenDir.empty()) {
         printf("指标已写入：%s\n", writtenDir.c_str());
     }
@@ -1809,7 +1833,7 @@ int run(const Args& args) {
            percentile(frameMs, 50), percentile(frameMs, 95), percentile(frameMs, 99),
            static_cast<unsigned long long>(hiddenTicks));
     printf("播放：上屏 %llu 神经帧（%.1f fps），收到 %llu，解出 %llu，失败 %llu；"
-           "欠载 %llu，欠载重复 %llu，跳过 %llu，缓冲溢出 %zu，重开 %llu\n",
+           "欠载 %llu，欠载重复 %llu，跳过 %llu，缓冲溢出 %zu，重开 %llu，剩帧 %llu\n",
            static_cast<unsigned long long>(neuralShown),
            seconds > 0 ? static_cast<double>(neuralShown) / seconds : 0.0,
            static_cast<unsigned long long>(snap.framesReceived),
@@ -1819,7 +1843,8 @@ int run(const Args& args) {
            static_cast<unsigned long long>(ps.repeats),
            static_cast<unsigned long long>(ps.dropped),
            frameBuffer->overflowed(),
-           static_cast<unsigned long long>(decodeLoop->restarts()));
+           static_cast<unsigned long long>(decodeLoop->restarts()),
+           static_cast<unsigned long long>(decodeLoop->staleDropped()));
     std::sort(poseDeltas.begin(), poseDeltas.end());
     if (poseDeltas.empty()) {
         printf("相机：上屏的帧没有位姿（云端没有回显，渲染器要开 --poses）\n");

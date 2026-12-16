@@ -96,6 +96,9 @@ class Config:
     intrinsics: tuple | None = None
     rollout_frames: int = 0          # end a rollout after this many frames and start a new one, as the
                                      # engine does after --frame_num (361: about 22 s). 0: never
+    # B3b（12 月 16 日）：一轮的首块比正常节奏晚这么多才生成（真引擎量到 0.37 到 0.8 秒，见
+    # docs/sessions/B3b-起步的缓冲.md；B1 的四遍是 1.33 到 1.60 秒对稳态的 0.94 到 0.96）
+    rollout_start_ms: float = 500.0
     seed: int = 1
     throttle: bool = True            # B1: hold the next chunk on the client's pause flag and buffer depth
     throttle_margin: int = backpressure.DEFAULT_MARGIN_FRAMES
@@ -208,8 +211,15 @@ class HistoryInput:
             self._segments.append((self._t_last, now, frozenset(self.held)))
         self._t_last = now
 
-    def sample(self, chunk_id: int):
-        """One axes dict per latent of the next chunk, plus a summary (the ACK)."""
+    def pending_reset(self) -> bool:
+        """A RESET arrived since the last sample but has not been consumed yet (the engine would see it
+        at the next chunk start)."""
+        return self._reset
+
+    def sample(self, chunk_id: int, ignore_reset: bool = False):
+        """One axes dict per latent of the next chunk, plus a summary (the ACK). With ignore_reset the
+        chunk pretends it started before the client's RESET arrived (B3b: the chunk in flight when the
+        client connects is a leftover of the old rollout); the RESET stays pending for the next chunk."""
         now = self._clock()
         self._close(now)
         t0, t1 = self._t_sample, now
@@ -243,6 +253,9 @@ class HistoryInput:
         self._segments.clear()
         self._mouse.clear()
         reset, self._reset = self._reset, False
+        if ignore_reset and reset:
+            self._reset = True          # 留给下一块的开头（B3b）
+            reset = False
         slots = []
         for i in range(self.slots):
             axes = dict(forward=0.0, strafe=0.0, vertical=0.0, pitch=0.0, yaw=0.0, roll=0.0)
@@ -540,7 +553,10 @@ class MockServer:
         offset = 0.0
         t_stream = time.monotonic()
         chunk = 0                # the stream's chunk number: it goes on across rollouts, as the engine's does
-        rollout_chunk = 0        # the chunk's place in its rollout; 0 is the first, with the 1+4+4+4 layout
+        # B3b：连上时引擎正在放一轮，先发在途的那一块（mid-rollout，16 帧），客户端的 RESET 在下一块开头
+        # 才被采到——真引擎就是这样（B1 的数据：客户端收到的头一块是 16 帧的剩块）
+        rollout_chunk = 1        # the chunk's place in its rollout; 0 is the first, with the 1+4+4+4 layout
+        leftover = True
         rollout_frames = 0
         while not stop.is_set() and (cfg.duration_s <= 0 or time.monotonic() - t_stream < cfg.duration_s):
             await self._hold(stop)       # the engine's chunk gate: before the chunk starts, before its input is sampled
@@ -548,6 +564,12 @@ class MockServer:
                 break
             if cfg.rollout_frames and rollout_frames >= cfg.rollout_frames:
                 rollout_chunk = 0        # the engine starts a new rollout after --frame_num frames
+            if not leftover and (rollout_chunk == 0 or inp.pending_reset()):
+                # B3b：一轮的首块比正常节奏晚（真引擎量到 0.37 到 0.8 秒）。RESET 在采样的时候才被看到，
+                # 但引擎的重开账务（empty_cache 那一段）在生成开始以前
+                await self._sleep(cfg.rollout_start_ms / 1000.0, stop)
+                if stop.is_set():
+                    break
             plan = plan_chunk(rng, cfg.gen, cfg.jitter_ms, chunk, cfg.drop_every, cfg.stall_every,
                               cfg.stall_ms)
             if plan.stall_s > 0:
@@ -556,9 +578,11 @@ class MockServer:
                 if stop.is_set():
                     break
             t_start = time.monotonic()
-            axes, summary = inp.sample(rollout_chunk)  # the engine samples the input as the chunk starts
+            axes, summary = inp.sample(rollout_chunk, ignore_reset=leftover)  # the engine samples the input as the chunk starts
             summary["chunk"] = chunk                   # ...but the stream numbers chunks across rollouts
-            if summary["reset"] and rollout_chunk != 0:
+            if leftover:
+                leftover = False
+            elif summary["reset"] and rollout_chunk != 0:
                 rollout_chunk = 0        # R ends the rollout: this chunk is the first of the next one
                 self.stats["resets"] += 1
             first = rollout_chunk == 0
@@ -621,7 +645,10 @@ class MockServer:
         codec = cfg.codec_id
         base = chunks[0]["t_gen_start_ns"]
         t_stream = time.monotonic()
-        first = True                # the chunk that starts now opens a rollout
+        # B3b：连上时引擎正在放一轮，先发在途的那一块（不带 FIRST，RESET 也不吃），下一块才是新一轮的
+        # 首块。录制的节奏原样发，不加人为的延迟
+        first = False
+        leftover = True
         rollout_frames = 0
         for c in chunks:
             if stop.is_set():
@@ -633,13 +660,17 @@ class MockServer:
             if rel_start is not None:
                 await self._sleep(t_stream + rel_start - time.monotonic(), stop)
             t_start = time.monotonic()
-            axes, summary = inp.sample(c["chunk"])
+            axes, summary = inp.sample(c["chunk"], ignore_reset=leftover)
+            if leftover:
+                leftover = False
             # The ACKs keep the test card's rules for rollouts (see _generate): a client's RESET, or
             # rollout_frames frames into a rollout, makes the chunk that starts next the first of a new one,
             # which echoes the anchor's identity poses whatever the CONTROL asked for. A first chunk has the
             # 1+4+4+4 layout, so only its first 13 frames are sent. The frames themselves are the
-            # recording's and go on from where it is: a reset does not rewind the pictures.
-            if summary["reset"]:
+            # recording's and go on from where it is: a reset does not rewind the pictures. The chunk in
+            # flight when the client connects is a leftover of the old rollout (B3b): no FIRST, and the
+            # client's RESET stays pending for the chunk that starts next.
+            elif summary["reset"]:
                 self.stats["resets"] += 1
                 first = True
             if cfg.rollout_frames and rollout_frames >= cfg.rollout_frames:
@@ -743,6 +774,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rollout-frames", type=int, default=Config.rollout_frames,
                    help="end a rollout after this many frames and start a new one, as the engine does "
                         "with its --frame_num (361 is about 22 s)")
+    p.add_argument("--rollout-start-ms", type=float, default=Config.rollout_start_ms,
+                   help="a rollout's first chunk starts this many ms later than the cadence, as the "
+                        "engine's does (B3b: 0.37-0.8 s measured). 0: never")
     p.add_argument("--seed", type=int, default=Config.seed)
     p.add_argument("--no-throttle", action="store_true",
                    help="the old behaviour: never hold a chunk, whatever the client's CONTROL says")

@@ -11,6 +11,9 @@
 //   8. 起步那一段暂停：恢复以后从第 0 帧放起，起点是恢复的时刻
 //   6. 起步：帧不够时最多等 startTimeout，然后用现有的起步；reset() 回到等待
 //   7. 缓冲里留着比已显示更旧的帧时，照样能判出欠载
+//   10. B3b 起步：按真引擎的节奏（16 帧的剩块、重开的首块 13 帧晚 1.5 秒、以后每块 1.0 秒）建模，
+//       老规则（startFrames 0）欠载，新规则不欠载，上屏的第一帧是新一轮首块的第一帧；
+//       不丢剩帧时从剩块放起也不欠载；超时的路照旧
 //
 // 退出码：0 = 全部通过；非 0 = 失败，失败项打印到 stderr，带行号。
 
@@ -88,10 +91,13 @@ std::optional<uint64_t> tick(Pacer& pacer, FakeBuffer& buffer, int64_t& nowNs) {
     return id;
 }
 
-// 新的节拍器和一个放了目标深度 8 帧的缓冲
+// 新的节拍器和一个放了目标深度 8 帧的缓冲。老规则（startFrames 0）：这些测的是别的规则，起步按
+// 12 月 16 日以前的来；新规则起步的测试在下面 10、11、12
 Pacer started(FakeBuffer& buffer, int64_t& nowNs) {
     Pacer pacer;
-    pacer.configure(Pacer::Config{});
+    Pacer::Config cfg;
+    cfg.startFrames = 0;
+    pacer.configure(cfg);
     pacer.reset(kStartNs);
     buffer.add(0, 7);
     nowNs = kStartNs;
@@ -284,10 +290,12 @@ int main() {
         CHECK(pacer.stats().underruns == 0, "跳过积压不算欠载");
     }
 
-    // ---- 8. 起步那一段暂停 ----
+    // ---- 8. 起步那一段暂停（老规则：起步深度就是目标深度）----
     {
         Pacer pacer;
-        pacer.configure(Pacer::Config{});
+        Pacer::Config cfg;
+        cfg.startFrames = 0;
+        pacer.configure(cfg);
         pacer.reset(kStartNs);
         FakeBuffer buffer;
         int64_t now = kStartNs;
@@ -303,10 +311,12 @@ int main() {
         CHECK(pacer.stats().underruns == 0, "不算欠载");
     }
 
-    // ---- 6. 起步和 reset ----
+    // ---- 6. 起步和 reset（超时给 2 秒：默认是 5 秒，测试跑不了那么久）----
     {
         Pacer pacer;
-        pacer.configure(Pacer::Config{});
+        Pacer::Config cfg;
+        cfg.startTimeoutNs = 2 * kNsPerSecond;
+        pacer.configure(cfg);
         pacer.reset(kStartNs);
         FakeBuffer buffer;
         int64_t now = kStartNs;
@@ -386,6 +396,7 @@ int main() {
         Pacer pacer;
         Pacer::Config cfg;
         cfg.targetFrames = 12;
+        cfg.startFrames = 0;
         pacer.configure(cfg);
         pacer.reset(kStartNs);
         FakeBuffer buffer;
@@ -407,6 +418,155 @@ int main() {
         CHECK(pacer.stats().underruns == 0, "浅缓冲恢复期间不欠载");
         CHECK(pacer.stats().dropped == 0, "浅缓冲恢复期间不丢帧");
         CHECK(buffer.frames.size() >= 10, "浅缓冲（4 帧）经自适应慢放自动蓄水回到目标深度（>=10 帧）");
+    }
+
+    // ---- 10. B3b 起步：真引擎的节奏 ----
+    // 按 B1 12 月 16 日量到的建模（时间从剩块的第一帧到齐算起，60 Hz 的拍）：
+    //   剩块 A：16 帧，4 组在 +0/50/100/150 毫秒到齐（隧道快的时候）；
+    //   渲染器一连上发 RESET；带 FIRST 的 ACK（新一轮首块 B 的号）在 +0.9 秒到，剩帧从此不看；
+    //   B：13 帧，生成起点 +1.5 秒（比正常节奏晚 0.5 秒），4 组在 +2.0/2.125/2.25/2.375 秒；
+    //   C、D：每块 1.0 秒，4 组在生成起点 +0.5/0.625/0.75/0.875 秒。
+    // 老规则（攒到目标深度 12 帧就放）：A 放完，B 还要 1 秒才来 → 欠载，恢复再攒 12 帧，多冻 0.3 秒；
+    // 新规则（攒到 17 帧：B 的 13 帧加 C 的头一组 4 帧）：不欠载，上屏的第一帧是 B 的第一帧。
+    {
+        struct Stream {
+            // 每一组：时刻（纳秒，从 A 的第一帧算）、帧号区间
+            std::vector<std::pair<int64_t, std::pair<uint64_t, uint64_t>>> groups;
+        };
+        auto plan = []() {
+            Stream st;
+            uint64_t id = 0;
+            auto add = [&st, &id](int64_t atMs, int n) {
+                st.groups.emplace_back(atMs * kNsPerMs, std::make_pair(id, id + n - 1));
+                id += n;
+            };
+            for (int g = 0; g < 4; ++g) {          // 剩块 A：16 帧
+                add(g * 50, 4);
+            }
+            const uint64_t firstOfB = id;          // 16：新一轮首块的第一帧
+            add(2000, 1);                          // B 的生成起点 +1.5 秒，组在 +0.5/0.625/0.75/0.875
+            add(2125, 4);
+            add(2250, 4);
+            add(2375, 4);
+            for (int chunk = 0; chunk < 16; ++chunk) {  // C 以后的 16 块：生成起点从 B 起每块 1.0 秒（B 在 1.5），比运行长
+                const int64_t gen = (2500 + chunk * 1000) * kNsPerMs;
+                for (int g = 0; g < 4; ++g) {
+                    st.groups.emplace_back(gen + (500 + g * 125) * kNsPerMs, std::make_pair(id, id + 3));
+                    id += 4;
+                }
+            }
+            return std::make_pair(st, firstOfB);
+        };
+        // 两遍：新规则（丢剩帧）和老规则（对照）
+        for (const bool legacy : {false, true}) {
+            auto [st, firstOfB] = plan();
+            Pacer pacer;
+            Pacer::Config cfg;
+            cfg.targetFrames = 12;
+            if (legacy) {
+                cfg.startFrames = 0;
+            }
+            pacer.configure(cfg);
+            pacer.reset(kStartNs);
+            FakeBuffer buffer;
+            int64_t now = kStartNs;
+            size_t nextGroup = 0;
+            bool purged = false;
+            std::optional<uint64_t> firstShown;
+            for (int i = 0; i < 8 * 60; ++i) {
+                const int64_t t = now - kStartNs;
+                while (nextGroup < st.groups.size() && st.groups[nextGroup].first <= t) {
+                    buffer.add(st.groups[nextGroup].second.first, st.groups[nextGroup].second.second);
+                    ++nextGroup;
+                }
+                if (!legacy && !purged && t >= 900 * kNsPerMs) {   // 带 FIRST 的 ACK 到了：上一轮的剩帧不看
+                    for (auto it = buffer.frames.begin(); it != buffer.frames.end() && *it < firstOfB;) {
+                        it = buffer.frames.erase(it);
+                    }
+                    purged = true;
+                }
+                const auto shown = tick(pacer, buffer, now);
+                if (shown && !firstShown) {
+                    firstShown = shown;
+                }
+            }
+            if (legacy) {
+                CHECK(pacer.stats().underruns >= 1, "老规则：B 还没来 A 就放完了，欠载");
+                CHECK(pacer.stats().repeats > 0, "老规则：起步有重复显示的拍");
+                CHECK(firstShown.has_value() && *firstShown == 0, "老规则：从剩块的第一帧放起");
+            } else {
+                CHECK(pacer.stats().underruns == 0, "新规则：起步不欠载");
+                CHECK(pacer.stats().repeats == 0, "新规则：起步没有重复显示");
+                CHECK(firstShown.has_value() && *firstShown == firstOfB, "新规则：上屏的第一帧是新一轮首块的第一帧");
+            }
+        }
+    }
+
+    // ---- 11. B3b：不丢剩帧（--no-stale-drop）时新规则从剩块放起，也不欠载 ----
+    {
+        Pacer pacer;
+        Pacer::Config cfg;
+        cfg.targetFrames = 12;
+        pacer.configure(cfg);
+        pacer.reset(kStartNs);
+        FakeBuffer buffer;
+        int64_t now = kStartNs;
+        // A：16 帧在 +0/50/100/150 毫秒；B：13 帧在 +2.0 到 2.375 秒；C 起来按每块 1.0 秒
+        uint64_t id = 0;
+        std::vector<std::pair<int64_t, std::pair<uint64_t, uint64_t>>> groups;
+        auto add = [&groups, &id](int64_t atMs, int n) {
+            groups.emplace_back(atMs * kNsPerMs, std::make_pair(id, id + n - 1));
+            id += n;
+        };
+        for (int g = 0; g < 4; ++g) {
+            add(g * 50, 4);
+        }
+        add(2000, 1);
+        add(2125, 4);
+        add(2250, 4);
+        add(2375, 4);
+        for (int chunk = 0; chunk < 16; ++chunk) {  // C 以后的 16 块：生成起点从 B 起每块 1.0 秒（B 在 1.5），比运行长
+            const int64_t gen = (2500 + chunk * 1000) * kNsPerMs;
+            for (int g = 0; g < 4; ++g) {
+                groups.emplace_back(gen + (500 + g * 125) * kNsPerMs, std::make_pair(id, id + 3));
+                id += 4;
+            }
+        }
+        size_t nextGroup = 0;
+        std::optional<uint64_t> firstShown;
+        for (int i = 0; i < 8 * 60; ++i) {
+            const int64_t t = now - kStartNs;
+            while (nextGroup < groups.size() && groups[nextGroup].first <= t) {
+                buffer.add(groups[nextGroup].second.first, groups[nextGroup].second.second);
+                ++nextGroup;
+            }
+            const auto shown = tick(pacer, buffer, now);
+            if (shown && !firstShown) {
+                firstShown = shown;
+            }
+        }
+        CHECK(pacer.stats().underruns == 0, "不丢剩帧：从剩块放起也不欠载（剩块 16 帧加首块 13 帧够 17）");
+        CHECK(firstShown.has_value() && *firstShown == 0, "不丢剩帧：从剩块的第一帧放起");
+    }
+
+    // ---- 12. B3b：超时的路照旧（流只来了一块，等到 startTimeout 用现有的起步；超时给 2 秒）----
+    {
+        Pacer pacer;
+        Pacer::Config cfg;
+        cfg.targetFrames = 12;
+        cfg.startTimeoutNs = 2 * kNsPerSecond;
+        pacer.configure(cfg);
+        pacer.reset(kStartNs);
+        FakeBuffer buffer;
+        int64_t now = kStartNs;
+        buffer.add(0, 12);                 // 13 帧：不到起步深度 17
+        bool ran = false;
+        for (int i = 0; i < 3 * 60 && !ran; ++i) {
+            const auto shown = tick(pacer, buffer, now);
+            ran = shown.has_value();
+        }
+        CHECK(ran, "攒不够 17 帧，过了 startTimeout 用现有的起步");
+        CHECK(pacer.shown() == 0, "从最旧的那一帧放起");
     }
 
     if (g_failures == 0) {

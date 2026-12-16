@@ -1,0 +1,50 @@
+LINGBOT_ROLLOUT_STREAM=1
+00:39:26 INFO loading /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-14b-causal-fast/Wan2.1_VAE.pth
+00:39:27 INFO Fused decoder on cuda:0 (compile=max-autotune-no-cudagraphs)
+00:39:27 INFO Loading WanModelFast from /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast
+00:39:27 INFO config.json not found in /root/lingbot-world-v2-realtime/weights/lingbot-world-v2-1.3b-causal-fast; building WanModelFast from the task config and loading safetensors weights.
+There are modules in WanModelFast that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+00:39:29 INFO FP8 rowwise enabled on 420 of 420 Linear layers
+00:39:29 INFO Inductor: multi_kernel=1, coordinate_descent_tuning, realize_reads_threshold=8
+00:39:30 INFO torch.compile enabled (mode=1)
+00:39:30 WARNING bridge listening on 127.0.0.1:9000 (832x464, jpeg, keys from client); model built in 10.2 s, warming up
+/root/lingbot-world-v2-realtime/reference/wan/modules/vae2_1.py:649: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with amp.autocast(dtype=self.dtype):
+  0%|          | 0/256 [00:00<?, ?it/s]00:39:37 INFO empty_cache at the start of a rollout: 51.9 ms
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_warp_int8_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.quant_per_block_int8_fuse_sub_mean_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.transpose_pad_permute_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/root/lingbot-world-v2-realtime/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py:1481: UserWarning: Dynamo does not know how to trace the builtin `sageattention._fused.PyCapsule.scale_fuse_quant_cuda.` This function is either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use `torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+  0%|          | 1/256 [00:53<3:46:35, 53.32s/it]  1%|          | 2/256 [01:03<1:57:29, 27.76s/it]  1%|          | 3/256 [01:03<1:05:09, 15.45s/it]  2%|▏         | 4/256 [01:04<40:44,  9.70s/it]    2%|▏         | 5/256 [01:10<34:41,  8.29s/it]  2%|▏         | 6/256 [01:11<24:07,  5.79s/it]00:40:49 INFO warm-up done at chunk 6 (23.3 s since first chunk)
+00:40:49 WARNING warm-up done at chunk 6: streaming from now on
+  3%|▎         | 7/256 [01:12<17:26,  4.20s/it]  3%|▎         | 8/256 [01:13<13:04,  3.16s/it]  4%|▎         | 9/256 [01:14<10:09,  2.47s/it]  4%|▍         | 10/256 [01:15<08:11,  2.00s/it]  4%|▍         | 11/256 [01:16<06:51,  1.68s/it]  5%|▍         | 12/256 [01:17<05:57,  1.46s/it]00:40:55 INFO client 127.0.0.1 connected
+  5%|▌         | 13/256 [01:18<05:19,  1.31s/it]00:40:56 INFO ACK chunk=13 seq=None forward=+0.00 strafe=+0.00 yaw=+0.00 onset=none RESET
+  5%|▌         | 13/256 [01:18<24:28,  6.04s/it]
+00:40:56 INFO rollout 0 reset by the player
+00:40:56 INFO rollout 1 done; looping (seed 43)
+  0%|          | 0/256 [00:00<?, ?it/s]00:40:56 INFO empty_cache at the start of a rollout: 27.8 ms
+  0%|          | 1/256 [00:00<02:16,  1.87it/s]  1%|          | 2/256 [00:01<02:30,  1.68it/s]00:40:58 INFO HELD reason=depth seconds=0.554 depth=16 target=12
+  1%|          | 3/256 [00:02<04:01,  1.05it/s]00:40:59 INFO CHUNK chunk=15 rollout=1 frames=16/16 kb=20.2 enc_ms=1.91 s_per_chunk=1.328 queue=0 dropped=0 ack_forward=+0.00
+  2%|▏         | 4/256 [00:03<03:56,  1.07it/s]  2%|▏         | 5/256 [00:04<03:57,  1.06it/s]  2%|▏         | 6/256 [00:05<03:57,  1.05it/s]00:41:02 INFO HELD reason=depth seconds=0.060 depth=16 target=12
+  3%|▎         | 7/256 [00:06<04:01,  1.03it/s]00:41:03 INFO HELD reason=depth seconds=0.041 depth=16 target=12
+  3%|▎         | 8/256 [00:07<04:02,  1.02it/s]  4%|▎         | 9/256 [00:08<03:59,  1.03it/s]00:41:05 INFO HELD reason=depth seconds=0.334 depth=16 target=12
+  4%|▍         | 10/256 [00:09<04:22,  1.07s/it]  4%|▍         | 11/256 [00:10<04:13,  1.03s/it]  5%|▍         | 12/256 [00:11<04:06,  1.01s/it]  5%|▌         | 13/256 [00:12<04:01,  1.01it/s]00:41:09 INFO CHUNK chunk=25 rollout=1 frames=16/16 kb=20.3 enc_ms=1.61 s_per_chunk=0.972 queue=0 dropped=0 ack_forward=+0.00
+  5%|▌         | 14/256 [00:13<03:57,  1.02it/s]  6%|▌         | 15/256 [00:14<03:53,  1.03it/s]00:41:11 INFO HELD reason=depth seconds=0.010 depth=16 target=12
+  6%|▋         | 16/256 [00:15<03:51,  1.03it/s]00:41:12 INFO HELD reason=depth seconds=0.060 depth=16 target=12
+  7%|▋         | 17/256 [00:16<03:53,  1.02it/s]  7%|▋         | 18/256 [00:17<03:50,  1.03it/s]  7%|▋         | 19/256 [00:18<03:49,  1.03it/s]00:41:15 INFO the client asked to quit
+00:41:15 INFO client 127.0.0.1 disconnected; 317 frames and 6.3 MB sent so far
+00:41:15 INFO HELD reason=depth seconds=0.252 depth=0 target=0
+  8%|▊         | 20/256 [00:19<04:05,  1.04s/it]  8%|▊         | 21/256 [00:20<03:58,  1.01s/it]  8%|▊         | 21/256 [00:20<03:52,  1.01it/s]
+BRIDGE chunks=27 frames=317 sent=6.3MB enc_ms_p50=2.027630340307951 kb_p50=20.41796875 s_per_chunk_median=0.9542598598636687 dropped_engine=0 dropped_bridge=0 rollouts=2 warm_dropped=93 clients=1 served=27.1s error=None THROTTLE waits 7 (pause 0, depth 7), waited 1.31 s (pause 0.00, depth 1.31), deepest buffer 24 frames, controls 1200

@@ -48,6 +48,28 @@ void DecodeLoop::run(void) {
             m_queue.pop_front();
         }
 
+        // B3b：重开请求发出以后、门槛设下以前，帧不接进缓冲（老块和新一轮首块之间的帧都丢，免得节拍器在
+        // 老帧上起步）
+        if (m_holdFrames.load(std::memory_order_relaxed)) {
+            ++m_staleDropped;
+            continue;
+        }
+        // B3b：重开换来的新一轮首块的门槛设了以后，chunk 号比它小的帧是上一轮的剩帧，在解码以前就丢；
+        // 武装了清理的时候（门槛设下的第一帧，或按 R 以后的第一帧）把缓冲清掉、播放序号从新的一帧重新数
+        //（--until-frame 的“第 N 个神经帧”从新一轮的首帧数）
+        if (const uint32_t dropBefore = m_dropBeforeChunk.load(std::memory_order_relaxed); dropBefore > 0) {
+            const bool armed = m_purgePending.load(std::memory_order_relaxed);
+            if (armed) {
+                m_staleDropped += m_buffer.clear();
+                m_hasLast = false;
+                m_purgePending.store(false, std::memory_order_relaxed);
+            }
+            if (frame.chunk < dropBefore) {
+                ++m_staleDropped;
+                continue;
+            }
+        }
+
         VideoFrame out;
         out.chunk = frame.chunk;
         out.idx = frame.idx;
@@ -98,4 +120,16 @@ void DecodeLoop::run(void) {
         m_buffer.push(std::move(out), nowNs());
         ++m_decoded;
     }
+}
+
+void DecodeLoop::dropFramesBefore(uint32_t chunk) {
+    uint32_t current = m_dropBeforeChunk.load(std::memory_order_relaxed);
+    while (chunk > current && !m_dropBeforeChunk.compare_exchange_weak(current, chunk,
+                                                                      std::memory_order_relaxed)) {
+    }
+    m_purgePending.store(true, std::memory_order_relaxed);      // 每次都重新武装（按 R 以后也要清一次）
+}
+
+void DecodeLoop::holdFrames(bool on) {
+    m_holdFrames.store(on, std::memory_order_relaxed);
 }

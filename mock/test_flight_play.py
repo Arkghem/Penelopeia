@@ -263,18 +263,21 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await server.stop()
             files, widths = {}, {}
-            for name in ("client_frames.csv", "client_session.csv"):
+            for name in ("client_frames.csv", "client_session.csv", "client_acks.csv"):
                 if (Path(tmp) / name).exists():
                     with open(Path(tmp) / name, newline="") as f:
                         files[name] = list(csv.DictReader(f))
                     with open(Path(tmp) / name, newline="") as f:
                         counts = [len(r) for r in csv.reader(f)]
-                    widths[name] = (counts[0], min(counts[1:]), max(counts[1:]))
+                    body = counts[1:]
+                    # B3b 起步晚（第一帧 3 秒上下才上屏）：duration 太短的运行一行正文都没有
+                    widths[name] = (counts[0], min(body) if body else counts[0], max(body) if body else counts[0])
         return proc.returncode, (out + err).decode(), files, widths
 
     async def test_fly(self):
+        # B3b：重新起飞的第二段（重开 → 画面黑 2 秒上下 → 新一轮首帧）要 12 秒上下才回来，14 秒太短
         code, out, files, widths = await self.run_renderer(
-            "--fly", "--script-flight", "--script-reset", str(RESET_SECONDS), "--duration-s", str(FLY_SECONDS))
+            "--fly", "--script-flight", "--script-reset", str(RESET_SECONDS), "--duration-s", "18")
         self.assertEqual(code, 0, out)
         self.assertIn("离屏：832 x 464", out)
         self.assertIn("飞行：角度模式", out)
@@ -283,16 +286,16 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
 
         frames = [r for r in files["client_frames.csv"] if r["t_submit_ns"]]
         # 不看帧率：机器被占着时渲染器只有 20 帧/秒，飞行按物理步推进，轨迹不随帧率变
-        self.assertGreater(len(frames), 150, "14 秒的拍数")
+        self.assertGreater(len(frames), 150, "18 秒的拍数")
         first = next(i for i, r in enumerate(frames) if r["frame_id"])
         rows = frames[first:]
         for name in FLIGHT_COLUMNS:
             self.assertTrue(all(r[name] != "" for r in rows), f"{name} 在飞的拍上都有值")
         # 每行的列数和表头一样：帧的位姿未知时（连上以后的第一个 chunk）留空，不是少写
         self.assertEqual(widths["client_frames.csv"][1:], (widths["client_frames.csv"][0],) * 2)
-        # 位姿回显：第一个 chunk 没有回显（它在客户端发出第一条带位姿的 CONTROL 之前就开始生成了），之后都有
-        self.assertTrue(all(r["frame_yaw_deg"] == "" for r in rows if at_time(r, rows[0]) < 0.7))
-        self.assertTrue(all(r["frame_yaw_deg"] != "" for r in rows if 1.0 <= at_time(r, rows[0]) <= 9.5))
+        # 位姿回显（B3b 以后）：没有回显的那一块（客户端发出第一条带位姿的 CONTROL 以前就开始生成的剩块）
+        # 被丢掉、从不上屏，上屏的每一拍都带回显——新一轮首块的回显是重开那条 CONTROL 的单位矩阵
+        self.assertTrue(all(r["frame_yaw_deg"] != "" for r in rows), "上屏的每一拍都带回显")
 
         clock0 = int(rows[0]["t_submit_ns"])
 
@@ -382,7 +385,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("追尾相机：最快", out)
 
     async def test_walk_has_blank_flight_columns(self):
-        code, out, files, widths = await self.run_renderer("--poses", "--duration-s", "2", cap=20.0)
+        code, out, files, widths = await self.run_renderer("--poses", "--duration-s", "6", cap=20.0)
         self.assertEqual(code, 0, out)
         self.assertNotIn("飞行：", out)
         session = files["client_session.csv"][0]
@@ -460,7 +463,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session["drone_model"], "cube_magenta.glb")
             self.timedColumns(out, files["client_frames.csv"], bloom=False)
 
-            code, out, files, widths = await self.run_renderer("--poses", "--post", "--duration-s", "2", cap=20.0)
+            code, out, files, widths = await self.run_renderer("--poses", "--post", "--duration-s", "6", cap=20.0)
             self.assertEqual(code, 0, out)
             session = files["client_session.csv"][0]
             self.assertIn("后处理：开", out)
@@ -483,12 +486,14 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_motion_columns(self):
         """动态模糊（C20 的后半）：后处理开着时默认开（--no-motion-blur 关，--no-post 全关，--shutter-deg 0 关）；相机和无人机
-        都不动的那几拍和关着逐字节相同（悬停、不画无人机）；量到时间的拍上有 gpu_motion_ms；参数不对、后处理没开就给参数都被拒。"""
+        都不动的一拍和关着逐字节相同（同一遍里按拍停的开关两张，B3b 以后跨运行的截图比不了：退出的拍随起步的
+        时机变，模糊的抖动跟着拍号走）；量到时间的拍上有 gpu_motion_ms；参数不对、后处理没开就给参数都被拒。"""
         with tempfile.TemporaryDirectory() as tmp:
-            shots = [Path(tmp) / f"static_{name}.png" for name in ("on", "off")]
-            for shot, extra in zip(shots, ((), ("--no-motion-blur",))):
+            dumps = [Path(tmp) / f"static_{name}" for name in ("on", "off")]
+            for dump, extra in zip(dumps, ((), ("--no-motion-blur",))):
                 code, out, files, widths = await self.run_renderer(
-                    "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--until-frame", "12", "--screenshot", str(shot),
+                    "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--until-frame", "12",
+                    "--dump-beats", f"12:12:{dump}", "--dump-ab-no-motion-blur",
                     "--window", "1664x928", *extra, cap=40.0)
                 self.assertEqual(code, 0, out)
                 session = files["client_session.csv"][0]
@@ -497,7 +502,9 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                 self.timedColumns(out, files["client_frames.csv"], motion=not extra)
                 self.assertIn("动态模糊：开，快门 180 度、每个像素 8 个采样点、位移的上限 40 像素" if not extra
                               else "动态模糊：关（--no-motion-blur）", out)
-            self.assertEqual(shots[0].read_bytes(), shots[1].read_bytes(), "相机不动的一拍：开着动态模糊和关着逐字节相同")
+            on, off = dumps[0] / "beat_000012.png", dumps[0] / "beat_000012_off.png"
+            self.assertTrue(on.exists() and off.exists(), "按拍停的开关两张都在")
+            self.assertEqual(on.read_bytes(), off.read_bytes(), "相机不动的一拍：开着动态模糊和关着逐字节相同")
 
             # --no-post 全关（画着无人机，后处理本来默认开）；--shutter-deg 0 也关
             glb = Path(tmp) / "cube_magenta.glb"
@@ -505,7 +512,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             for base, extra, message, bloom in (
                     (("--fly", "--no-wind", "--drone", str(glb)), ("--no-post",), "后处理：关", False),
                     (("--poses", "--post"), ("--shutter-deg", "0"), "动态模糊：关（快门是 0）", True)):
-                code, out, files, widths = await self.run_renderer(*base, "--duration-s", "2", *extra, cap=20.0)
+                code, out, files, widths = await self.run_renderer(*base, "--duration-s", "6", *extra, cap=20.0)
                 self.assertEqual(code, 0, out)
                 self.assertEqual(files["client_session.csv"][0]["motion_blur"], "0")
                 self.assertIn(message, out)
@@ -532,11 +539,11 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         clocks = []
         for _ in range(2):
             code, out, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--flight-fixed-step", "--no-wind", "--no-hud", "--duration-s", "4", cap=20.0)
+                "--fly", "--script-flight", "--flight-fixed-step", "--no-wind", "--no-hud", "--duration-s", "8", cap=20.0)
             self.assertEqual(code, 0, out)
             rows = files["client_frames.csv"]
             first = next(i for i, r in enumerate(rows) if r["frame_id"])
-            self.assertGreater(len(rows), first + 121, "4 秒里第一个神经帧上屏以后不止 121 拍")
+            self.assertGreater(len(rows), first + 121, "8 秒里第一个神经帧上屏以后不止 121 拍")
             clocks.append([float(rows[first + k]["flight_t"]) for k in (30, 60, 120)])
         self.assertEqual(clocks[0], clocks[1], "两次运行同一拍上的物理时钟相同")
         self.assertAlmostEqual(clocks[0][0] - clocks[0][1], -0.5, places=6, msg="30 拍正好半秒")
@@ -559,7 +566,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "beats"
             code, log, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--duration-s", "2", "--dump-ab-no-motion-blur",
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--post", "--duration-s", "6", "--dump-ab-no-motion-blur",
                 "--dump-beats", f"12:14:{out}", cap=20.0)
             self.assertEqual(code, 0, log)
             for beat in (12, 13, 14):
@@ -599,7 +606,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(session["dissolve"], amount)
                 self.assertEqual(widths["client_session.csv"][1:], (widths["client_session.csv"][0],) * 2, "每行的列数和表头一样")
                 self.assertIn(text, out)
-            code, out, files, widths = await self.run_renderer("--poses", "--duration-s", "2", cap=20.0)
+            code, out, files, widths = await self.run_renderer("--poses", "--duration-s", "6", cap=20.0)
             self.assertEqual(code, 0, out)
             self.assertEqual(files["client_session.csv"][0]["dissolve"], "0.00", "不画无人机时溶解噪声是 0")
             self.assertNotIn("溶解噪声：", out)
@@ -632,7 +639,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             glb, out = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
             build_cube_glb(glb)
             code, log, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "2",
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "6",
                 "--dump-ab-no-dissolve", "--dump-beats", f"12:14:{out}", cap=20.0)
             self.assertEqual(code, 0, log)
             for beat in (12, 13, 14):
@@ -665,7 +672,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             glb, out = Path(tmp) / "cube_magenta.glb", Path(tmp) / "beats"
             build_cube_glb(glb)
             code, log, files, widths = await self.run_renderer(
-                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "2",
+                "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--duration-s", "6",
                 "--dump-ab-no-dissolve", "--dump-ab-no-drone", "--dump-beats", f"12:13:{out}", cap=20.0)
             self.assertEqual(code, 0, log)
             for beat in (12, 13):
@@ -806,7 +813,7 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             build_cube_glb(glb)
             code, out, files, widths = await self.run_renderer(
                 "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--dissolve", "0", "--script-reset", str(reset_at),
-                "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "9.5", cap=45.0)
+                "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "14", cap=45.0)
             self.assertEqual(code, 0, out)
             with open(dump / "beats.csv", newline="") as f:
                 beats = list(csv.DictReader(f))
@@ -815,19 +822,28 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             flight_t = [float(r["flight_t"]) if r["flight_t"] else None for r in rows]
             reset_beat = next(i for i in range(1, len(rows)) if flight_t[i] is not None and flight_t[i - 1] is not None
                               and flight_t[i] < flight_t[i - 1])
-            # 按 R 的时候缓冲里还有上一轮的半块（节拍器 750 毫秒，一块 16 帧一秒），这一块放完、新一轮的首帧才上屏。
-            # 块号和这一拍同一个的拍都是上一轮的帧
-            old_chunk = rows[reset_beat]["chunk"]
-            last_old = max(i for i in range(reset_beat, len(rows)) if rows[i]["chunk"] == old_chunk and rows[i]["frame_id"])
-            self.assertGreaterEqual(last_old - reset_beat, 8, "按 R 以后上一轮的帧还在放：之间有拍")
+            # B3b：按 R 以后画面停在最后一帧上（缓冲清掉、重开和带 FIRST 的 ACK 之间的帧不接），新一轮首帧
+            # 上屏才接着放；机体的重置也在那一拍（flight_t 倒退的那一拍就是它）
+            frozen = 1
+            i = reset_beat - 1
+            while i >= 0 and rows[i]["frame_id"] and rows[i]["frame_id"] == rows[reset_beat - 1]["frame_id"]:
+                frozen += 1
+                i -= 1
+            self.assertGreaterEqual(frozen, 60, f"按 R 以后画面停了 {frozen} 拍（剩帧不看，攒起步深度要 1 秒以上）")
+            acks = files["client_acks.csv"]
+            first_acks = [a for a in acks if a["flags"] and int(a["flags"]) & 2]
+            self.assertTrue(first_acks, "重开换来的带 FIRST 的 ACK")
+            self.assertEqual((int(rows[reset_beat]["chunk"]), int(rows[reset_beat]["idx"])),
+                             (int(first_acks[-1]["chunk"]), 0),
+                             f"重新起飞的第一帧是 {rows[reset_beat]['chunk']}:{rows[reset_beat]['idx']}，"
+                             f"带 FIRST 的块是 {first_acks[-1]['chunk']}")
             self.assertLess(reset_beat, last, "留图的范围要盖住重新起飞")
-            self.assertLess(last_old, last, "留图的范围要盖住上一轮的帧放完")
-            for beat in sorted({reset_beat + 1, (reset_beat + last_old) // 2, last_old}):
+            for beat in sorted({reset_beat, min(reset_beat + 60, last)}):
                 path = dump / f"beat_{beat:06d}.png"
                 self.assertTrue(path.exists(), f"第 {beat} 拍没有留图")
                 self.assertTrue(any(int(b["beat"]) == beat for b in beats), f"beats.csv 里没有第 {beat} 拍")
                 _, _, pixels = png_pixels(path.read_bytes())
-                self.assertAtHover(pixels, f"重新起飞以后第 {beat - reset_beat} 拍（上一轮的帧，块 {old_chunk}）")
+                self.assertAtHover(pixels, f"重新起飞以后第 {beat - reset_beat} 拍")
 
     async def test_model_props(self):
         """模型自己的桨（C18b）：名字像桨、网格以它的原点为毂的节点是枢轴，桨跟着对到的电机转；--no-model-props 回到自己画

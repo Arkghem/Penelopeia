@@ -402,11 +402,13 @@ class StreamTests(ServerCase):
         frames = c.of(wire.T_FRAME)
         ids = [(f["chunk"], f["idx"]) for f in frames]
         self.assertTrue(all(b > a for a, b in zip(ids, ids[1:])), ids)      # never out of order or repeated
-        self.assertEqual([f["idx"] for f in frames if f["chunk"] == 0], list(range(13)))  # 1+4+4+4
+        # B3b：连上时引擎正在放一轮，先发在途的那一块（mid-rollout，16 帧，不带 FIRST）。这个客户端不发
+        # RESET，所以没有哪一块是新一轮的首块，都是 16 帧；带 RESET 的路径在 replay 的几条里
+        self.assertEqual([f["idx"] for f in frames if f["chunk"] == 0], list(range(16)))
         self.assertEqual([f["idx"] for f in frames if f["chunk"] == 1], list(range(16)))
         self.assertEqual({len(f["data"]) for f in frames}, {64 * 36 * 3})
         self.assertTrue(all(f["t_gen_start"] <= f["t_ready"] <= f["t_send"] for f in frames))
-        self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [13, 16])
+        self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [16, 16])
         firsts = [f for f in frames if f["flags"] & wire.FRAME_FIRST_OF_CHUNK]
         self.assertEqual([f["idx"] for f in firsts], [0] * len(firsts))
         self.assertEqual({f["data"][:3] for f in firsts}, {rgb(mock.SyntheticPattern.MARK)})  # the test card
@@ -528,9 +530,11 @@ class StreamTests(ServerCase):
         c = await self.connect(port)
         await c.until(lambda: len(c.of(wire.T_STATS)) >= 5)
         stats, acks = c.of(wire.T_STATS), c.of(wire.T_ACK)
-        self.assertEqual([s["frames"] for s in stats[:5]], [13, 16, 13, 16, 13])
+        # B3b：头一块是剩块（16 帧，计入 rollout_frames）；这个客户端不发 RESET，此后每 20 帧重开：
+        # 16 + 16 过了 20，所以 chunk 2、4 是新一轮的首块（13 帧）
+        self.assertEqual([s["frames"] for s in stats[:5]], [16, 16, 13, 16, 13])
         self.assertEqual([s["chunk"] for s in stats[:5]], [0, 1, 2, 3, 4])          # the number goes on
-        self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in acks[:5]], [True, False, True, False, True])
+        self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in acks[:5]], [False, False, True, False, True])
         self.assertEqual(self.srv.stats["resets"], 0)                              # nobody pressed R
 
     async def test_poses_with_the_wrong_count_are_not_used(self):
@@ -621,9 +625,10 @@ class StreamTests(ServerCase):
             self.assertAlmostEqual(stats[0]["t_dit_end"] - stats[0]["t_gen_start"], 400_000_000, delta=5)
             self.assertAlmostEqual(stats[0]["t_decode_end"] - stats[0]["t_gen_start"], 600_000_000, delta=5)
             self.assertEqual(stats[1]["t_dit_end"], stats[1]["t_gen_start"])  # a missing dit_end falls back
-            # The first chunk a client is sent is flagged FIRST; a client that sends no poses gets no echo
+            # B3b：头一块是剩块（不带 FIRST）；这个客户端不发 RESET，所以没有哪一块是新一轮的首块；
+            # 不发位姿就没有回显
             self.assertEqual([(a["chunk"], bool(a["flags"] & wire.ACK_FIRST), a["applied_t_client"], a["poses"])
-                              for a in c.of(wire.T_ACK)[:2]], [(1, True, None, []), (2, False, None, [])])
+                              for a in c.of(wire.T_ACK)[:2]], [(1, False, None, []), (2, False, None, [])])
 
     async def test_replay_echoes_the_client_poses(self):
         # A replay answers poses the way the test card does, so the renderer's reprojection can be run on
@@ -644,7 +649,8 @@ class StreamTests(ServerCase):
             await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
             acks = c.of(wire.T_ACK)[:3]
             self.assertEqual([a["chunk"] for a in acks], [1, 2, 3])             # the warm-up chunk is skipped
-            self.assertEqual((acks[0]["flags"] & wire.ACK_FIRST, acks[0]["applied_t_client"]), (wire.ACK_FIRST, None))
+            # B3b：chunk 1 是连上时在途的剩块（不带 FIRST，RESET 也不吃）；chunk 2 才是 RESET 换来的新一轮首块
+            self.assertEqual((acks[0]["flags"] & wire.ACK_FIRST, acks[0]["applied_t_client"]), (0, None))
             self.assertEqual((acks[1]["flags"], acks[1]["applied_t_client"], acks[1]["poses"], acks[1]["yaw"]),
                              (wire.ACK_RESET | wire.ACK_FIRST, 55, [wire.IDENTITY_POSE] * 4, 0.0))
             self.assertEqual((acks[2]["flags"], acks[2]["poses"], acks[2]["yaw"]),
@@ -662,8 +668,9 @@ class StreamTests(ServerCase):
             port = await self.start(replay=tmp, rollout_frames=5)
             c = await self.connect(port)
             await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
+            # B3b：头一块是剩块（4 帧）；此后每 5 帧重开：chunk 3 是下一个 FIRST
             self.assertEqual([(a["chunk"], bool(a["flags"] & wire.ACK_FIRST)) for a in c.of(wire.T_ACK)[:3]],
-                             [(1, True), (2, False), (3, True)])
+                             [(1, False), (2, False), (3, True)])
 
     async def test_replay_first_chunk_has_13_frames(self):
         # A chunk flagged FIRST has the 1+4+4+4 layout, so a replay sends only the first 13 frames of a
@@ -677,11 +684,12 @@ class StreamTests(ServerCase):
             await c.writer.drain()
             await c.until(lambda: len(c.of(wire.T_STATS)) >= 3)
             frames = c.of(wire.T_FRAME)
-            self.assertEqual([f["idx"] for f in frames if f["chunk"] == 1], list(range(13)))
+            # B3b：chunk 1 是剩块，16 帧照发；chunk 2 是 RESET 换来的新一轮首块（13 帧）
+            self.assertEqual([f["idx"] for f in frames if f["chunk"] == 1], list(range(16)))
             self.assertEqual([f["idx"] for f in frames if f["chunk"] == 2], list(range(13)))
-            self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [13, 13])
+            self.assertEqual([s["frames"] for s in c.of(wire.T_STATS)[:2]], [16, 13])
             await c.until(lambda: len([f for f in c.of(wire.T_FRAME) if f["chunk"] == 3]) == 16)
-            self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in c.of(wire.T_ACK)[:3]], [True, True, False])
+            self.assertEqual([bool(a["flags"] & wire.ACK_FIRST) for a in c.of(wire.T_ACK)[:3]], [False, True, False])
 
 
 if __name__ == "__main__":

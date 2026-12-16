@@ -48,14 +48,24 @@ std::optional<uint64_t> Pacer::tick(int64_t nowNs, const Probe& probe) {
     m_lastTickNs = nowNs;
 
     if (m_state == State::Waiting) {
-        const bool enough = all.count >= m_config.targetFrames;
+        // B3b：攒够起步深度再放（重开一轮的首块比正常节奏晚，攒到目标深度会在那里欠载，见 Pacer.h）。
+        // startFrames 是 0 时的老规则留作对照（--start-frames 0）
+        const bool legacy = m_config.startFrames == 0;
+        const uint32_t startDepth = legacy ? m_config.targetFrames
+                                           : std::max(m_config.targetFrames, m_config.startFrames);
+        const bool enough = all.count >= startDepth;
         const bool waitedLong = all.count > 0 && nowNs - m_waitingSinceNs >= m_config.startTimeoutNs;
         if (!enough && !waitedLong) {
             return std::nullopt;
         }
-        // 从最旧的那一帧放起，深度最多是目标
-        const size_t span = std::min<size_t>(all.count, m_config.targetFrames) - 1;
-        m_k0 = all.newest >= span ? all.newest - span : 0;
+        if (legacy) {
+            // 从“最新往回数目标深度”的那一帧放起，深度最多是目标
+            const size_t span = std::min<size_t>(all.count, m_config.targetFrames) - 1;
+            m_k0 = all.newest >= span ? all.newest - span : 0;
+        } else {
+            m_k0 = all.oldest;      // 从最旧的一帧放起：上一轮的剩帧丢掉了的话，这就是新一轮的首帧。
+                                    // 攒得多的时候（按着暂停起步）过载规则下一拍会跳
+        }
         m_t0 = nowNs;
         m_rateOffsetFrames = 0.0;
         m_emaDepth = static_cast<double>(std::min<size_t>(all.count, m_config.targetFrames));

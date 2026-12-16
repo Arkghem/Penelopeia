@@ -174,10 +174,12 @@ public:
     KeyLatency keyLatency(void) const;
 
     // 结束会话并写出三份 CSV（如果 outputDir 非空）。返回目录路径；没写返回空。
+    // staleFramesDropped 是 B3b 重开以后丢掉的上一轮的剩帧（解码线程里丢的加缓冲里清的）。
     std::string finish(int64_t endNs, const Pacer::Stats& finalPacerStats,
                        size_t finalBufferOverflowed,
                        bool hasOffset, int64_t finalOffsetNs,
-                       std::optional<uint32_t> finalServerDroppedChunks);
+                       std::optional<uint32_t> finalServerDroppedChunks,
+                       uint64_t staleFramesDropped = 0);
 
     // 飞行的会话汇总（有画面的拍上算），写进 client_session.csv，退出时的汇总也用。不在飞时 has 是假。
     struct FlightSummary {

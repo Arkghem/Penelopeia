@@ -305,6 +305,7 @@ add_test(NAME flight_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_D
 add_test(NAME throttle_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_throttle_play.py)
 # B5：按键到像素的端到端（对着假桥接，要显卡）：两份 CSV 的列、按序号回推的两个延迟和会话的四列对拍，约 20 秒
 add_test(NAME key_latency COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_key_latency.py)
+add_test(NAME startup_play COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../mock/test_startup_play.py)
 # 无人机的网格管线（C18）：轮廓对解析的投影、近挡远、棋盘格贴图、对 CPU 的 Cook-Torrance、背景的颜色不变、桨叶和桨盘。
 # 模型是测试自己拼的 GLB，不依赖外面的资产。走真的 Composer::draw，离屏，要显卡
 add_executable(penelopeia_drone_test

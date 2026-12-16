@@ -33,6 +33,16 @@ public:
     size_t queueDropped(void) const { return m_queueDropped; }
     // 帧号倒退的次数，说明云端重开了。主线程看到它变了就重置节拍器。
     uint64_t restarts(void) const { return m_restarts; }
+    // B3b：重开换来的新一轮首块到了（带 FIRST 的 ACK），chunk 号比它小的都是上一轮的剩帧，解码线程里
+    // 直接丢掉，不接进缓冲；门槛以后的第一个帧来的时候把缓冲清掉、播放序号从它重新数。可以重复调（按 R
+    // 以后再来一次），每次都重新武装一次清理。只往大调门槛。
+    void dropFramesBefore(uint32_t chunk);
+    // 上面丢掉的剩帧的总数（会话的 stale_frames_dropped 用）
+    uint64_t staleDropped(void) const { return m_staleDropped; }
+    // B3b：重开请求发出（连上、按 R）到带 FIRST 的 ACK 之间，帧先不接进缓冲：上一轮的剩帧和重开换来的
+    // 首块之间隔着老块的帧，接进去会让节拍器在老帧上起步（门槛设下以前的竞态）。都记进 staleDropped
+    void holdFrames(bool on);
+
 
 private:
     void run(void);
@@ -54,4 +64,8 @@ private:
     std::atomic<uint64_t> m_decoded{ 0 };
     std::atomic<uint64_t> m_failed{ 0 };
     std::atomic<uint64_t> m_restarts{ 0 };
+    std::atomic<uint32_t> m_dropBeforeChunk{ 0 };   // B3b：chunk 号比它小的帧不接进缓冲
+    std::atomic<uint64_t> m_staleDropped{ 0 };
+    std::atomic<bool> m_purgePending{ false };      // 解码线程里：武装了还没做的那一次清理
+    std::atomic<bool> m_holdFrames{ false };        // B3b：重开请求和带 FIRST 的 ACK 之间不接帧
 };

@@ -43,6 +43,11 @@ struct Args {
     // 重投影（B4）。开着 --poses 时默认做，帧的位姿由 ACK 的回显给出。
     bool noWarp = false;             // 不做重投影
     bool noPoseLerp = false;         // 不按视频帧插值位姿：隐帧的 4 帧都用隐帧自己的位姿（C15 的对照）
+    // 起步的缓冲（B3b，12 月 16 日）。每轮的首块比正常节奏晚 0.37 到 0.8 秒（B1 量到），攒到目标深度就在
+    // 那里欠载；重开以后上一轮的剩帧不看
+    int startFrames = 17;            // --start-frames：起步攒够 max(目标深度, 这个数) 再放，从最旧的一帧放起；
+                                     // 0 是 12 月 16 日以前的规则（只看目标深度，做对照）
+    bool noStaleDrop = false;        // --no-stale-drop：重开以后上一轮的剩帧照旧接进缓冲（对照）
     double warpMaxDeg = 10.0;        // 一拍最多转这么多度，要转的更多时只转这么多。C16：从 15 压到 10，窗口里 [ 和 ] 能现场调
     bool warpEdgeFade = true;        // --warp-edge fade|clamp：画外区域边缘雾化淡出（默认）或原样硬拉伸（对照）
     bool hasIntrinsics = false;      // --intrinsics 给了针孔内参；不给用引擎 lake 场景的

@@ -43,6 +43,11 @@ const char* kUsage =
     "  --metrics-dir 目录   把三份 CSV 写到这里，默认不写\n"
     "  --poses              发客户端相机算出的位姿（连上后先发一次重开）；默认不发，位姿由云端算\n"
     "  --script-keys        没有窗口时照 lingbot play 的脚本点按 W：从第一个神经帧起，每 2.5 秒按 0.4 秒\n"
+    "  --start-frames n     起步攒够 max(缓冲目标, n) 帧再放，从最旧的一帧放起（B3b：每轮的首块比正常节奏晚\n"
+    "                      0.37 到 0.8 秒，攒到缓冲目标就在那里欠载）；默认 17，一轮的首块 13 帧加下一块的头一组\n"
+    "                      4 帧。给 0 是 12 月 16 日以前的规则（只看缓冲目标），对照用\n"
+    "  --no-stale-drop      重开以后上一轮的剩帧照旧接进缓冲（对照）；默认丢掉：带 FIRST 的 ACK 到了，chunk 号\n"
+    "                      比它小的帧不再解码、缓冲里已经有的清掉，会话的 stale_frames_dropped 记总数\n"
     "  --no-warp            不做重投影；开着 --poses 时默认做\n"
     "  --no-pose-lerp       不按视频帧插值位姿：一个隐帧的 4 帧都当成在隐帧自己的位姿上（C15 以前的做法，\n"
     "                      对照用）；默认把第 j 张记在从上一个隐帧走到这一个的 (j+1)/4 处\n"
@@ -258,6 +263,10 @@ Args parseArgs(int argc, char** argv) {
             args.poses = true;
         } else if (arg == "--script-keys") {
             args.scriptKeys = true;
+        } else if (const auto v = valueOf(arg, "start-frames", i, argc, argv)) {
+            args.startFrames = static_cast<int>(number<long long>(*v, "start-frames", 0, 256));
+        } else if (arg == "--no-stale-drop") {
+            args.noStaleDrop = true;
         } else if (arg == "--no-warp") {
             args.noWarp = true;
         } else if (arg == "--no-pose-lerp") {

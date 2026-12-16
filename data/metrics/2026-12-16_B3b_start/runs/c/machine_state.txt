@@ -1,0 +1,12 @@
+Wed Dec 16 08:40:50 CST 2026
+ 8:40  up 55 days, 12 hrs, 3 users, load averages: 4.23 4.79 4.78
+最占 CPU 的八个进程（两次采样，取第二次）：
+PID    %CPU  COMMAND         
+167    106.0 WindowServer    
+18473  60.6  ZCode Helper (Re
+1109   34.6  BaiduIM         
+18361  16.5  ZCode Helper    
+42064  16.3  Google Chrome He
+42057  14.7  Google Chrome He
+0      14.2  kernel_task     
+18483  4.7   ZCode Helper    
