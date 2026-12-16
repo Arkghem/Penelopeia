@@ -36,10 +36,13 @@ struct FrameUniforms {
     glm::vec4 env1x{ 0.0f };                  // 环境光的一阶项（C19）：沿 x、y、z 轴的斜率，各是一个颜色；第四个数空着
     glm::vec4 env1y{ 0.0f };
     glm::vec4 env1z{ 0.0f };
+    // 材质的现场旋钮（12 月 16 日）：x 金属度的加成（加到采样的金属度上）、y 粗糙度的缩放（乘在采样的粗糙度上）。
+    // 中性值 0 和 1 逐字节不变；z、w 空着
+    glm::vec4 metal{ 0.0f, 1.0f, 0.0f, 0.0f };
     // 溶解噪声（C21）：强度、上屏的神经帧的序号（噪声的种子）、颗粒的幅度、噪声的格子（像素）。原来的片元着色器不读它
     glm::vec4 dissolve{ 0.0f };
 };
-static_assert(sizeof(FrameUniforms) == 208);
+static_assert(sizeof(FrameUniforms) == 224);
 
 // 和 o-5M 的 MaterialParamsGLSL 同一个排法（4 个 vec4），std140 的数组里每个元素 64 字节。
 struct alignas(16) MaterialUniforms {
@@ -138,6 +141,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform Frame {
     vec4 r0; vec4 r1; vec4 r2; vec4 k; vec4 view; vec4 cameraPos; vec4 toSun; vec4 sun; vec4 ambient;
     vec4 env1x; vec4 env1y; vec4 env1z;
+    vec4 metal;    // x 金属度的加成（加法）、y 粗糙度的缩放（乘法），现场调；0 和 1 是原来的样子
 #ifdef PENELOPEIA_DISSOLVE
     vec4 dissolve;  // x 强度、y 上屏的神经帧的序号、z 颗粒的幅度、w 噪声的格子（像素）
 #endif
@@ -268,8 +272,8 @@ void main() {
         N = normalize(mat3(T, B, N) * normalTexel);
     }
     vec4 mr = texture(uMetallicRoughnessMap, vUV);
-    float metallic = mat.mrFactor.x * mr.b;
-    float roughness = clamp(mat.mrFactor.y * mr.g, 0.05, 1.0);
+    float metallic = clamp(mat.mrFactor.x * mr.b + frame.metal.x, 0.0, 1.0);
+    float roughness = clamp(mat.mrFactor.y * mr.g * frame.metal.y, 0.05, 1.0);
     float ao = 1.0 + mat.flags.w * (texture(uOcclusionMap, vUV).r - 1.0);
     vec3 emissive = mat.emissiveFactor.rgb * texture(uEmissiveMap, vUV).rgb * mat.emissiveFactor.w;
 
@@ -413,6 +417,13 @@ glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dve
     }
     const glm::dvec3 env = glm::max(ambient + env1 * n, glm::dvec3(0.0));
     return lo + surface.albedo * (1.0 - surface.metallic) * env * surface.ao + surface.emissive;
+}
+
+Surface knobbed(const Surface& s, double metallicBoost, double roughnessScale) {
+    Surface out = s;
+    out.metallic = std::clamp(s.metallic + metallicBoost, 0.0, 1.0);
+    out.roughness = std::clamp(s.roughness * roughnessScale, kMinRoughness, 1.0);
+    return out;
 }
 
 float dissolveHash(uint32_t x, uint32_t y, uint32_t seed) {
@@ -1028,6 +1039,7 @@ void Drone::setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::I
     frame.env1x = glm::vec4(light.env1[0], 0.0f);
     frame.env1y = glm::vec4(light.env1[1], 0.0f);
     frame.env1z = glm::vec4(light.env1[2], 0.0f);
+    frame.metal = glm::vec4(m_metallicBoost, m_roughnessScale, 0.0f, 0.0f);
     frame.dissolve = glm::vec4(static_cast<float>(m_dissolve.amount), static_cast<float>(neuralFrame), m_dissolve.grain, m_dissolve.cellPx);
     auto& buffer = m_frameBuffers[frameSlot % m_frameBuffers.size()];
     void* mapped = buffer.second.mapMemory(0, sizeof(FrameUniforms));

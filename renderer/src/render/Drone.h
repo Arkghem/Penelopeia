@@ -160,6 +160,11 @@ struct Surface {
 glm::dvec3 shade(const Surface& surface, const glm::dvec3& toSun, const glm::dvec3& sun,
                  const glm::dvec3& ambient, const glm::dmat3& env1 = glm::dmat3(0.0));
 
+// 材质的现场旋钮（12 月 16 日）：金属度加成（加法，−1 到 1）、粗糙度缩放（乘法，0.05 到 4），和着色器里
+// frame.metal 同一条式子（金属夹到 0 到 1、粗糙夹到 kMinRoughness 到 1）。给测试对拍；生产路径上旋钮只在
+// GPU 那边生效
+Surface knobbed(const Surface& s, double metallicBoost, double roughnessScale);
+
 // sRGB 的码值（0 到 1）换成线性，和它的逆
 double srgbToLinear(double code);
 double linearToSrgb(double linear);
@@ -183,6 +188,13 @@ public:
     // 溶解噪声拿它当种子（换一张神经帧换一次图案）
     void setFrame(size_t frameSlot, const glm::dmat4& cameraC2w, const cam::Intrinsics& intrinsics,
                   uint32_t drawWidth, uint32_t drawHeight, const drone::Light& light, uint32_t neuralFrame = 0);
+
+    // 材质的现场旋钮（12 月 16 日）：金属度加成（加到每个材质采样的金属度上，−1 到 1）和粗糙度缩放
+    // （乘在采样的粗糙度上，0.05 到 4）。中性值 0 和 1 逐字节不变；下一拍生效
+    void setMetalKnobs(float metallicBoost, float roughnessScale) {
+        m_metallicBoost = metallicBoost;
+        m_roughnessScale = roughnessScale;
+    }
 
     // 在场景通道的 rendering 里、背景之后调用；视口和裁剪要已经设成绘制矩形（Composer::draw 的 Scene）。
     // bodyToWorld：机体系（x 前、y 左、z 上，米）到那一轮基准的变换，平移是 u；metresPerU 把米换成 u。
@@ -259,6 +271,8 @@ private:
     // 带溶解噪声的那一套（C21），和上面的一一对应；强度是 0 时都是空的
     std::array<std::unique_ptr<O5MPipeline>, static_cast<size_t>(Variant::kCount)> m_dissolvePipelines;
     drone::Dissolve m_dissolve;
+    float m_metallicBoost = 0.0f;        // 材质的现场旋钮（12 月 16 日）：金属度加成、粗糙度缩放
+    float m_roughnessScale = 1.0f;
 
     // 桨叶和桨盘：几何在桨自己的坐标里（z 是转轴），record 时乘上电机的位置和转角。桨盘是单位半径的一片，record 时缩放
     bool m_props = false;              // 自己生成的桨叶和桨盘都在（C18 的做法）

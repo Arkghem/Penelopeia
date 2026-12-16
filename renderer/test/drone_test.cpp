@@ -701,12 +701,14 @@ int main() {
             const glm::dvec3 sun(2.4, 2.3, 2.2), ambient(0.20, 0.22, 0.25);
             // env1 是环境光的一阶项（C19）：列是基准里的轴、行是颜色；默认是 0，就是常数的环境光
             const auto litCase = [&](const char* name, const GlbMaterial& material, double yawDeg,
-                                     const glm::dmat3& env1 = glm::dmat3(0.0)) {
+                                     const glm::dmat3& env1 = glm::dmat3(0.0),
+                                     double metallicBoost = 0.0, double roughnessScale = 1.0) {
                 GlbMesh quad = makeQuad(0.2f, 0.2f);
                 quad.material = 0;
                 Drone drone(device, drone::ModelOptions{ .path = writeGlb("lit.glb", buildGlb({ quad }, { material }, { GlbNode{} }, nullptr)),
                                                          .sizeMeters = 0.0 },
                             kNoProps, 2);
+                drone.setMetalKnobs(static_cast<float>(metallicBoost), static_cast<float>(roughnessScale));
                 SceneInput in;
                 in.drone = &drone;
                 in.bodyToWorld = bodyToBase(glm::dvec3(0.0, 0.0, 2.0), yawDeg);
@@ -733,7 +735,7 @@ int main() {
                 surface.metallic = material.metallicFactor;
                 surface.roughness = material.roughnessFactor;
                 surface.emissive = glm::dvec3(material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]);
-                const glm::dvec3 want = drone::shade(surface, sunDir, sun, ambient, env1);
+                const glm::dvec3 want = drone::shade(drone::knobbed(surface, metallicBoost, roughnessScale), sunDir, sun, ambient, env1);
                 const Rgb px = pixelAt(pixels, cx, cy);
                 // 读回来的是 sRGB 的码值，换回线性再比
                 const glm::dvec3 gotLinear(drone::srgbToLinear(px.r / 255.0), drone::srgbToLinear(px.g / 255.0),
@@ -763,6 +765,8 @@ int main() {
             env1[1] = glm::dvec3(-0.08, -0.04, -0.02);
             env1[2] = glm::dvec3(0.02, 0.04, 0.06);
             litCase("一阶的环境光", diffuse, 20.0, env1);
+            // 现场的材质旋钮（12 月 16 日）：金属度加 0.6、粗糙度乘 0.4，GPU 和 CPU 的同一条式子对拍
+            litCase("材质旋钮", diffuse, 20.0, glm::dmat3(0.0), 0.6, 0.4);
         }
 
         // ---- 5. 背景还是原来的颜色 ----

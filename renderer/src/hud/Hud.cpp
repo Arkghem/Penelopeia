@@ -573,6 +573,15 @@ void Hud::drawFlightPanel(const HudData& data, float displayWidth) {
                       data.lightAmbientScale, data.lightSunScale);
         ImGui::TextUnformatted(line);
     }
+    // 材质的现场旋钮（12 月 16 日）：模型的贴图几乎全非金属、粗糙度 0.76 到 0.99，太哑光时现场调。
+    // 和光照的开关无关（--no-image-light 时也生效），开着无人机就印
+    if (data.hasDrone) {
+        ImGui::Separator();
+        std::snprintf(line, sizeof(line),
+                      m_hasCjkFont ? "材质 金属 %+0.2f  粗糙 ×%.2f  （B/N 金属 F/G 粗糙）" : "metal %+0.2f  rough ×%.2f  (B/N metal F/G rough)",
+                      data.metallicBoost, data.roughnessScale);
+        ImGui::TextUnformatted(line);
+    }
 
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.86f, 0.90f), "%s",

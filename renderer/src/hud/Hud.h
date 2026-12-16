@@ -67,6 +67,11 @@ struct HudData {
     double lightConc = 0.0;
     double lightMs = 0.0;
 
+    // 无人机的材质（--drone）：现场旋钮（B/N 金属度的加成、F/G 粗糙度的缩放），HUD 印一行当前值
+    bool hasDrone = false;
+    float metallicBoost = 0.0f;
+    float roughnessScale = 1.0f;
+
     // 3. 播放
     double neuralFps = 0.0;
     bool hasFrame = false;

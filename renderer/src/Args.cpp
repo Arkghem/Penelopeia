@@ -101,6 +101,8 @@ const char* kUsage =
     "  --light-tau 秒      光照在时间上平滑的时间常数，默认 0.5\n"
     "  --ambient-scale 倍  解算的环境光的倍率，默认 1.0；窗口里按 Z 减、X 加（一步 0.05，0 到 3）\n"
     "  --sun-scale 倍      解算的方向光的倍率，默认 1.0；窗口里按 C 减、V 加\n"
+    "  --metallic-boost x  金属度的加成，默认 0（Inspire 2 的贴图几乎全非金属，加上一点金属的反光）；窗口里按 B 减、N 加（−1 到 1）\n"
+    "  --roughness-scale x 粗糙度的缩放，默认 1.0，小于 1 更亮更金属；窗口里按 F 减、G 加（0.05 到 4）\n"
     "  --post              后处理（C20）：场景图上做泛光和色调映射。开着无人机时默认就开；不画无人机时要它就写这个\n"
     "  --no-post           关掉后处理，走 C18 的路\n"
     "  --bloom-threshold x 泛光的软阈值的起点（线性的亮度），默认 0.8；--bloom-knee x 膝的宽，默认 0.4；\n"
@@ -410,6 +412,10 @@ Args parseArgs(int argc, char** argv) {
             args.lightAmbientScale = real(*v, "ambient-scale", 0.0, 3.0);
         } else if (const auto v = valueOf(arg, "sun-scale", i, argc, argv)) {
             args.lightSunScale = real(*v, "sun-scale", 0.0, 3.0);
+        } else if (const auto v = valueOf(arg, "metallic-boost", i, argc, argv)) {
+            args.metallicBoost = real(*v, "metallic-boost", -1.0, 1.0);
+        } else if (const auto v = valueOf(arg, "roughness-scale", i, argc, argv)) {
+            args.roughnessScale = real(*v, "roughness-scale", 0.05, 4.0);
         } else if (const auto v = valueOf(arg, "sun", i, argc, argv)) {
             // x,y,z[,强度]
             std::array<double, 4> n = { 0.0, 0.0, 0.0, args.sunStrength };

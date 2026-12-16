@@ -194,6 +194,9 @@ struct LiveTelemetry {
     bool lightManualSun = false;
     double lightAmbientScale = 1.0;   // 现场倍率（Z/X），HUD 显示
     double lightSunScale = 1.0;       // （C/V）
+    bool hasDrone = false;            // --drone：机身画着，HUD 有“材质”那一行
+    float metallicBoost = 0.0f;       // 现场旋钮（B/N），HUD 显示
+    float roughnessScale = 1.0f;      // （F/G）
 
     bool hasShownFrame = false;
     uint32_t currentChunk = 0;
@@ -393,6 +396,9 @@ struct LiveTelemetry {
         }
         d.lightAmbientScale = lightAmbientScale;
         d.lightSunScale = lightSunScale;
+        d.hasDrone = hasDrone;
+        d.metallicBoost = metallicBoost;
+        d.roughnessScale = roughnessScale;
         return d;
     }
 };
@@ -785,6 +791,12 @@ int run(const Args& args) {
     constexpr double kLightScaleMax = 3.0;
     double lightAmbientScale = args.lightAmbientScale;
     double lightSunScale = args.lightSunScale;
+    // 材质的现场旋钮（12 月 16 日，--metallic-boost/--roughness-scale 给初值）：模型的贴图几乎全非金属、
+    // 粗糙度 0.76 到 0.99（对着 inspire2.glb 的贴图统计的），太哑光。窗口里按 B 减 N 加金属度的加成（−1 到 1）、
+    // F 减 G 加粗糙度的缩放（0.05 到 4），一步 0.05。HUD 的“材质”那一行显示当前值
+    constexpr float kMetalStep = 0.05f;
+    float metallicBoost = static_cast<float>(args.metallicBoost);
+    float roughnessScale = static_cast<float>(args.roughnessScale);
     std::unique_ptr<light::Worker> imageLight;
     if (drone && !args.noImageLight) {
         light::Config lightConfig;
@@ -868,6 +880,18 @@ int run(const Args& args) {
                 case O5MKeyboardEvent::Key_V: {
                     const double step = e.getKey() == O5MKeyboardEvent::Key_V ? kLightScaleStep : -kLightScaleStep;
                     lightSunScale = std::clamp(lightSunScale + step, 0.0, kLightScaleMax);
+                    break;
+                }
+                case O5MKeyboardEvent::Key_B:            // 材质的旋钮：B 减 N 加金属度的加成
+                case O5MKeyboardEvent::Key_N: {
+                    const float step = e.getKey() == O5MKeyboardEvent::Key_N ? kMetalStep : -kMetalStep;
+                    metallicBoost = std::clamp(metallicBoost + step, -1.0f, 1.0f);
+                    break;
+                }
+                case O5MKeyboardEvent::Key_F:            // F 减 G 加粗糙度（小了更亮、更像金属）
+                case O5MKeyboardEvent::Key_G: {
+                    const float step = e.getKey() == O5MKeyboardEvent::Key_G ? kMetalStep : -kMetalStep;
+                    roughnessScale = std::clamp(roughnessScale + step, kMetalStep, 4.0f);
                     break;
                 }
                 default:
@@ -1071,6 +1095,7 @@ int run(const Args& args) {
                                                        : drone::defaultLight(backgroundCamera);
         // 内参按 832×464 给，setFrame 按绘制的区域缩放；intrinsics 已经缩到流的像素上了，不能再缩一次
         const vk::Rect2D drawRect = Composer::fitRect(ring.extent(), targetExtent);
+        drone->setMetalKnobs(metallicBoost, roughnessScale);
         drone->setFrame(frameSlot, backgroundCamera, sourceIntrinsics, drawRect.extent.width, drawRect.extent.height,
                         light, neuralFrame);
         composerScene.record = [&drone, body = bodyInBase, metresPerU = args.metersPerU, motors = state.motor,
@@ -1662,6 +1687,9 @@ int run(const Args& args) {
         telemetry.lightManualSun = args.hasSun;
         telemetry.lightAmbientScale = lightAmbientScale;
         telemetry.lightSunScale = lightSunScale;
+        telemetry.hasDrone = drone != nullptr;
+        telemetry.metallicBoost = metallicBoost;
+        telemetry.roughnessScale = roughnessScale;
         gpuRow[frameSlot] = metrics.recordRefresh(
             submitNs, activeFrameMeta ? &*activeFrameMeta : nullptr,
             activeDequeueNs, activeDepthDequeue, view.count,
