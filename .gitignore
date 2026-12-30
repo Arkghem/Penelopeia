@@ -40,8 +40,9 @@ venv/
 .ruff_cache/
 dist/
 
-# C++ 渲染器：CMake 和着色器编译产物
+# C++ 渲染器：CMake 和着色器编译产物（build-linux 是 B10 第二步 Linux 容器的构建目录，见 renderer/docker/）
 build/
+build-linux/
 cmake-build-*/
 out/
 vcpkg_installed/
@@ -60,8 +61,16 @@ data/recordings/
 *.mov
 *.webm
 
-# 无人机的模型是 CC BY-NC 4.0，不进仓库（assets/drone/来源说明.md）；仓库里只有来源说明和准备脚本
-assets/drone/*.glb
+# 无人机的模型是 CC BY-NC 4.0，随仓库提交（署名与许可见 assets/drone/来源说明.md）
+
+# 开发期的说明性文档和实验代码，不进提交仓库
+docs/
+paper/
+train/
+AGENTS.md
+JOURNAL.md
+*.pdf
+.worktrees/
 
 # 日志
 *.log
