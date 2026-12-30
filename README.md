@@ -34,7 +34,7 @@
 | 起步与节拍（B3 / B3b） | 真模型六遍：首帧上屏 2.17 到 2.98 秒，之后 60.0 帧/秒、欠载 0、跳过 0；缓冲深度按 2 秒指数平滑、死区外以 ±10% 调速，起步攒 17 帧、重开丢弃上一轮剩帧 | [B3](data/metrics/2026-12-14_B3_pacer/RESULTS.md)、[B3b](data/metrics/2026-12-16_B3b_start/RESULTS.md) |
 | 一轮能开多长（R1 / G3） | 引擎补丁打开后一轮 4093 帧（4 分 16 秒）；48.7 分钟跑了 17 轮，10 轮跑满，显存一直是 19873 MB，丢块 0 | [R1](data/metrics/2026-12-12_R1_rollout_length/RESULTS.md)、[G3](data/metrics/2026-12-13_G3/RESULTS.md) |
 | 重投影与边缘雾化（B4 / C16） | 转 10° 时转向的第一拍画面跟上；钳制上限 10°、28 像素边缘雾化，条纹面积少 24% 到 25%（18 遍合计） | [B4](data/metrics/2026-12-10_B4_reproject/RESULTS.md)、[C16](data/metrics/2026-12-14_C16_warp_clamp/RESULTS.md) |
-| 飞行动力学（C17） | 四旋翼物理模拟 + 追尾相机（速度上限 4 u/s、转向上限 45°/s）；20° 阶跃 124 毫秒、超调 1.3°；对着假桥接按脚本飞四遍都是 60.0 帧/秒、欠载 0 | [C17](data/metrics/2026-12-14_C17_flight/RESULTS.md) |
+| 飞行动力学（C17） | 四旋翼物理模拟 + 追尾相机（速度上限 4 u/s、转向上限 45°/s）；20° 阶跃 124 毫秒、超调 1.3°；按脚本飞四遍都是 60.0 帧/秒、欠载 0 | [C17](data/metrics/2026-12-14_C17_flight/RESULTS.md) |
 | 无人机 PBR（C18 / C18b） | Inspire 2：56 个部件、72,268 个三角形、38 张贴图，尺寸 0.700 × 0.612 × 0.283 米；悬停轮廓 286 × 127 个像素；带不带它九遍 59.98 到 60.01 帧/秒、欠载 0 | [C18b](data/metrics/2026-12-15_C18b_model/RESULTS.md) |
 | 光照、后处理与溶解（C19 到 C22） | 环境光和方向光从画面解算（工作线程 1.933 毫秒）；32×32 持久立方图做镜面环境光；泛光 + 色调映射、动态模糊（180° 快门）；悬停剪影里溶解丢 10.2%，同一神经帧内图案不变、换神经帧重随机。1664×928 上泛光 0.504 毫秒、模糊 1.1097 毫秒（Apple M5，只看量级） | [C19](data/metrics/2026-12-15_C19_lighting/RESULTS.md)、[C20](data/metrics/2026-12-15_C20_post/RESULTS.md)、[C20b](data/metrics/2026-12-15_C20b_motion/RESULTS.md)、[C21](data/metrics/2026-12-15_C21_dissolve/RESULTS.md) |
 
@@ -42,64 +42,24 @@
 
 ## 如何运行
 
-两条路。**不接真模型**只需要一台有 Vulkan 的机器：假桥接顶替云端，渲染器的功能都能开发和对拍。**接真模型**要一台 Linux 加 NVIDIA 显卡的机器，引擎的安装脚本只支持 Linux x86_64 加 CUDA。
+### 依赖与构建
 
-### 不接真模型
-
-依赖是 C++20 编译器、CMake（3.25 以上）、Ninja、Vulkan SDK（加载器和 shaderc）、GLFW、GLM、libjpeg-turbo，以及 Python 3。假桥接和协议只用 Python 的标准库。验证过的环境是 Apple M5、macOS 26.6，Vulkan 运行时是 MoltenVK 1.4.1 和 KosmicKrisp，两个都通过。macOS 上的装法是 [Homebrew](https://brew.sh) 加 [LunarG 的 Vulkan SDK](https://vulkan.lunarg.com/sdk/home)（要让 CMake 找得到它）：
+依赖是 C++20 编译器、CMake（3.25 以上）、Ninja、Vulkan SDK（加载器和 shaderc）、GLFW、GLM、libjpeg-turbo，以及 Python 3。验证过的环境是 Apple M5、macOS 26.6，Vulkan 运行时是 MoltenVK 1.4.1 和 KosmicKrisp。macOS 上的装法是 [Homebrew](https://brew.sh) 加 [LunarG 的 Vulkan SDK](https://vulkan.lunarg.com/sdk/home)（要让 CMake 找得到它）：
 
 ```bash
 brew install cmake ninja glfw glm jpeg-turbo
 ```
 
-构建和测试：
+构建：
 
 ```bash
 cmake -S renderer -B renderer/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build renderer/build
-ctest --test-dir renderer/build --output-on-failure   # 21 个测试，部分需要显卡
-python3 -m unittest discover -s mock -v               # 110 条，部分需要显卡；机器空着时全套约几分钟
-```
-
-ctest 里对拍引擎的那一条（`camera_cpp`）要 numpy 和引擎的源码。配置时 CMake 会在 PATH 上找一个办得到的 Python；办不到就不注册它，配置时有一句警告。构建缓存里以前选过别的解释器的话，配置时加 `-UPython3_EXECUTABLE` 让它重挑。
-
-Python 的测试里，要引擎源码、numpy、torch 或 Pillow 的那几条，缺了会跳过。
-
-两个终端里跑：
-
-```bash
-python3 mock/mock_bridge.py --port 9000 -v                        # 假桥接：832×464 的测试卡，16 帧/秒
-renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750    # 渲染器，步行的相机
-renderer/build/penelopeia_renderer --port 9000 --fly --buffer-ms 750   # 渲染器，飞行的相机
-renderer/build/penelopeia_renderer --port 9000 --fly --drone --buffer-ms 750   # 再画上无人机：默认的模型是 Inspire 2（CC BY-NC 4.0，已随仓库提供 assets/drone/inspire2.glb）
-```
-
-假桥接能往流里注入抖动、丢帧和停顿，也能按录制的节奏回放录制的真帧：
-
-```bash
-python3 mock/mock_bridge.py --port 9000 --jitter-ms 40 --drop-every 7 --stall-every 11 --stall-ms 300
-python3 mock/mock_bridge.py --port 9000 --replay data/recordings/<名字> --replay-timing recorded
-```
-
-录制的数据不进 git，要用回放得先按下一节录一段，放进 `data/recordings/`。
-
-逐拍留图对着假桥接就行。测试卡会按客户端的位姿动，回放的真帧不会：
-
-```bash
-python3 mock/mock_bridge.py --port 9000
-renderer/build/penelopeia_renderer --port 9000 --poses --headless --script-look 20 --script-look-delay 4 --warp-max-deg 25 --duration-s 14 --no-hud --dump-beats 200:420:/tmp/turn_a --metrics-dir /tmp/turn_a_m    # 逐拍留图（转向那一段），再用 data/metrics/2026-12-13_G3/analyze_turn.py 和 pose_gain.py 分析
-```
-
-引擎自带一个 CPU 假模型，桥接的接线可以对它检查，不需要 GPU。要先取到引擎的源码，本机的 Python 里要有 torch。它只用来查接线，节奏和画面都不代表真模型：
-
-```bash
-python3 bridge/fetch_engine.py tree --out third_party/lingbot-world-v2-realtime
-PYTHONPATH=third_party/lingbot-world-v2-realtime python3 bridge/bridge.py --dry --port 9000
 ```
 
 ### 接真模型
 
-显存实测过的只有 RTX 5090（32 GB）。引擎的说明里，RTX 4090（24 GB）是未实测的最低配置，本项目没有试过。要下 18.7 GB 的权重和 3.95 GB 的 PyTorch 组件，从零装起估计 50 分钟。
+引擎的安装脚本只支持 Linux x86_64 加 CUDA。显存实测过的只有 RTX 5090（32 GB）；引擎的说明里 RTX 4090（24 GB）是未实测的最低配置，本项目没有试过。要下 18.7 GB 的权重和 3.95 GB 的 PyTorch 组件，从零装起估计 50 分钟。
 
 ```bash
 # 1. 装引擎，在仓库根目录。原样跑引擎自己的 setup.sh，只换了两处：权重从魔搭（ModelScope）
@@ -112,22 +72,21 @@ bash bridge/setup_pod.sh
 #    重取引擎文件以后要再打一次
 bash bridge/apply_engine_patch.sh ~/lingbot-world-v2-realtime
 
-# 3.（可选）录一段真帧，以后假桥接可以回放，开发客户端就不用再占着 GPU
-. ~/lingbot-world-v2-realtime/.venv/bin/activate
-python3 bridge/record_chunks.py --out data/recordings/<名字> --seconds 120
-
-# 4. 起桥接，同上在引擎的虚拟环境里。模型只加载一次，客户端断开后等下一个连接；
+# 3. 起桥接，在引擎的虚拟环境里（. ~/lingbot-world-v2-realtime/.venv/bin/activate）。
+#    模型只加载一次，客户端断开后等下一个连接；
 #    按键来源是 client，画面才由渲染器的键鼠驱动
 python3 bridge/bridge.py --port 9000 --keys client --out /tmp/bridge
 
-# 5. 起渲染器。隔着网络就先打隧道：ssh -N -L 9000:127.0.0.1:9000 <那台机器>
+# 4. 起渲染器。隔着网络就先打隧道：ssh -N -L 9000:127.0.0.1:9000 <那台机器>
 renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
+# 开无人机飞行：
+renderer/build/penelopeia_renderer --port 9000 --fly --drone --buffer-ms 750 --source engine
 ```
 
 两点要知道：
 
 - 这些脚本是在一台出网走代理的云端实例上（Ubuntu 22.04）跑通的。`setup_pod.sh` 默认用清华的镜像和魔搭，换到别的机器可能要改脚本开头的几个变量。
-- 走通的部署是渲染器在 Mac 上、经 SSH 隧道连 Linux 上的桥接。把引擎、桥接和渲染器放在同一台机器上走回环是最终的计划：渲染器的 Linux 分支已经写好，但还没有在 Linux 上编过，所以第 4 步的同机直连还没有走过。
+- 走通的部署是渲染器在 Mac 上、经 SSH 隧道连 Linux 上的桥接。把引擎、桥接和渲染器放在同一台机器上走回环是最终的计划：渲染器的 Linux 分支已经写好，但还没有在 Linux 上编过，所以桥接和渲染器的同机直连还没有走过。
 
 ### 操作
 
@@ -137,11 +96,10 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 
 | 开关 | 作用 |
 |---|---|
-| `--buffer-ms` | 抖动缓冲的目标深度。默认 500；回放或真模型推荐 750 |
+| `--buffer-ms` | 抖动缓冲的目标深度。默认 500；真模型推荐 750 |
 | `--poses` | 发客户端算出的位姿（重投影要它） |
 | `--no-warp`、`--warp-max-deg`、`--warp-edge fade\|clamp` | 关重投影；上限默认 10°；画外边缘默认雾化淡出，`clamp` 还原硬拉伸 |
-| `--no-pose-lerp` | 不按视频帧插值位姿（消融对照） |
-| `--fly`、`--flight-mode angle\|manual`、`--meters-per-u`、`--no-wind`、`--script-flight` | 飞行（隐含 `--poses`）；起步的模式；场景的尺度，米每 u，默认 0.9；关风；离屏时照脚本飞 |
+| `--fly`、`--flight-mode angle\|manual`、`--meters-per-u`、`--no-wind` | 飞行（隐含 `--poses`）；起步的模式；场景的尺度，米每 u，默认 0.9；关风 |
 | `--window 宽x高`、`--no-hud` | 窗口大小，单位是点；不画 HUD |
 | `--headless`、`--duration-s`、`--screenshot` | 不开窗口，离屏按 60 Hz 跑；到时退出，把最后一帧存成 PNG |
 | `--drone`、`--drone-size`、`--drone-yaw` | 画无人机（要配 `--fly`）；默认模型大小 0.70 米，给了路径的模型默认 0.30；绕竖轴转的角度 |
@@ -149,8 +107,6 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 | `--post`、`--no-post`、`--no-tonemap`、`--no-motion-blur`、`--shutter-deg` | 后处理（泛光 + 色调映射，开 `--drone` 时默认开）；只留泛光；关动态模糊；快门角度，默认 180° |
 | `--no-image-light`、`--no-specular-env`、`--sun x,y,z,强度`、`--ambient-scale`、`--sun-scale` | 固定占位光、关镜面环境光（对照）；手动给方向光方向和强度；环境光倍率默认 3.0、方向光倍率默认 1.5 |
 | `--metallic-boost`、`--roughness-scale` | 金属度加成默认 1.0，粗糙度缩放默认 0.3（模型的原贴图几乎全是哑光非金属） |
-| `--script-look 度[,度]`、`--until-frame N` | 离屏脚本转向与按帧号退出，做测量用 |
-| `--metrics-dir`、`--validate` | 把三份 CSV 写到目录；开 Vulkan 验证层 |
 
 其余的见 `renderer/build/penelopeia_renderer --help`。
 
@@ -164,4 +120,4 @@ renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 | Dear ImGui v1.93.1 | 调试 HUD、飞行状态面板和输入叠层 | [`third_party/imgui/`](third_party/imgui/) | MIT |
 | DJI Inspire 2 with ZENMUSE X5S | 无人机的 glTF 模型，作者 geoffreycouppey（[Sketchfab](https://sketchfab.com/3d-models/dji-inspire-2-with-zenmuse-x5s-3979efe28b3a4221bdd462638582d0a6)）。模型已随仓库提供（`assets/drone/inspire2.glb`），用 `assets/drone/prepare.py` 从下载的原文件去掉展示台得到；取法、署名与改动见 [`assets/drone/来源说明.md`](assets/drone/来源说明.md) | [`assets/drone/`](assets/drone/) | CC BY-NC 4.0（署名—非商业性使用） |
 
-另外，构建还依赖系统提供的 Vulkan SDK、GLFW、GLM 和 libjpeg-turbo；o-5M 自带 tinygltf v2.9.4 与 stb（v2.9.4）头文件。引擎的源码、权重和无人机模型都不在这个仓库里。
+另外，构建还依赖系统提供的 Vulkan SDK、GLFW、GLM 和 libjpeg-turbo；o-5M 自带 tinygltf v2.9.4 与 stb（v2.9.4）头文件。引擎的源码和权重不在这个仓库里。
