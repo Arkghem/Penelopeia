@@ -293,4 +293,14 @@ export -f hf one_at_a_time uv from_wheelhouse   # inherited by setup.sh, a child
 # A try is cut off at UV_HTTP_TIMEOUT seconds without data as well; 30 s, uv's default, was too short for
 # a wheel from the proxied route (nvidia-cusparselt on 2026-12-07). 300 s is pip's own default.
 export UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT:-300} PIP_DEFAULT_TIMEOUT=${PIP_DEFAULT_TIMEOUT:-300}
+# setup.sh installs uv itself, with `command -v uv || curl …`, but the exported function above
+# shadows the name, so on a fresh image that check finds the function and the binary never lands;
+# every uv() call then runs `timeout ''` and dies with 127 (new pod on 2026-12-30). Install the
+# binary here when there is none, with the same installer setup.sh would run.
+if ! type -ap uv >/dev/null; then
+  echo "== installing uv (setup.sh's check finds our function, not the binary) =="
+  curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
 HF_TOKEN=${HF_TOKEN:-from-modelscope} ./setup.sh
