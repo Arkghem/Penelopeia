@@ -94,7 +94,7 @@ struct Args {
     // 四个现场旋钮的默认值是本人 12 月 30 日带窗口试飞后定的一组（新 pod 的湖场景）。
     double lightAmbientScale = 3.0;  // --ambient-scale：解算的环境光的倍率（窗口里按 Z 减 X 加，现场调）
     double lightSunScale = 1.5;      // --sun-scale：解算的方向光的倍率（窗口里按 C 减 V 加）
-    double metallicBoost = 1.0;      // --metallic-boost：金属度的加成（模型的贴图几乎全非金属；窗口里按 B 减 N 加）
+    double metallicBoost = 0.3;      // --metallic-boost：金属度的加成（模型的贴图几乎全非金属；窗口里按 B 减 N 加）
     double roughnessScale = 0.3;     // --roughness-scale：粗糙度的缩放，小于 1 更亮（窗口里按 F 减 G 加）
     bool noSpecularEnv = false;      // --no-specular-env：不用镜面环境光（C22，对照）
 
