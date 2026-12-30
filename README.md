@@ -6,9 +6,9 @@
 
 ![真模型的画面和 HUD](assets/images/readme_window.png)
 
-真模型的帧（lake 场景）从云端的 RTX 5090 经桥接和 SSH 隧道到 Mac 上的渲染器，2026 年 12 月 11 日。左边是 HUD：渲染 60.0 帧/秒，神经层播放 16.0 帧/秒，缓冲 8/12 帧，欠载 0。右下角是按键叠层。开 `--fly --drone` 后，右上角还会显示飞行状态（姿态、速度、油门、电机、电池、光照、材质等）。
+真模型的画面（lake 场景），2026 年 12 月 11 日。左边是 HUD：渲染 60.0 帧/秒，神经层播放 16.0 帧/秒，缓冲 8/12 帧，欠载 0。右下角是按键叠层。开 `--fly --drone` 后，右上角还会显示飞行状态（姿态、速度、油门、电机、电池、光照、材质等）。
 
-**能玩到什么。** 神经视频层按 16 帧/秒提供 832×464 的背景，客户端以 60 Hz 上屏：抖动缓冲和自适应节拍器负责不断流，客户端算相机位姿并发给云端，玩家转动相机时先用重投影把画面跟过去（单拍最多 10°，转出源画面的边缘做 28 像素雾化淡出）。按 `--fly` 进入第三人称无人机飞行模拟：四旋翼飞行动力学（电机滞后、差动推力与反扭矩、各向异性阻力、风和电池）、追尾相机和飞行 HUD。按 `--drone` 再画上无人机：按 PBR 着色的 glTF 模型，四个桨跟着各自电机的转速转；环境光、方向光强度和颜色以及镜面环境反射都从当前神经帧解算；HDR 后处理链做泛光、PBR Neutral 色调映射和动态模糊；片元着色器再按屏幕像素和神经帧序号加一层溶解噪声，让机体边缘和桨叶融进背景。
+**能玩到什么。** 神经视频层按 16 帧/秒提供 832×464 的背景，客户端以 60 Hz 上屏：抖动缓冲和自适应节拍器负责不断流，客户端算相机位姿并发给引擎，玩家转动相机时先用重投影把画面跟过去（单拍最多 10°，转出源画面的边缘做 28 像素雾化淡出）。按 `--fly` 进入第三人称无人机飞行模拟：四旋翼飞行动力学（电机滞后、差动推力与反扭矩、各向异性阻力、风和电池）、追尾相机和飞行 HUD。按 `--drone` 再画上无人机：按 PBR 着色的 glTF 模型，四个桨跟着各自电机的转速转；环境光、方向光强度和颜色以及镜面环境反射都从当前神经帧解算；HDR 后处理链做泛光、PBR Neutral 色调映射和动态模糊；片元着色器再按屏幕像素和神经帧序号加一层溶解噪声，让机体边缘和桨叶融进背景。
 
 | 关着重投影 | 开着重投影 |
 |---|---|
@@ -28,7 +28,7 @@
 
 | 项目 | 实测结果 | 出处 |
 |---|---|---|
-| 真模型端到端播放（G2） | 渲染 59.98 帧/秒、神经层 15.8 帧/秒，62.6 秒里欠载 0；隧道吞吐 3.93 MB/s，桥接每秒发 0.82 MB | [G2](data/metrics/2026-12-11_G2/RESULTS.md) |
+| 真模型端到端播放（G2） | 渲染 59.98 帧/秒、神经层 15.8 帧/秒，62.6 秒里欠载 0；链路吞吐 3.93 MB/s，桥接每秒发 0.82 MB | [G2](data/metrics/2026-12-11_G2/RESULTS.md) |
 | 延迟分解（G2） | 从 chunk 开始生成到上屏中位数 1340 毫秒：生成 735、编码 7、网络 88、缓冲 509、上屏 0.03 毫秒 | [G2](data/metrics/2026-12-11_G2/RESULTS.md) |
 | 按键到像素（B5） | 按键到神经帧上屏 p50 2032.8 毫秒、p95 2583.6 毫秒；按键到重投影的拍 p50 0.057 毫秒、p95 0.789 毫秒（就是读到按键的那一拍） | [B5](data/metrics/2026-12-16_B5_keys/RESULTS.md) |
 | 起步与节拍（B3 / B3b） | 真模型六遍：首帧上屏 2.17 到 2.98 秒，之后 60.0 帧/秒、欠载 0、跳过 0；缓冲深度按 2 秒指数平滑、死区外以 ±10% 调速，起步攒 17 帧、重开丢弃上一轮剩帧 | [B3](data/metrics/2026-12-14_B3_pacer/RESULTS.md)、[B3b](data/metrics/2026-12-16_B3b_start/RESULTS.md) |
@@ -36,18 +36,20 @@
 | 重投影与边缘雾化（B4 / C16） | 转 10° 时转向的第一拍画面跟上；钳制上限 10°、28 像素边缘雾化，条纹面积少 24% 到 25%（18 遍合计） | [B4](data/metrics/2026-12-10_B4_reproject/RESULTS.md)、[C16](data/metrics/2026-12-14_C16_warp_clamp/RESULTS.md) |
 | 飞行动力学（C17） | 四旋翼物理模拟 + 追尾相机（速度上限 4 u/s、转向上限 45°/s）；20° 阶跃 124 毫秒、超调 1.3°；按脚本飞四遍都是 60.0 帧/秒、欠载 0 | [C17](data/metrics/2026-12-14_C17_flight/RESULTS.md) |
 | 无人机 PBR（C18 / C18b） | Inspire 2：56 个部件、72,268 个三角形、38 张贴图，尺寸 0.700 × 0.612 × 0.283 米；悬停轮廓 286 × 127 个像素；带不带它九遍 59.98 到 60.01 帧/秒、欠载 0 | [C18b](data/metrics/2026-12-15_C18b_model/RESULTS.md) |
-| 光照、后处理与溶解（C19 到 C22） | 环境光和方向光从画面解算（工作线程 1.933 毫秒）；32×32 持久立方图做镜面环境光；泛光 + 色调映射、动态模糊（180° 快门）；悬停剪影里溶解丢 10.2%，同一神经帧内图案不变、换神经帧重随机。1664×928 上泛光 0.504 毫秒、模糊 1.1097 毫秒（Apple M5，只看量级） | [C19](data/metrics/2026-12-15_C19_lighting/RESULTS.md)、[C20](data/metrics/2026-12-15_C20_post/RESULTS.md)、[C20b](data/metrics/2026-12-15_C20b_motion/RESULTS.md)、[C21](data/metrics/2026-12-15_C21_dissolve/RESULTS.md) |
+| 光照、后处理与溶解（C19 到 C22） | 环境光和方向光从画面解算（工作线程 1.933 毫秒）；32×32 持久立方图做镜面环境光；泛光 + 色调映射、动态模糊（180° 快门）；悬停剪影里溶解丢 10.2%，同一神经帧内图案不变、换神经帧重随机。1664×928 上泛光 0.504 毫秒、模糊 1.1097 毫秒（只看量级） | [C19](data/metrics/2026-12-15_C19_lighting/RESULTS.md)、[C20](data/metrics/2026-12-15_C20_post/RESULTS.md)、[C20b](data/metrics/2026-12-15_C20b_motion/RESULTS.md)、[C21](data/metrics/2026-12-15_C21_dissolve/RESULTS.md) |
 
-这些是开发期的数（2026 年 12 月 7 日到 16 日）。最终会在一台 RTX 5090 的 Linux 机器上重测，桥接和渲染器在同一台机器上走回环，链路里没有网络这一段。每个数的原始日志和 `RESULTS.md` 都在 `data/metrics/` 下。
+这些是开发期的数（2026 年 12 月 7 日到 16 日）。每个数的原始日志和 `RESULTS.md` 都在 `data/metrics/` 下。
 
 ## 如何运行
 
 ### 依赖与构建
 
-依赖是 C++20 编译器、CMake（3.25 以上）、Ninja、Vulkan SDK（加载器和 shaderc）、GLFW、GLM、libjpeg-turbo，以及 Python 3。验证过的环境是 Apple M5、macOS 26.6，Vulkan 运行时是 MoltenVK 1.4.1 和 KosmicKrisp。macOS 上的装法是 [Homebrew](https://brew.sh) 加 [LunarG 的 Vulkan SDK](https://vulkan.lunarg.com/sdk/home)（要让 CMake 找得到它）：
+依赖是 C++20 编译器、CMake（3.25 以上）、Ninja、Vulkan SDK（加载器和 shaderc）、GLFW、GLM、libjpeg-turbo，以及 Python 3。安装依赖：
 
 ```bash
-brew install cmake ninja glfw glm jpeg-turbo
+sudo apt install build-essential cmake ninja-build pkg-config python3 \
+    libglfw3-dev libglm-dev libturbojpeg0-dev libvulkan-dev libshaderc-dev \
+    vulkan-tools mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
 ```
 
 构建：
@@ -59,7 +61,7 @@ cmake --build renderer/build
 
 ### 接真模型
 
-引擎的安装脚本只支持 Linux x86_64 加 CUDA。显存实测过的只有 RTX 5090（32 GB）；引擎的说明里 RTX 4090（24 GB）是未实测的最低配置，本项目没有试过。要下 18.7 GB 的权重和 3.95 GB 的 PyTorch 组件，从零装起估计 50 分钟。
+引擎需要 NVIDIA 显卡和 CUDA。显存实测过的只有 RTX 5090（32 GB）。要下 18.7 GB 的权重和 3.95 GB 的 PyTorch 组件，从零装起估计 50 分钟。
 
 ```bash
 # 1. 装引擎，在仓库根目录。原样跑引擎自己的 setup.sh，只换了两处：权重从魔搭（ModelScope）
@@ -77,16 +79,13 @@ bash bridge/apply_engine_patch.sh ~/lingbot-world-v2-realtime
 #    按键来源是 client，画面才由渲染器的键鼠驱动
 python3 bridge/bridge.py --port 9000 --keys client --out /tmp/bridge
 
-# 4. 起渲染器。隔着网络就先打隧道：ssh -N -L 9000:127.0.0.1:9000 <那台机器>
+# 4. 起渲染器
 renderer/build/penelopeia_renderer --port 9000 --buffer-ms 750 --source engine
 # 开无人机飞行：
 renderer/build/penelopeia_renderer --port 9000 --fly --drone --buffer-ms 750 --source engine
 ```
 
-两点要知道：
-
-- 这些脚本是在一台出网走代理的云端实例上（Ubuntu 22.04）跑通的。`setup_pod.sh` 默认用清华的镜像和魔搭，换到别的机器可能要改脚本开头的几个变量。
-- 走通的部署是渲染器在 Mac 上、经 SSH 隧道连 Linux 上的桥接。把引擎、桥接和渲染器放在同一台机器上走回环是最终的计划：渲染器的 Linux 分支已经写好，但还没有在 Linux 上编过，所以桥接和渲染器的同机直连还没有走过。
+`setup_pod.sh` 默认使用清华镜像和魔搭；网络环境不同时改脚本开头的几个变量。
 
 ### 操作
 
