@@ -268,10 +268,10 @@ void O5MDevice::copyBufferToImage(const vk::raii::Buffer& src, const vk::raii::I
         .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
         .oldLayout = vk::ImageLayout::eUndefined,
         .newLayout = vk::ImageLayout::eTransferDstOptimal,
-        .image = dst,
-        .subresourceRange = range,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = *dst,
+        .subresourceRange = range
     };
 
     vk::ImageMemoryBarrier after{
@@ -279,10 +279,10 @@ void O5MDevice::copyBufferToImage(const vk::raii::Buffer& src, const vk::raii::I
         .dstAccessMask = vk::AccessFlagBits::eShaderRead,
         .oldLayout = vk::ImageLayout::eTransferDstOptimal,
         .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-        .image = dst,
-        .subresourceRange = range,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = *dst,
+        .subresourceRange = range
     };
 
     cmd.begin(vk::CommandBufferBeginInfo{

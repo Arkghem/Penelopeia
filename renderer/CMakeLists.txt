@@ -6,6 +6,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# GCC（Ubuntu 24.04 默认开 -fstack-clash-protection）的大帧栈探测会破坏异常展开：
+# run() 是 6.5 KB 的大帧，所有"初始化完成后抛出的异常"都展开不到 main 的 catch，
+# 以 SIGSEGV 收场（对照与定位见 data/metrics/2026-12-30_B10_linux/RESULTS.md）。
+# 这是针对不可信输入的加固选项，渲染器不适用，GCC 且 Linux 上关掉。
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND UNIX AND NOT APPLE)
+    add_compile_options(-fno-stack-clash-protection)
+endif()
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "构建类型" FORCE)
 endif()

@@ -57,8 +57,18 @@ find_package(shaderc QUIET)
 if(shaderc_FOUND)
     target_link_libraries(o5m_core PRIVATE shaderc::shaderc)
 else()
-    # Fallback: Vulkan SDK ships shaderc_combined
-    find_library(O5M_SHADERC_LIBRARY NAMES shaderc_combined REQUIRED)
+    # Fallback library search, platform-dependent:
+    # - Debian/Ubuntu have no shaderc CMake config; their libshaderc_combined.a
+    #   depends on separate SPIRV-Tools/glslang and does NOT link alone, while
+    #   libshaderc.so records its deps -- prefer the shared lib there.
+    # - Apple/macOS (KosmicKrisp/MoltenVK layout) ships a self-contained
+    #   libshaderc_combined.a; its libshaderc.a alone is not sufficient.
+    # - A Vulkan SDK on Linux self-combined.a still gets found as last resort.
+    if(APPLE)
+        find_library(O5M_SHADERC_LIBRARY NAMES shaderc_combined shaderc REQUIRED)
+    else()
+        find_library(O5M_SHADERC_LIBRARY NAMES shaderc shaderc_combined REQUIRED)
+    endif()
     add_library(o5m_shaderc STATIC IMPORTED)
     set_target_properties(o5m_shaderc PROPERTIES
         IMPORTED_LOCATION ${O5M_SHADERC_LIBRARY}

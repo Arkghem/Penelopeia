@@ -3,6 +3,7 @@
 #include "RenderGraph/O5MRendergraph.h"
 
 #include <algorithm>
+#include <queue>
 #include <unordered_map>
 #include <vector>
 #include <iostream>
@@ -323,11 +324,16 @@ void O5MRendergraph::compile(void) {
         if (resourceInfo.source == ResourceSource::Imported)
             continue;
 
-        PhysicalResource physicalResource;
-        physicalResource.hasHistory = resourceInfo.hasHistory;
-        physicalResource.kind = resourceInfo.kind;
-        physicalResource.source = ResourceSource::Created;
-        physicalResource.resource = PhysicalResource::OwnedResource();
+        // 聚合初始化、不用默认构造：GCC 13 的 libstdc++ 在"经默认构造链实例化"的语境下会把
+        // variant() 误判成 deleted（独立变量能编、当类成员就报错），聚合初始化绕开它；
+        // resource 是空的 OwnedResource（句柄数组全 nullptr），语义和原来的默认构造+赋值相同。
+        PhysicalResource physicalResource{
+            .hasHistory = resourceInfo.hasHistory,
+            .kind = resourceInfo.kind,
+            .source = ResourceSource::Created,
+            .resource = std::variant<PhysicalResource::OwnedResource, PhysicalResource::ImportedResource>(
+                std::in_place_type<PhysicalResource::OwnedResource>)
+        };
         auto& owned = std::get<PhysicalResource::OwnedResource>(physicalResource.resource);
 
         // hasHistory -> create TWO instances (ping-pong), else one
@@ -348,7 +354,7 @@ void O5MRendergraph::compile(void) {
                             vk::MemoryPropertyFlagBits::eDeviceLocal);
 
                     //createImageView
-                    owned.view[inst] = m_device.createImageView2D(owned.image[inst],
+                    owned.view[inst] = m_device.createImageView2D(*owned.image[inst],
                            std::get<ImageInfo>(resourceInfo.info).format);
                     break;
             }
@@ -458,7 +464,9 @@ void O5MRendergraph::execute(vk::raii::CommandBuffer& commandBuffer, vk::Queue q
                                                : pass.compiled.steadyExitBarrier;
 
         auto emitBarrier = [&](const BarrierState barrierState) {
-            PhysicalResource& resource = m_physicalResources[barrierState.handle];
+            // try_emplace 不经 operator[] 的默认构造：GCC 13 的 libstdc++ 把 variant() 判成
+            // deleted，operator[] 需要它；barrier 阶段资源必然已经 create 出来，找不到不新建
+            PhysicalResource& resource = m_physicalResources.at(barrierState.handle);
             // history-side barriers act on the instance the previous frame
             // produced: (frameIndex+1)%2; regular ones on frameIndex%2
             const uint32_t instance = resource.slot(
@@ -468,10 +476,10 @@ void O5MRendergraph::execute(vk::raii::CommandBuffer& commandBuffer, vk::Queue q
                     vk::BufferMemoryBarrier barrier {
                         .srcAccessMask = barrierState.from.access,
                         .dstAccessMask = barrierState.to.access,
-                        .buffer = resource.getBuffer(instance),
-                        .size = vk::WholeSize,
                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                        .buffer = resource.getBuffer(instance),
+                        .size = vk::WholeSize,
                     };
                     commandBuffer.pipelineBarrier(barrierState.from.stages, barrierState.to.stages, {}, {}, barrier, {});
                     break;
@@ -483,9 +491,9 @@ void O5MRendergraph::execute(vk::raii::CommandBuffer& commandBuffer, vk::Queue q
                         .dstAccessMask = barrierState.to.access,
                         .oldLayout = barrierState.from.layout,
                         .newLayout = barrierState.to.layout,
-                        .image = resource.getImage(instance),
                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                        .image = resource.getImage(instance),
                         // Barriers are image-granular: compile() tracks ONE
                         // layout per resource, so the transition has to cover
                         // every subresource. Hard-coding levelCount/layerCount

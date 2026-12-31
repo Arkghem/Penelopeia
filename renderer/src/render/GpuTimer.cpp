@@ -118,13 +118,15 @@ std::optional<GpuTimer::Times> GpuTimer::readBack(uint32_t frameSlot) {
             continue;
         }
         // 一个一个取：这一段里混着没写的查询时，MoltenVK 整次调用都返回 eNotReady
+        // 用带 DataType 的模板重载（1.3.x 返回 pair、1.4.x 返回 ResultValue，结构化绑定两种都吃；
+        // Result 直接返回的重载 1.3.x 没有）
         uint64_t value = 0;
-        const vk::Result result = m_pool.getResults(slot * kMarks + i, 1, sizeof(value), &value,
-                                                    sizeof(value), vk::QueryResultFlagBits::e64);
+        const auto [result, values] = m_pool.getResults<uint64_t>(slot * kMarks + i, 1, sizeof(value),
+                                                                  sizeof(value), vk::QueryResultFlagBits::e64);
         if (result != vk::Result::eSuccess) {
             return std::nullopt;   // 还没完成：待取的标志留着
         }
-        raw[i] = value;
+        raw[i] = values.front();
     }
     m_pending[slot] = false;
 

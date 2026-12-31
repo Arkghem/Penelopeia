@@ -66,4 +66,5 @@
 | 12 月 14 日 | C15/C16 插值位姿和钳制；人工实连诊断并修复闭环位姿、边缘雾化、B3 节拍器；改题为无人机飞行模拟；C17 飞行动力学内核；C18 无人机 PBR 管线。 |
 | 12 月 15 日 | C19 画面解算光照；C20 泛光和色调映射、动态模糊；C18b 接入 Inspire 2 模型；C21 溶解噪声及各项数据与测试。 |
 | 12 月 16 日 | B1 暂停与按缓冲深度节流；B5 按键到像素；C21 节拍补量；B3b 起步缓冲与 R 即时重置；光照/材质现场旋钮；C22 镜面环境光；测试达到 ctest 21 项、Python 110 条。 |
-| 12 月 30 日 | 精简 README；整理本记录。 |
+| 12 月 30 日 | 精简 README；整理本记录。B10 第二步：Linux 容器里编译渲染器、跑通测试（ctest 20/21 + dump_beats 3/3 + o-5M 7/7），排雷 18 处（GCC/clang 差别、HUD 悬垂与 rendergraph UB 两个真 bug、TurboJPEG 3 无发行版包、Ubuntu 的坏 CMake 配置、stack-clash 破坏异常展开），数据在 `data/metrics/2026-12-30_B10_linux/RESULTS.md`。 |
+| 12 月 31 日 | 修掉 mock 测试 3 处脆断言（洋红检测三特征判据、R 后冻结改墙钟时长、留图 duration 提到 20 秒），容器 ctest 20/20 全绿、Mac flight_play 16 条全过，B10 彻底收尾。 |

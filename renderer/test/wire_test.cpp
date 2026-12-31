@@ -65,8 +65,12 @@ std::string hex(const std::vector<uint8_t>& bytes) {
 class Line {
 public:
     Line& field(const char* name, const std::string& value) { return raw(name, jsonString(value)); }
+    // long long 和 long 各要一份：macOS 上 int64_t 是 long long，glibc 上是 long，
+    // 只有前两个重载时另一个平台上报二义
     Line& field(const char* name, long long value) { return raw(name, std::to_string(value)); }
     Line& field(const char* name, unsigned long long value) { return raw(name, std::to_string(value)); }
+    Line& field(const char* name, long value) { return raw(name, std::to_string(value)); }
+    Line& field(const char* name, unsigned long value) { return raw(name, std::to_string(value)); }
     Line& field(const char* name, int value) { return raw(name, std::to_string(value)); }
     Line& field(const char* name, unsigned value) { return raw(name, std::to_string(value)); }
     Line& field(const char* name, float value) { return raw(name, jsonFloat(value)); }

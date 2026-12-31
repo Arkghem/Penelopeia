@@ -444,9 +444,11 @@ void testDirectionalLight(void) {
     CHECK(b.hasSpot && b.concentration < config.concLow, "方向光：亮带在，铺开了");
     CHECK(b.hasSun && std::abs(b.sunStrength - floor) < 1e-9 * floor, "方向光：没有集中的亮斑时强度是下限 = π × 环境光的亮度 × 增益 × fallbackContrast");
     CHECK(angleDeg(b.sunCentroid, defaultDir) < 1e-3, "方向光：方向是默认的");
-    CHECK(b.sunColour == glm::dvec3(1.0), "方向光：颜色是白的");
-    std::printf("[量] 铺开的亮带：环境的亮度 %.4f，方向光的强度 %.4f（对着它的白面再亮 %.4f）\n",
-                b.meanLum, b.sunStrength, b.sunStrength / kPi);
+    // GCC 和 clang 对 w/l 的求值差 1 ulp，逐位相等会跟着编译器走；"是白的"按各分量差 < 1e-9 判
+    const bool white = glm::all(glm::lessThan(glm::abs(b.sunColour - 1.0), glm::dvec3(1e-9)));
+    CHECK(white, "方向光：颜色是白的（各分量差 < 1e-9）");
+    std::printf("[量] 铺开的亮带：环境的亮度 %.4f，方向光的强度 %.4f（对着它的白面再亮 %.4f），颜色 (%.17g, %.17g, %.17g)\n",
+                b.meanLum, b.sunStrength, b.sunStrength / kPi, b.sunColour.x, b.sunColour.y, b.sunColour.z);
 
     // 集中的亮斑：更强，颜色是亮斑的，方向不变
     const light::Estimate s1 = light::estimate(spot.rgba.data(), w, h, k, pose, config);

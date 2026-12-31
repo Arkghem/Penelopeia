@@ -1,0 +1,22 @@
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /Penelopeia/third_party/o-5M/build
+[0/2] Re-checking globbed directories...
+[1/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MResource.cpp.o
+[2/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MResourceManager.cpp.o
+[3/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/RenderGraph/O5MPassBuilder.cpp.o
+[4/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MMaterialResource.cpp.o
+[5/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MMeshResource.cpp.o
+[6/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MShaderResource.cpp.o
+[7/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/RenderGraph/O5MRendergraph.cpp.o
+[8/18] Building CXX object CMakeFiles/tex_verify.dir/test/tex_verify.cpp.o
+[9/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MTextureResource.cpp.o
+[10/18] Building CXX object core/CMakeFiles/o5m_core.dir/Src/Resources/O5MModelAsset.cpp.o
+[11/18] Linking CXX static library core/libo5m_core.a
+[12/18] Linking CXX executable resmgr_cycle_test
+[13/18] Linking CXX executable rendergraph_tests
+[14/18] Linking CXX executable instance_verify
+[15/18] Linking CXX executable tex_verify
+[16/18] Linking CXX executable rhi_verify
+[17/18] Linking CXX executable blend_verify
+[18/18] Linking CXX executable mesh_verify

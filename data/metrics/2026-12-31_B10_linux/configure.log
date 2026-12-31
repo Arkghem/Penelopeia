@@ -1,0 +1,6 @@
+-- 跑测试的 Python：/usr/bin/python3
+-- Checking for module 'libturbojpeg'
+--   Found libturbojpeg, version 3.1.2
+-- Configuring done (1.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /Penelopeia/renderer/build

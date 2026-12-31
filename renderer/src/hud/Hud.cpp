@@ -96,11 +96,12 @@ Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
     // 字体：一个等宽的拉丁字体，配一个带中文字形的字体合并进来；Retina 上由 v1.93 的动态字图按缩放光栅化。
     // 候选路径按平台给，Init 里指定的排在最前。等宽的都找不到时回退到内置字体；
     // 中文的都找不到时 m_hasCjkFont 是 false，HUD 改用英文的标签。
-    std::initializer_list<const char*> monoCandidates;
-    std::initializer_list<const char*> cjkCandidates;
+    // 注意：initializer_list 的底层临时数组只在"声明即初始化"时才随对象常驻（这里用
+    // static const；先声明再赋值的话数组随赋值语句结束销毁，是悬垂的——GCC 的
+    // -Winit-list-lifetime 抓出来的，Mac 的 clang 不报所以一直没暴露）。
 #if defined(__APPLE__)
-    monoCandidates = {"/System/Library/Fonts/SFNSMono.ttf"};
-    cjkCandidates = {
+    static const std::initializer_list<const char*> monoCandidates = {"/System/Library/Fonts/SFNSMono.ttf"};
+    static const std::initializer_list<const char*> cjkCandidates = {
         "/System/Library/Fonts/STHeiti Medium.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
@@ -110,11 +111,11 @@ Hud::Hud(const Init& init) : m_srgbToLinear(makeSrgbLut()) {
     // fonts-wqy-microhei、fonts-droid-fallback。ImGui 只认 TrueType 的轮廓，所以不列 Noto 的 .otf。
     // NotoSansCJK-Regular.ttc 取的是第一个字面，汉字都有，个别字的写法偏日式；要简体的字形就用
     // --font-cjk 指定别的字体。
-    monoCandidates = {
+    static const std::initializer_list<const char*> monoCandidates = {
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
     };
-    cjkCandidates = {
+    static const std::initializer_list<const char*> cjkCandidates = {
         "/usr/share/fonts/opentype-noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",

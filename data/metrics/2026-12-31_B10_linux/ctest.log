@@ -1,0 +1,46 @@
+Internal ctest changing into directory: /Penelopeia/renderer/build
+Test project /Penelopeia/renderer/build
+      Start  1: wire_cpp
+ 1/20 Test  #1: wire_cpp .........................   Passed    0.10 sec
+      Start  2: net_cpp
+ 2/20 Test  #2: net_cpp ..........................   Passed    1.35 sec
+      Start  3: camera_cpp
+ 3/20 Test  #3: camera_cpp .......................   Passed    0.12 sec
+      Start  4: pacer
+ 4/20 Test  #4: pacer ............................   Passed    0.00 sec
+      Start  5: camera
+ 5/20 Test  #5: camera ...........................   Passed    0.00 sec
+      Start  6: flight
+ 6/20 Test  #6: flight ...........................   Passed    0.05 sec
+      Start  7: lighting
+ 7/20 Test  #7: lighting .........................   Passed    0.34 sec
+      Start  8: framebuffer
+ 8/20 Test  #8: framebuffer ......................   Passed    0.01 sec
+      Start  9: decoder
+ 9/20 Test  #9: decoder ..........................   Passed    0.10 sec
+      Start 10: gpu_timer
+10/20 Test #10: gpu_timer ........................   Passed   17.74 sec
+      Start 11: warp
+11/20 Test #11: warp .............................   Passed    0.50 sec
+      Start 12: beatdump
+12/20 Test #12: beatdump .........................   Passed    0.20 sec
+      Start 13: flight_play
+13/20 Test #13: flight_play ......................   Passed  162.65 sec
+      Start 14: throttle_play
+14/20 Test #14: throttle_play ....................   Passed   38.52 sec
+      Start 15: key_latency
+15/20 Test #15: key_latency ......................   Passed   31.37 sec
+      Start 16: startup_play
+16/20 Test #16: startup_play .....................   Passed   20.38 sec
+      Start 17: drone
+17/20 Test #17: drone ............................   Passed    0.41 sec
+      Start 18: post
+18/20 Test #18: post .............................   Passed    0.17 sec
+      Start 19: motion
+19/20 Test #19: motion ...........................   Passed    0.27 sec
+      Start 20: dissolve
+20/20 Test #20: dissolve .........................   Passed    0.33 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Total Test time (real) = 274.61 sec

@@ -226,11 +226,17 @@ def hover_box() -> tuple[tuple[float, float, float, float], float]:
 
 def magenta_bbox(pixels: list[bytes]) -> tuple[int, int, int, int, int]:
     """(left, right + 1, top, bottom + 1, count) of the magenta pixels (the cube's emissive; the test card's purple
-    is 150, 70, 190, so nothing else matches)."""
+    is 150, 70, 190, so nothing else matches). 判据是 min(r,b) > 180 且 |r−b| ≤ 15 且 min(r,b) − g > 40：立方体自发光是洋
+    红（r≈b、g≈0、亮度在色调映射后仍 ≥235，溶解颗粒 0.12 时最暗 ~214），C19/C22 的解算光照往上面叠白光（朝上的面
+    实测 g 到 85 以上），C20 的色调映射在亮场景压高光会把 r、b 压到 240 以下——所以不能用 r、b 的绝对门槛，要靠
+    "够亮、r、b 相等、都远高于 g"这三个洋红的特征；测试卡的紫色亮度只有 ~110、|r−b|=40，近白像素 min(r,b)−g≈1，
+    都被排除（2026-12-30，见 data/metrics/2026-12-30_B10_linux/RESULTS.md §5）。"""
     xs, ys = [], []
-    for y, row in enumerate(pixels):
+    for y in range(len(pixels)):
+        row = pixels[y]
         for x in range(len(row) // 4):
-            if row[4 * x] > 240 and row[4 * x + 2] > 240 and row[4 * x + 1] < 60:
+            r, g, b = row[4 * x], row[4 * x + 1], row[4 * x + 2]
+            if min(r, b) > 180 and abs(r - b) <= 15 and min(r, b) - g > 40:
                 xs.append(x)
                 ys.append(y)
     return (min(xs), max(xs) + 1, min(ys), max(ys) + 1, len(xs)) if xs else (0, 0, 0, 0, 0)
@@ -813,7 +819,9 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             build_cube_glb(glb)
             code, out, files, widths = await self.run_renderer(
                 "--fly", "--script-flight", "--no-wind", "--no-hud", "--drone", str(glb), "--dissolve", "0", "--script-reset", str(reset_at),
-                "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "14", cap=45.0)
+                "--dump-beats", f"{first}:{last}:{dump}", "--duration-s", "20", cap=60.0)
+            # 20 秒而不是 14：要留到 reset+60 拍，lavapipe 软渲染上屏慢（实测 ~39 fps，439 拍在
+            # 14 秒里到不了；2026-12-31，见 data/metrics/2026-12-31_B10_linux/RESULTS.md）
             self.assertEqual(code, 0, out)
             with open(dump / "beats.csv", newline="") as f:
                 beats = list(csv.DictReader(f))
@@ -829,7 +837,13 @@ class FlyTests(unittest.IsolatedAsyncioTestCase):
             while i >= 0 and rows[i]["frame_id"] and rows[i]["frame_id"] == rows[reset_beat - 1]["frame_id"]:
                 frozen += 1
                 i -= 1
-            self.assertGreaterEqual(frozen, 60, f"按 R 以后画面停了 {frozen} 拍（剩帧不看，攒起步深度要 1 秒以上）")
+            # 语义是"按 R 以后画面停 ≥1 秒"（剩帧不看，攒起步深度要 1 秒以上）。数拍只在 60 帧每秒的
+            # 显示上成立——lavapipe 软渲染上屏慢，同一面墙钟窗口里拍数会少（2026-12-30 实测 35 拍，
+            # 见 data/metrics/2026-12-30_B10_linux/RESULTS.md §5），所以按时长判，0.9 秒留出节拍的抖动
+            submits = [int(r["t_submit_ns"]) if r["t_submit_ns"] else None for r in rows]
+            frozen_s = (submits[reset_beat - 1] - submits[reset_beat - frozen]) / 1e9
+            self.assertGreaterEqual(frozen_s, 0.9,
+                                    f"按 R 以后画面停了 {frozen_s:.2f} 秒（{frozen} 拍；剩帧不看，攒起步深度要 1 秒以上）")
             acks = files["client_acks.csv"]
             first_acks = [a for a in acks if a["flags"] and int(a["flags"]) & 2]
             self.assertTrue(first_acks, "重开换来的带 FIRST 的 ACK")

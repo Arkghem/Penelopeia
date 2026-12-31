@@ -23,7 +23,7 @@ public:
     ~O5MShaderResource() override { unload(); };
 
 public:
-    vk::ShaderModule getShaderModule(void) const { return m_shaderModule; }
+    vk::ShaderModule getShaderModule(void) const { return *m_shaderModule; }
     vk::ShaderStageFlags getStage(void) const { return m_stage; }
 
 private:

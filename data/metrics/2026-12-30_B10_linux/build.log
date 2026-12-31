@@ -1,0 +1,227 @@
+[0/2] Re-checking globbed directories...
+[1/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/FlightController.cpp.o
+[2/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/ChaseCamera.cpp.o
+[3/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/Quadrotor.cpp.o
+[4/137] Building CXX object CMakeFiles/penelopeia_video.dir/src/video/FrameBuffer.cpp.o
+[5/137] Building CXX object CMakeFiles/penelopeia_video.dir/src/video/Decoder.cpp.o
+[6/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/Wind.cpp.o
+[7/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/FlightSim.cpp.o
+[8/137] Building CXX object CMakeFiles/penelopeia_video.dir/src/video/Pacer.cpp.o
+[9/137] Building CXX object CMakeFiles/penelopeia_net.dir/src/net/Wire.cpp.o
+[10/137] Building CXX object CMakeFiles/penelopeia_flight.dir/src/flight/FlightInput.cpp.o
+[11/137] Building CXX object CMakeFiles/penelopeia_camera.dir/src/camera/EngineTrack.cpp.o
+[12/137] Building CXX object CMakeFiles/penelopeia_camera.dir/src/camera/Reproject.cpp.o
+[13/137] Building CXX object CMakeFiles/penelopeia_video.dir/src/video/DecodeLoop.cpp.o
+[14/137] Building CXX object CMakeFiles/penelopeia_light.dir/src/light/SpecCube.cpp.o
+[15/137] Building CXX object CMakeFiles/penelopeia_camera.dir/src/camera/Camera.cpp.o
+[16/137] Building CXX object CMakeFiles/penelopeia_net.dir/src/net/NetClient.cpp.o
+[17/137] Linking CXX static library libpenelopeia_net.a
+[18/137] Linking CXX static library libpenelopeia_video.a
+[19/137] Linking CXX static library libpenelopeia_camera.a
+[20/137] Linking CXX static library libpenelopeia_flight.a
+[21/137] Building CXX object CMakeFiles/penelopeia_light.dir/src/light/ImageLight.cpp.o
+[22/137] Linking CXX static library libpenelopeia_light.a
+[23/137] Building CXX object CMakeFiles/penelopeia_drone.dir/src/render/DepthTarget.cpp.o
+[24/137] Building CXX object CMakeFiles/penelopeia_drone.dir/src/render/SceneTarget.cpp.o
+[25/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/Args.cpp.o
+[26/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/net/Bridge.cpp.o
+[27/137] Building CXX object CMakeFiles/penelopeia_drone.dir/src/render/PostChain.cpp.o
+[28/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/BeatDump.cpp.o
+[29/137] Building CXX object CMakeFiles/penelopeia_drone.dir/src/render/MotionChain.cpp.o
+[30/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/PostChain.cpp.o
+[31/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/platform/WindowVisibility.cpp.o
+[32/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/video/TextureRing.cpp.o
+[33/137] Building CXX object CMakeFiles/penelopeia_wire_test.dir/test/wire_test.cpp.o
+[34/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/Composer.cpp.o
+[35/137] Linking CXX executable penelopeia_wire_test
+[36/137] Building CXX object CMakeFiles/penelopeia_net_test.dir/test/net_test.cpp.o
+[37/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/metrics/Metrics.cpp.o
+/Penelopeia/renderer/src/metrics/Metrics.cpp: In member function 'std::string Metrics::finish(int64_t, const Pacer::Stats&, size_t, bool, int64_t, std::optional<unsigned int>, uint64_t, bool)':
+/Penelopeia/renderer/src/metrics/Metrics.cpp:88:43: warning: '%02d' directive output may be truncated writing between 2 and 11 bytes into a region of size between 4 and 11 [-Wformat-truncation=]
+   88 |     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d",
+      |                                           ^~~~
+In function 'std::string {anonymous}::localDateIso()',
+    inlined from 'std::string Metrics::finish(int64_t, const Pacer::Stats&, size_t, bool, int64_t, std::optional<unsigned int>, uint64_t, bool)' at /Penelopeia/renderer/src/metrics/Metrics.cpp:663:28:
+/Penelopeia/renderer/src/metrics/Metrics.cpp:88:37: note: directive argument in the range [-2147483647, 2147483647]
+   88 |     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d",
+      |                                     ^~~~~~~~~~~~~~~~
+In file included from /usr/include/stdio.h:980,
+                 from /usr/include/c++/13/cstdio:42,
+                 from /usr/include/c++/13/ext/string_conversions.h:45,
+                 from /usr/include/c++/13/bits/basic_string.h:4109,
+                 from /usr/include/c++/13/string:54,
+                 from /Penelopeia/renderer/src/metrics/Metrics.h:16,
+                 from /Penelopeia/renderer/src/metrics/Metrics.cpp:1:
+In function 'int snprintf(char*, size_t, const char*, ...)',
+    inlined from 'std::string {anonymous}::localDateIso()' at /Penelopeia/renderer/src/metrics/Metrics.cpp:88:18,
+    inlined from 'std::string Metrics::finish(int64_t, const Pacer::Stats&, size_t, bool, int64_t, std::optional<unsigned int>, uint64_t, bool)' at /Penelopeia/renderer/src/metrics/Metrics.cpp:663:28:
+/usr/include/aarch64-linux-gnu/bits/stdio2.h:54:35: note: '__builtin___snprintf_chk' output between 11 and 36 bytes into a destination of size 16
+   54 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   55 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   56 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+[38/137] Linking CXX executable penelopeia_net_test
+[39/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/WarpTarget.cpp.o
+[40/137] Building CXX object CMakeFiles/penelopeia_drone.dir/src/render/Drone.cpp.o
+[41/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/GpuTimer.cpp.o
+[42/137] Building CXX object CMakeFiles/penelopeia_pacer_test.dir/test/pacer_test.cpp.o
+[43/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/MotionChain.cpp.o
+[44/137] Linking CXX executable penelopeia_pacer_test
+[45/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/render/Screenshot.cpp.o
+[46/137] Building CXX object CMakeFiles/penelopeia_framebuffer_test.dir/test/framebuffer_test.cpp.o
+[47/137] Linking CXX executable penelopeia_framebuffer_test
+[48/137] Building CXX object CMakeFiles/penelopeia_flight_test.dir/test/flight_test.cpp.o
+[49/137] Linking CXX executable penelopeia_flight_test
+[50/137] Building CXX object CMakeFiles/penelopeia_decoder_test.dir/test/decoder_test.cpp.o
+[51/137] Linking CXX executable penelopeia_decoder_test
+[52/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/hud/Hud.cpp.o
+[53/137] Building CXX object CMakeFiles/penelopeia_lighting_test.dir/test/lighting_test.cpp.o
+[54/137] Linking CXX executable penelopeia_lighting_test
+[55/137] Building CXX object CMakeFiles/penelopeia_camera_test.dir/test/camera_test.cpp.o
+[56/137] Linking CXX executable penelopeia_camera_test
+[57/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/render/PostChain.cpp.o
+[58/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/render/GpuTimer.cpp.o
+[59/137] Building CXX object CMakeFiles/penelopeia_renderer.dir/src/main.cpp.o
+[60/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/render/Composer.cpp.o
+[61/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/render/MotionChain.cpp.o
+[62/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/video/TextureRing.cpp.o
+[63/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/PostChain.cpp.o
+[64/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/src/render/Screenshot.cpp.o
+[65/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/Composer.cpp.o
+[66/137] Building CXX object CMakeFiles/penelopeia_gpu_timer_test.dir/test/gpu_timer_test.cpp.o
+/Penelopeia/renderer/test/gpu_timer_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/gpu_timer_test.cpp:106:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  106 |         });
+      |         ^
+/Penelopeia/renderer/test/gpu_timer_test.cpp: In lambda function:
+/Penelopeia/renderer/test/gpu_timer_test.cpp:365:91: note: parameter passing for argument of type 'std::pair<double, double>' when C++17 is enabled changed to match C++14 in GCC 10.1
+  365 |                 return std::pair<double, double>{ gpu, static_cast<double>(t1 - t0) / 1e6 };
+      |                                                                                           ^
+[67/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/test/warp_test.cpp.o
+/Penelopeia/renderer/test/warp_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/warp_test.cpp:193:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  193 |         });
+      |         ^
+[68/137] Building CXX object CMakeFiles/penelopeia_beatdump_test.dir/test/beatdump_test.cpp.o
+[69/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/MotionChain.cpp.o
+[70/137] Building CXX object CMakeFiles/penelopeia_beatdump_test.dir/src/render/BeatDump.cpp.o
+[71/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/WarpTarget.cpp.o
+[72/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/GpuTimer.cpp.o
+[73/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/video/TextureRing.cpp.o
+[74/137] Building CXX object CMakeFiles/penelopeia_warp_test.dir/src/render/Screenshot.cpp.o
+[75/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/PostChain.cpp.o
+[76/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/Composer.cpp.o
+[77/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/WarpTarget.cpp.o
+[78/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/GpuTimer.cpp.o
+[79/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/MotionChain.cpp.o
+[80/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/render/Screenshot.cpp.o
+[81/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/src/video/TextureRing.cpp.o
+[82/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/PostChain.cpp.o
+[83/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/Composer.cpp.o
+[84/137] Building CXX object CMakeFiles/penelopeia_drone_test.dir/test/drone_test.cpp.o
+/Penelopeia/renderer/test/drone_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/drone_test.cpp:427:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  427 |         });
+      |         ^
+/Penelopeia/renderer/test/drone_test.cpp:615:104: warning: missing initializer for member '{anonymous}::GlbNode::name' [-Wmissing-field-initializers]
+  615 |             const std::vector<GlbNode> nodes{ GlbNode{ .mesh = 0, .translation = { 0.0f, 0.0f, -0.5f } },
+      |                                                                                                        ^
+/Penelopeia/renderer/test/drone_test.cpp:615:104: warning: missing initializer for member '{anonymous}::GlbNode::children' [-Wmissing-field-initializers]
+/Penelopeia/renderer/test/drone_test.cpp:616:103: warning: missing initializer for member '{anonymous}::GlbNode::name' [-Wmissing-field-initializers]
+  616 |                                               GlbNode{ .mesh = 1, .translation = { 0.0f, 0.0f, 0.5f } } };
+      |                                                                                                       ^
+/Penelopeia/renderer/test/drone_test.cpp:616:103: warning: missing initializer for member '{anonymous}::GlbNode::children' [-Wmissing-field-initializers]
+/Penelopeia/renderer/test/drone_test.cpp: In lambda function:
+/Penelopeia/renderer/test/drone_test.cpp:982:45: note: parameter passing for argument of type 'std::pair<glm::vec<2, double, glm::packed_highp>, glm::vec<2, double, glm::packed_highp> >' when C++17 is enabled changed to match C++14 in GCC 10.1
+  982 |                 return std::make_pair(lo, hi);
+      |                                             ^
+[85/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/GpuTimer.cpp.o
+[86/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/MotionChain.cpp.o
+[87/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/WarpTarget.cpp.o
+[88/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/test/post_test.cpp.o
+/Penelopeia/renderer/test/post_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/post_test.cpp:254:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  254 |         });
+      |         ^
+[89/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/render/Screenshot.cpp.o
+[90/137] Building CXX object CMakeFiles/penelopeia_post_test.dir/src/video/TextureRing.cpp.o
+[91/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/PostChain.cpp.o
+[92/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/WarpTarget.cpp.o
+[93/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/GpuTimer.cpp.o
+[94/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/Composer.cpp.o
+[95/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/MotionChain.cpp.o
+[96/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/render/Screenshot.cpp.o
+[97/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/test/motion_test.cpp.o
+/Penelopeia/renderer/test/motion_test.cpp: In function 'std::vector<unsigned char> {anonymous}::buildCubeGlb()':
+/Penelopeia/renderer/test/motion_test.cpp:204:25: warning: loop variable '<structured bindings>' creates a copy from type 'const std::pair<float, float>' [-Wrange-loop-construct]
+  204 |         for (const auto [st, sb] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                         ^~~~~~~~
+/Penelopeia/renderer/test/motion_test.cpp:204:25: note: use reference type to prevent copying
+  204 |         for (const auto [st, sb] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                         ^~~~~~~~
+      |                         &
+/Penelopeia/renderer/test/motion_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/motion_test.cpp:282:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  282 |         });
+      |         ^
+[98/137] Building CXX object CMakeFiles/penelopeia_motion_test.dir/src/video/TextureRing.cpp.o
+[99/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/PostChain.cpp.o
+[100/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/Composer.cpp.o
+[101/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/test/dissolve_test.cpp.o
+/Penelopeia/renderer/test/dissolve_test.cpp: In function 'std::vector<unsigned char> {anonymous}::buildGlb(const float*, float, bool)':
+/Penelopeia/renderer/test/dissolve_test.cpp:125:29: warning: loop variable '<structured bindings>' creates a copy from type 'const std::pair<float, float>' [-Wrange-loop-construct]
+  125 |             for (const auto [st, sb] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                             ^~~~~~~~
+/Penelopeia/renderer/test/dissolve_test.cpp:125:29: note: use reference type to prevent copying
+  125 |             for (const auto [st, sb] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                             ^~~~~~~~
+      |                             &
+/Penelopeia/renderer/test/dissolve_test.cpp:147:25: warning: loop variable '<structured bindings>' creates a copy from type 'const std::pair<float, float>' [-Wrange-loop-construct]
+  147 |         for (const auto [x, y] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                         ^~~~~~
+/Penelopeia/renderer/test/dissolve_test.cpp:147:25: note: use reference type to prevent copying
+  147 |         for (const auto [x, y] : { std::pair(-1.0f, -1.0f), {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f} }) {
+      |                         ^~~~~~
+      |                         &
+/Penelopeia/renderer/test/dissolve_test.cpp: In function 'int main()':
+/Penelopeia/renderer/test/dissolve_test.cpp:216:9: warning: missing initializer for member 'O5MInstanceSpec::extensions' [-Wmissing-field-initializers]
+  216 |         });
+      |         ^
+[102/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/WarpTarget.cpp.o
+[103/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/MotionChain.cpp.o
+[104/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/GpuTimer.cpp.o
+[105/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Platform/O5MWindow.cpp.o
+[106/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/render/Screenshot.cpp.o
+[107/137] Building CXX object CMakeFiles/penelopeia_dissolve_test.dir/src/video/TextureRing.cpp.o
+[108/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RHI/O5MDescriptorAllocator.cpp.o
+[109/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MResource.cpp.o
+[110/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RHI/O5MPipeline.cpp.o
+[111/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MResourceManager.cpp.o
+[112/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RenderGraph/O5MPassBuilder.cpp.o
+[113/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RHI/O5MDevice.cpp.o
+[114/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RHI/O5MInstance.cpp.o
+[115/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RHI/O5MSwapchain.cpp.o
+[116/137] Building CXX object imgui/CMakeFiles/imgui.dir/backends/imgui_impl_vulkan.cpp.o
+[117/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MMaterialResource.cpp.o
+[118/137] Building CXX object imgui/CMakeFiles/imgui.dir/imgui_tables.cpp.o
+[119/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MMeshResource.cpp.o
+[120/137] Building CXX object imgui/CMakeFiles/imgui.dir/imgui_draw.cpp.o
+[121/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/RenderGraph/O5MRendergraph.cpp.o
+[122/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MShaderResource.cpp.o
+[123/137] Building CXX object imgui/CMakeFiles/imgui.dir/imgui_widgets.cpp.o
+[124/137] Building CXX object imgui/CMakeFiles/imgui.dir/imgui.cpp.o
+[125/137] Linking CXX static library imgui/libimgui.a
+[126/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MTextureResource.cpp.o
+[127/137] Building CXX object o5m/core/CMakeFiles/o5m_core.dir/Src/Resources/O5MModelAsset.cpp.o
+[128/137] Linking CXX static library o5m/core/libo5m_core.a
+[129/137] Linking CXX static library libpenelopeia_drone.a
+[130/137] Linking CXX executable penelopeia_beatdump_test
+[131/137] Linking CXX executable penelopeia_gpu_timer_test
+[132/137] Linking CXX executable penelopeia_dissolve_test
+[133/137] Linking CXX executable penelopeia_warp_test
+[134/137] Linking CXX executable penelopeia_post_test
+[135/137] Linking CXX executable penelopeia_motion_test
+[136/137] Linking CXX executable penelopeia_drone_test
+[137/137] Linking CXX executable penelopeia_renderer

@@ -69,27 +69,27 @@ namespace O5MRendergraphNS {
             const uint32_t i = slot(instance);
             return source == ResourceSource::Imported
                 ? std::get<ImportedResource>(resource).image[i]
-                : std::get<OwnedResource>(resource).image[i];
+                : *std::get<OwnedResource>(resource).image[i];
         }
 
         vk::Buffer getBuffer(uint32_t instance = 0) {
             const uint32_t i = slot(instance);
             return source == ResourceSource::Imported
                 ? std::get<ImportedResource>(resource).buffer[i]
-                : std::get<OwnedResource>(resource).buffer[i];
+                : *std::get<OwnedResource>(resource).buffer[i];
         }
 
         vk::ImageView getView(uint32_t instance = 0) {
             const uint32_t i = slot(instance);
             return source == ResourceSource::Imported
                 ? std::get<ImportedResource>(resource).view[i]
-                : std::get<OwnedResource>(resource).view[i];
+                : *std::get<OwnedResource>(resource).view[i];
         }
 
         vk::DeviceMemory getMemory(void) {
             if (source == ResourceSource::Imported)
                  throw std::runtime_error("Imported resource does not own device memory.");
-             return std::get<OwnedResource>(resource).memory[0];
+             return *std::get<OwnedResource>(resource).memory[0];
         }
     };
 
@@ -297,6 +297,7 @@ namespace O5MRendergraphNS {
                     case TexRead::Storage: return vk::ImageUsageFlagBits::eStorage;
                     case TexRead::TransferSrc: return vk::ImageUsageFlagBits::eTransferSrc;
                 }
+                throw std::runtime_error("Unhandled TexRead use."); // GCC：switch 全覆盖也要求函数末尾有返回
             } else if constexpr (std::is_same_v<T, TexWrite>) {
                 switch (arg) {
                 case TexWrite::ColorClear: return vk::ImageUsageFlagBits::eColorAttachment;
@@ -306,6 +307,7 @@ namespace O5MRendergraphNS {
                 case TexWrite::TransferDst: return vk::ImageUsageFlagBits::eTransferDst;
                 case TexWrite::Present: return vk::ImageUsageFlagBits::eColorAttachment;
                 }
+                throw std::runtime_error("Unhandled TexWrite use.");
             } else if constexpr (std::is_same_v<T, TexRW>) {
                 return vk::ImageUsageFlagBits::eStorage;
             } else {
@@ -326,12 +328,14 @@ namespace O5MRendergraphNS {
                     case BufRead::Indirect: return vk::BufferUsageFlagBits::eIndirectBuffer;
                     case BufRead::TransferSrc: return vk::BufferUsageFlagBits::eTransferSrc;
                 }
+                throw std::runtime_error("Unhandled BufRead use."); // GCC：switch 全覆盖也要求函数末尾有返回
             } else if constexpr (std::is_same_v<T, BufWrite>) {
                 switch (arg) {
                     case BufWrite::Storage: return vk::BufferUsageFlagBits::eStorageBuffer;
                     case BufWrite::TransferDst: return vk::BufferUsageFlagBits::eTransferDst;
                     case BufWrite::Uniform: return vk::BufferUsageFlagBits::eUniformBuffer;
                 }
+                throw std::runtime_error("Unhandled BufWrite use.");
             } else {
                 throw std::runtime_error("Buffer usage asked of a texture use.");
             }

@@ -952,13 +952,13 @@ int run(const Args& args) {
         .flightManual = args.manualMode,
         .metersPerU = args.metersPerU,
         .windEnabled = args.noWind ? false : true,
+        .post = usePost,
+        .motionBlur = useMotion,
+        .dissolve = drone ? args.dissolve : 0.0,
         .topSpeedMps = flightSim ? flightSim->config().topSpeedMps() : 0.0,
         .droneModel = drone ? drone->info().name : std::string(),
         .lightSource = !drone ? std::string()
                               : (args.noImageLight ? "fixed" : (args.hasSun ? "image+sun" : "image")),
-        .post = usePost,
-        .motionBlur = useMotion,
-        .dissolve = drone ? args.dissolve : 0.0,
     }, startNs);
 
     LiveTelemetry telemetry;

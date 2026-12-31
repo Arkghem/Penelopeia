@@ -1,0 +1,12 @@
+test_dump (__main__.DumpBeatsTests.test_dump) ... held 0.390 s before a chunk (depth; buffer 16 of target 12 + margin)
+Executing <Task finished name='Task-2' coro=<DumpBeatsTests.test_dump() done, defined at /Penelopeia/mock/test_dump_beats.py:124> result=None created at /usr/lib/python3.12/asyncio/runners.py:100> took 0.105 seconds
+ok
+test_existing_dump_is_refused (__main__.DumpBeatsTests.test_existing_dump_is_refused) ... ok
+test_stops_after_the_last_beat (__main__.DumpBeatsTests.test_stops_after_the_last_beat)
+No --duration-s: the run ends once beat LAST has been shown, a little after it, not at the 2 s default. ... held 0.415 s before a chunk (depth; buffer 16 of target 12 + margin)
+ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 13.849s
+
+OK

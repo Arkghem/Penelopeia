@@ -1,0 +1,139 @@
+Internal ctest changing into directory: /Penelopeia/renderer/build
+Test project /Penelopeia/renderer/build
+      Start  1: wire_cpp
+ 1/20 Test  #1: wire_cpp .........................   Passed    0.11 sec
+      Start  2: net_cpp
+ 2/20 Test  #2: net_cpp ..........................   Passed    1.33 sec
+      Start  3: camera_cpp
+ 3/20 Test  #3: camera_cpp .......................   Passed    0.19 sec
+      Start  4: pacer
+ 4/20 Test  #4: pacer ............................   Passed    0.00 sec
+      Start  5: camera
+ 5/20 Test  #5: camera ...........................   Passed    0.00 sec
+      Start  6: flight
+ 6/20 Test  #6: flight ...........................   Passed    0.06 sec
+      Start  7: lighting
+ 7/20 Test  #7: lighting .........................   Passed    0.51 sec
+      Start  8: framebuffer
+ 8/20 Test  #8: framebuffer ......................   Passed    0.00 sec
+      Start  9: decoder
+ 9/20 Test  #9: decoder ..........................   Passed    0.16 sec
+      Start 10: gpu_timer
+10/20 Test #10: gpu_timer ........................   Passed   27.23 sec
+      Start 11: warp
+11/20 Test #11: warp .............................   Passed    0.70 sec
+      Start 12: beatdump
+12/20 Test #12: beatdump .........................   Passed    0.25 sec
+      Start 13: flight_play
+13/20 Test #13: flight_play ......................***Failed  161.41 sec
+held 0.391 s before a chunk (depth; buffer 16 of target 12 + margin)
+.Executing <Task finished name='Task-75' coro=<FlyTests.test_drone() done, defined at /Penelopeia/renderer/../mock/test_flight_play.py:700> exception=AssertionError('320 != 308.7367 within 4.0 delta (11.263300000000015 difference) : 悬停：机体的上边在画面上 320，针孔投影 308.7') created at /usr/lib/python3.12/asyncio/runners.py:100> took 0.365 seconds
+Fheld 0.422 s before a chunk (depth; buffer 16 of target 12 + margin)
+held 0.411 s before a chunk (depth; buffer 16 of target 12 + margin)
+FExecuting <Task finished name='Task-103' coro=<FlyTests.test_drone_big_stream() done, defined at /Penelopeia/renderer/../mock/test_flight_play.py:783> exception=AssertionError('320 != 308.7367 within 4.0 delta (11.263300000000015 difference) : 流 1664x928、窗口 832x464：机体的上边在画面上 320，针孔投影 308.7') created at /usr/lib/python3.12/asyncio/runners.py:100> took 0.350 seconds
+F.held 0.397 s before a chunk (depth; buffer 16 of target 12 + margin)
+.held 0.402 s before a chunk (depth; buffer 16 of target 12 + margin)
+Executing <Task finished name='Task-144' coro=<FlyTests.test_dump_ab_bg() done, defined at /Penelopeia/renderer/../mock/test_flight_play.py:667> result=None created at /usr/lib/python3.12/asyncio/runners.py:100> took 1.434 seconds
+.held 0.424 s before a chunk (depth; buffer 16 of target 12 + margin)
+Executing <Task finished name='Task-158' coro=<FlyTests.test_dump_ab_dissolve() done, defined at /Penelopeia/renderer/../mock/test_flight_play.py:632> result=None created at /usr/lib/python3.12/asyncio/runners.py:100> took 2.597 seconds
+.held 0.389 s before a chunk (depth; buffer 16 of target 12 + margin)
+held 0.425 s before a chunk (depth; buffer 16 of target 12 + margin)
+.held 0.394 s before a chunk (depth; buffer 16 of target 12 + margin)
+held 0.403 s before a chunk (depth; buffer 16 of target 12 + margin)
+...held 0.394 s before a chunk (depth; buffer 16 of target 12 + margin)
+held 0.389 s before a chunk (depth; buffer 16 of target 12 + margin)
+.held 0.413 s before a chunk (depth; buffer 16 of target 12 + margin)
+..held 0.397 s before a chunk (depth; buffer 16 of target 12 + margin)
+.
+======================================================================
+FAIL: test_drone (__main__.FlyTests.test_drone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/async_case.py", line 90, in _callTestMethod
+    if self._callMaybeAsync(method) is not None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/async_case.py", line 112, in _callMaybeAsync
+    return self._asyncioRunner.run(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Penelopeia/renderer/../mock/test_flight_play.py", line 728, in test_drone
+    self.assertAtHover(pixels, "悬停")
+  File "/Penelopeia/renderer/../mock/test_flight_play.py", line 806, in assertAtHover
+    self.assertAlmostEqual(got, want, delta=4.0, msg=f"{where}：机体的{name}边在画面上 {got}，针孔投影 {want:.1f}")
+AssertionError: 320 != 308.7367 within 4.0 delta (11.263300000000015 difference) : 悬停：机体的上边在画面上 320，针孔投影 308.7
+
+======================================================================
+FAIL: test_drone_after_reset (__main__.FlyTests.test_drone_after_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/async_case.py", line 90, in _callTestMethod
+    if self._callMaybeAsync(method) is not None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/async_case.py", line 112, in _callMaybeAsync
+    return self._asyncioRunner.run(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Penelopeia/renderer/../mock/test_flight_play.py", line 832, in test_drone_after_reset
+    self.assertGreaterEqual(frozen, 60, f"按 R 以后画面停了 {frozen} 拍（剩帧不看，攒起步深度要 1 秒以上）")
+AssertionError: 35 not greater than or equal to 60 : 按 R 以后画面停了 35 拍（剩帧不看，攒起步深度要 1 秒以上）
+
+======================================================================
+FAIL: test_drone_big_stream (__main__.FlyTests.test_drone_big_stream)
+流是 1664x928 的、窗口还是 832x464：机体的大小不变。12 月 14 日夜里查出来 setFrame 拿到的内参已经缩到流的
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/async_case.py", line 90, in _callTestMethod
+    if self._callMaybeAsync(method) is not None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/async_case.py", line 112, in _callMaybeAsync
+    return self._asyncioRunner.run(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Penelopeia/renderer/../mock/test_flight_play.py", line 796, in test_drone_big_stream
+    self.assertAtHover(pixels, "流 1664x928、窗口 832x464")
+  File "/Penelopeia/renderer/../mock/test_flight_play.py", line 806, in assertAtHover
+    self.assertAlmostEqual(got, want, delta=4.0, msg=f"{where}：机体的{name}边在画面上 {got}，针孔投影 {want:.1f}")
+AssertionError: 320 != 308.7367 within 4.0 delta (11.263300000000015 difference) : 流 1664x928、窗口 832x464：机体的上边在画面上 320，针孔投影 308.7
+
+----------------------------------------------------------------------
+Ran 16 tests in 161.327s
+
+FAILED (failures=3)
+
+      Start 14: throttle_play
+14/20 Test #14: throttle_play ....................   Passed   38.75 sec
+      Start 15: key_latency
+15/20 Test #15: key_latency ......................   Passed   31.58 sec
+      Start 16: startup_play
+16/20 Test #16: startup_play .....................   Passed   20.51 sec
+      Start 17: drone
+17/20 Test #17: drone ............................   Passed    0.90 sec
+      Start 18: post
+18/20 Test #18: post .............................   Passed    0.42 sec
+      Start 19: motion
+19/20 Test #19: motion ...........................   Passed    0.67 sec
+      Start 20: dissolve
+20/20 Test #20: dissolve .........................   Passed    0.74 sec
+
+95% tests passed, 1 tests failed out of 20
+
+Total Test time (real) = 285.53 sec
+
+The following tests FAILED:
+	 13 - flight_play (Failed)
+Errors while running CTest

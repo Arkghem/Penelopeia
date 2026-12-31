@@ -283,9 +283,13 @@ int main() {
         vk::DescriptorPoolCreateInfo poolInfoFull(
             vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, 1, poolSizes);
         vk::raii::DescriptorPool descPool(o5mDevice.getDevice(), poolInfoFull);
-        vk::DescriptorSetAllocateInfo allocInfo(*descPool, { *descLayout });
+        // GCC 下 { *descLayout } 会撞上 ArrayProxyNoTemporaries 删掉的 initializer_list&& 重载；
+        // raii 到普通句柄的隐式转换只有新版 vulkan-hpp 才有，都改成显式解引用
+        const vk::DescriptorSetLayout layouts[] = { *descLayout };
+        vk::DescriptorSetAllocateInfo allocInfo(
+            *descPool, vk::ArrayProxyNoTemporaries<const vk::DescriptorSetLayout>(1, layouts));
         vk::raii::DescriptorSets descSets(o5mDevice.getDevice(), allocInfo);
-        vk::DescriptorSet descSet = descSets.front();
+        vk::DescriptorSet descSet = *descSets.front();
 
         vk::DescriptorImageInfo texInfo(
             *sampler, texRes.getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);

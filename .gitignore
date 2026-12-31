@@ -40,9 +40,10 @@ venv/
 .ruff_cache/
 dist/
 
-# C++ 渲染器：CMake 和着色器编译产物（build-linux 是 B10 第二步 Linux 容器的构建目录，见 renderer/docker/）
+# C++ 渲染器：CMake 和着色器编译产物（Linux 容器里编进 named volume，见 renderer/docker/）
 build/
-build-linux/
+# libjpeg-turbo 3 的源码 tarball：run.sh build 时下载，不进 git
+renderer/docker/*.tar.gz
 cmake-build-*/
 out/
 vcpkg_installed/
@@ -77,3 +78,6 @@ JOURNAL.md
 logs/
 # 报告里的数字要能追溯到原始日志，所以实测数据目录下的日志进 git
 !data/metrics/**/*.log
+
+# B10 诊断用：ASan 构建目录（查完就删）
+renderer/build-asan/

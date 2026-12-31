@@ -252,7 +252,9 @@ void O5MPipeline::pushConstant(vk::raii::CommandBuffer &cmd, vk::ShaderStageFlag
         });
 
     assert(covered && "pushed range is not declared in O5MPipeline::pushConstants");
-    cmd.pushConstants(*m_pipelineLayout, stages, offset, size, data);
+    // 用 ArrayProxy 的重载：（offset, size, pValues）那个 1.3.x 的 vulkan-hpp 没有
+    cmd.pushConstants<uint8_t>(*m_pipelineLayout, stages, offset,
+                               vk::ArrayProxy<const uint8_t>(size, static_cast<const uint8_t*>(data)));
 }
 
 void O5MPipeline::bindPipeline(vk::raii::CommandBuffer& cmd) {
@@ -260,10 +262,10 @@ void O5MPipeline::bindPipeline(vk::raii::CommandBuffer& cmd) {
 }
 
 void O5MPipeline::bindDescriptorSet(vk::raii::CommandBuffer& cmd, vk::DescriptorSet set) {
-    cmd.bindDescriptorSets(m_bindPoint, m_pipelineLayout, 0, set, nullptr);
+    cmd.bindDescriptorSets(m_bindPoint, *m_pipelineLayout, 0, set, nullptr);
 }
 
 void O5MPipeline::bindDescriptorSets(vk::raii::CommandBuffer& cmd, uint32_t firstSet,
                                      vk::ArrayProxy<const vk::DescriptorSet> sets) {
-    cmd.bindDescriptorSets(m_bindPoint, m_pipelineLayout, firstSet, sets, nullptr);
+    cmd.bindDescriptorSets(m_bindPoint, *m_pipelineLayout, firstSet, sets, nullptr);
 }
